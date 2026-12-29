@@ -2,7 +2,7 @@ use crate::{read, string, write, Rig};
 
 pub const PLAN: &str = "viewer guest notes ro\neditor author notes rw\n";
 const MEDIA: &str = "media bios.s install.vva sda 65536 63488 63504";
-const BOOT: &str = "console=ttyS0,115200 rdinit=/init quiet panic=1 scsi_mod.scan=sync hostname=valvaliaos";
+const BOOT: &str = "console=ttyS0,115200 rdinit=/init quiet panic=1 scsi_mod.scan=sync hostname=valvaliaos ip=10.0.2.15::10.0.2.2:255.255.255.0:valvaliaos:eth0:off";
 
 pub fn change(source: &str, before: &str, after: &str) -> String {
     assert_eq!(source.matches(before).count(), 1usize);
@@ -28,7 +28,9 @@ pub struct Selection {
     pub hostname: String,
     pub etc: Vec<(String, String)>,
     pub program: Option<Program>,
-    pub network: Option<Connection>,
+    pub echo: Option<Connection>,
+    pub settings: String,
+    pub interface: String,
     pub prompt: String,
     pub assembly: String,
     pub installer: String,
@@ -84,7 +86,7 @@ impl Records {
         let assembly = format!("src/{}", fields.next().unwrap());
         let installer = format!("src/{}", fields.next().unwrap());
         let command = self.line().strip_prefix("boot ").unwrap().to_string();
-        assert!(command.len() < 256 && !command.contains('\0'));
+        assert!(command.len() < 288 && !command.contains('\0'));
         let hostname = command.split_once(" hostname=").unwrap().1.split_whitespace().next().unwrap().to_string();
         assert!(!hostname.is_empty() && hostname.len() <= 63 && !hostname.starts_with('-') && !hostname.ends_with('-'));
         assert!(hostname.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-'));
@@ -99,35 +101,79 @@ impl Records {
             assert!(fields.next().is_none());
             assert!(!name.contains('/') && name != "." && name != ".." && name.len() <= 63);
             assert!(!etc.iter().any(|(key, _)| key == name));
-            if !etc.is_empty() { total += len; }
+            if etc.len() >= 3 { total += len; }
             etc.push((name.to_string(), self.take(len)));
         }
-        assert!(etc.len() <= 33 && total <= 16384);
+        assert!(etc.len() <= 35 && total <= 16384);
         assert_eq!(etc[0].0.as_str(), "hostname");
         assert_eq!(etc[0].1, format!("{}\n", hostname));
         let network = self.line();
+        let mut fields = network.split_whitespace();
+        assert_eq!(fields.next().unwrap(), "network");
+        let interface = fields.next().unwrap().to_string();
+        let mut address = "";
+        let mut hosts = "127.0.0.1 localhost\n".to_string();
+        let mut resolvers = String::new();
+        let settings = if interface == "off" {
+            assert!(fields.next().is_none() && !command.contains(" ip="));
+            "The network is not configured. Set defaults.network in src/selection.vva to use it.\n".to_string()
+        } else {
+            assert_eq!(interface.len(), 4usize);
+            assert!(interface.starts_with("eth") && interface.as_bytes()[3].is_ascii_digit());
+            address = fields.next().unwrap();
+            let gateway = fields.next().unwrap();
+            let mut rows = format!("interface     {}\n", interface);
+            if address == "DHCP" {
+                assert_eq!(gateway, "DHCP");
+                assert!(command.ends_with(&format!(" ip=::::{}:{}:dhcp", hostname, interface)));
+                rows.push_str("address       from DHCP\ngateway       from DHCP\n");
+            } else {
+                let (host, width) = address.split_once('/').unwrap();
+                let prefix = width.parse::<usize>().unwrap();
+                assert!(prefix >= 1 && prefix <= 30);
+                let mut mask = [0u8; 4];
+                for i in 0usize..prefix { mask[i / 8] |= 128u8 >> ((i % 8) as u64); }
+                let ip = host.parse::<std::net::Ipv4Addr>().unwrap().octets();
+                let router = gateway.parse::<std::net::Ipv4Addr>().unwrap().octets();
+                assert!(ip != router);
+                for i in 0usize..4 { assert_eq!(ip[i] & mask[i], router[i] & mask[i]); }
+                assert!(command.ends_with(&format!(" ip={}::{}:{}.{}.{}.{}:{}:{}:off", host, gateway,
+                                                  mask[0], mask[1], mask[2], mask[3], hostname, interface)));
+                hosts.push_str(&format!("{} {}\n", host, hostname));
+                rows.push_str(&format!("address       {}, static\ngateway       {}\n", address, gateway));
+            }
+            let mut servers = Vec::new();
+            for ip in fields {
+                assert!(ip.parse::<std::net::Ipv4Addr>().is_ok() && !servers.contains(&ip));
+                servers.push(ip);
+                resolvers.push_str(&format!("nameserver {}\n", ip));
+            }
+            assert!(!servers.is_empty() && servers.len() <= 3);
+            rows.push_str(&format!("name servers  {}\n", servers.join(", ")));
+            rows
+        };
+        assert_eq!(etc[1].0.as_str(), "hosts");
+        assert_eq!(etc[1].1, hosts);
+        assert_eq!(etc[2].0.as_str(), "resolv.conf");
+        assert_eq!(etc[2].1, resolvers);
+        let test = if self.bytes[self.pos..].starts_with("echo ") { Some(self.line()) } else { None };
         assert_eq!(self.line(), "storage v1 -> v2 replay-v1".to_string());
         let (reader, _, first) = self.service("viewer");
         let (writer, author, second) = self.service("editor");
-        let network = if network == "network off" {
-            assert!(!command.contains(" ip="));
-            None
-        } else {
+        let echo = if let Some(line) = test {
             assert!(base.is_some());
-            let mut fields = network.split_whitespace();
-            assert_eq!(fields.next().unwrap(), "network");
-            let address = fields.next().unwrap();
+            let mut fields = line.split_whitespace();
+            assert_eq!(fields.next().unwrap(), "echo");
             let host = address.strip_suffix("/24").unwrap();
             let last = host.strip_prefix("10.0.2.").unwrap().parse::<u8>().unwrap();
             assert!(![0u8, 2, 3, 100, 255].contains(&last));
-            assert!(command.ends_with(&format!(" ip={}:::255.255.255.0:{}:eth0:off", host, hostname)));
             let service = fields.next().unwrap();
             assert!(service == reader || service == writer);
             let denied = if service == reader { writer.clone() } else { reader.clone() };
             let port = fields.next().unwrap().parse::<u16>().unwrap();
             assert!(port != 0 && fields.next().is_none());
             Some(Connection { address: address.to_string(), service: service.to_string(), denied, port })
-        };
+        } else { None };
         let grants = format!("{}\n{}\n", first, second);
         let verdict = if first.ends_with(" rw") { "write accepted, now 1" }
                       else { "write denied, still 0" };
@@ -188,7 +234,7 @@ impl Records {
                     assert_eq!(self.line(), format!("remove /home/{}/{}", old.author, name));
                 }
             }
-            program.is_none() && network.is_none() && grants == PLAN && etc == old.etc &&
+            program.is_none() && echo.is_none() && settings == old.settings && grants == PLAN && etc == old.etc &&
                 files[1..] == old.files[1..] && !template.contains('{')
         } else {
             assert_eq!(grants.as_str(), PLAN);
@@ -197,7 +243,7 @@ impl Records {
             assert_eq!(prompt.as_str(), "valvaliaos> ");
             true
         };
-        Selection { hostname, etc, program, network, prompt, assembly, installer, command, reader, writer, author, grants, serial, files, standard }
+        Selection { hostname, etc, program, echo, settings, interface, prompt, assembly, installer, command, reader, writer, author, grants, serial, files, standard }
     }
 }
 
@@ -289,6 +335,7 @@ fn declarations(rig: &mut Rig, actual_preview: &[u8]) -> (Selection, Selection) 
 pub fn verify(rig: &mut Rig, actual_preview: &[u8]) -> (Selection, Selection) {
     let selection = declarations(rig, actual_preview);
     rig.work.create_directory("homes").unwrap();
+    rig.compiler(&["run", "src/check_transfer.vva", "--engine", "native"]);
     rig.compiler(&["run", "src/check_home.vva", "--engine", "native", "--grant", "root=homes",
                    "--grant", "temps"]);
     for name in ["homes/first", "homes/second"] {

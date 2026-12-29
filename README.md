@@ -4,7 +4,7 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 4,990 lines of valvalia, 174 of x86 assembly and
+The source contains 5,611 lines of valvalia, 174 of x86 assembly and
 26 of Bash, and we exclude the BIOS loader and test launcher from
 GitHub’s chart because it does not yet recognize valvalia.
 
@@ -42,6 +42,10 @@ The disk also holds the [previous selection](src/previous.vva). Type
 `boot previous` in the console to
 [return to it](https://lkjsxc.github.io/valvaliaos/rollback.html) and
 `boot current` to come back. Each system keeps its own saved home edits.
+
+The installed system has a [network](https://lkjsxc.github.io/valvaliaos/network.html)
+by default if your kernel supports it and QEMU provides one. The console can look up a
+host and save a small text page over HTTP.
 
 ## Work on the console
 
@@ -103,7 +107,7 @@ in QEMU, confirms that a single nonzero byte at the end of a disk prevents
 installation, then compares two independent ISO builds and their full
 32 MiB installations. It removes the CDs before the first disk boot.
 QEMU gets no separate kernel, command line or initramfs. Each guest has
-one CPU and 512 MiB of memory. The network is off by default.
+one CPU and 512 MiB of memory. The check keeps its guests off the internet.
 
 On every disk boot, [init](src/init.vva) runs as PID 1 and starts the
 [viewer](src/viewer.vva) and [editor](src/editor.vva).

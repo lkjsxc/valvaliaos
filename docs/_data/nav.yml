@@ -11,8 +11,9 @@
     - { url: /host.html, name: Host name and /etc files }
     - { url: /rollback.html, name: Return to the previous system }
     - { url: /console.html, name: Use the console }
-    - { url: /network.html, name: Connect to a test network }
+    - { url: /network.html, name: Set up the network }
     - { url: /program.html, name: Run a Linux program }
+    - { url: /echo.html, name: Run the echo test }
 - title: Reference
   pages:
     - { url: /fields.html, name: Declaration fields }

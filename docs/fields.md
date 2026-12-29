@@ -60,9 +60,18 @@ Set these in `install`.
 
 ## Network
 
+`network` holds one `Network`, or `None` to leave the network unconfigured. The
+[network guide](network.html#change-the-settings) shows how to change one field.
+
 | Field | Value |
 |---|---|
-| `network` | Address, service and port for the [test network](network.html). Off by default. |
+| `interface` | `eth0` to `eth9`. The default is `eth0`. |
+| `address` | `Address::Static { address, gateway }` or `Address::Dhcp`. The default is `10.0.2.15/24` with the gateway `10.0.2.2`. |
+| `nameservers` | 1 to 3 different IPv4 addresses, also with DHCP. The default is `10.0.2.3`. |
+| `test` | Service and port for the [echo test](echo.html). `None` by default. |
+
+A static address has a prefix from `/1` to `/30`. The gateway must be another address in the
+same network. Write IPv4 addresses as four numbers without leading zeros.
 
 ## Program
 

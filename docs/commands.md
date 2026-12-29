@@ -27,7 +27,9 @@ Commands
   status            Show the system and the state of your home
   services          List the declared services and their access
   etc [NAME]        List the files in /etc or print one
-  network           Show the network and which service may use it
+  network           Show the network settings
+  lookup HOST       Find the IPv4 address of a host
+  fetch URL NAME    Save a text page from the network as a new file
   programs          List the declared program and its input
   run NAME          Run the declared program
   history [TEXT]    List recent commands, or only those with TEXT
@@ -48,6 +50,19 @@ shows `etc`.
 
 `remove` works at once and does not ask. `find` and `history` ignore upper and lower
 case. After a mistyped command, the console suggests the nearest name if exactly one is close.
+
+## Network commands
+
+| Command | Rules |
+|---|---|
+| `network` | Shows the declared settings. It does not test the connection. |
+| `lookup HOST` | Asks the declared name servers over TCP and prints one IPv4 address. |
+| `fetch URL NAME` | Loads `http://HOST/PATH` from port 80 and saves it as a new file in your home. |
+
+`HOST` can be a name or, for `fetch`, an IPv4 address. A URL has no port, user name or `#`
+part. `fetch` saves only a complete page of printable ASCII, tabs and line feeds, up to 16 KiB
+and only if the home has space for it. Any error leaves the home unchanged. Neither command
+can run at the start.
 
 ## Editor
 

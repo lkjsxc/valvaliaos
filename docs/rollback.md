@@ -67,7 +67,7 @@ ValvaliaOS version 1, home of author
   files        4, all default
   saved edits  none
   services     viewer and editor passed their checks
-  network      off
+  network      eth0, 10.0.2.15/24
 ```
 
 The choice stays until you change it. `boot current` returns to the current system.

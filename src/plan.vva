@@ -19,7 +19,11 @@ fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System
         out.write(b"\n");
     }
     if let Some(net) = &plan.network {
-        out.write(format!("network {} {} {}\n", net.address, net.service, net.port).as_bytes());
+        out.write(format!("network {} {} {} {}\n", net.interface, net.address(), net.gateway(),
+                          net.nameservers.join(" ")).as_bytes());
+        if let Some(test) = &net.test {
+            out.write(format!("echo {} {}\n", test.service, test.port).as_bytes());
+        }
     } else { out.write(b"network off\n"); }
     out.write(format!("storage {} -> {}\n", media.previous.transition().unwrap(),
                       media.upgrade.transition().unwrap()).as_bytes());

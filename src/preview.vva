@@ -57,8 +57,8 @@ fn restart(media: &Installation) -> String {
 
 fn network(plan: &System) -> String {
     match &plan.network {
-        None => "off".to_string(),
-        Some(net) => format!("{}, {} to 10.0.2.100 port {}", net.address, net.service, net.port),
+        None => "not configured".to_string(),
+        Some(net) => format!("{}, {}", net.interface, net.address()),
     }
 }
 
@@ -177,7 +177,7 @@ fn check(plan: &System, media: &Installation, shipped: &Installation) -> Report 
     if let Some(program) = &plan.program {
         for (field, reason) in program.issues(plan) { report.add(&[field, &reason]); }
     }
-    for (field, reason) in plan.network_issues() { report.add(&[field, &reason]); }
+    for (field, reason) in plan.network_issues() { report.add(&[&field, &reason]); }
     if media.boot.panic_seconds > 600 { report.add(&["boot.panic_seconds", "Use 0 to 600."]); }
     let fixed = "Only the default is supported in this version.";
     if media.bootloader != shipped.bootloader { report.add(&["bootloader", fixed]); }
@@ -239,7 +239,15 @@ fn changes(out: &mut Stdout, plan: &System, media: &Installation, base: &System,
     }
     compare(&mut report, "kernel messages", messages(shipped), messages(media));
     compare(&mut report, "restart on panic", &restart(shipped), &restart(media));
-    compare(&mut report, "network", &network(base), &network(plan));
+    if let (Some(old), Some(new)) = (&base.network, &plan.network) {
+        compare(&mut report, "network interface", old.interface, new.interface);
+        compare(&mut report, "network address", old.address(), new.address());
+        compare(&mut report, "network gateway", old.gateway(), new.gateway());
+        compare(&mut report, "name servers", &old.nameservers.join(", "), &new.nameservers.join(", "));
+        compare(&mut report, "echo test", &old.echo(), &new.echo());
+    } else {
+        compare(&mut report, "network", &network(base), &network(plan));
+    }
     let mut rows = Vec::new();
     if let Some(old) = &base.program {
         if !plan.program.as_ref().is_some_and(|new| new.name == old.name) {
@@ -271,8 +279,8 @@ fn changes(out: &mut Stdout, plan: &System, media: &Installation, base: &System,
 
 fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System) {
     out.write(format!("\nSystem\n  host name   {}\n", plan.hostname).as_bytes());
-    if plan.etc.is_empty() { out.write(b"  /etc files  1, none declared\n"); }
-    else { out.write(format!("  /etc files  {}, with {} declared\n", plan.etc.len() + 1, plan.etc.len()).as_bytes()); }
+    if plan.etc.is_empty() { out.write(b"  /etc files  3, none declared\n"); }
+    else { out.write(format!("  /etc files  {}, with {} declared\n", plan.configuration().len(), plan.etc.len()).as_bytes()); }
     out.write(b"\nServices\n");
     let mut services = Report::new();
     for service in [&plan.reader, &plan.writer] {
@@ -290,6 +298,13 @@ fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System
         home.add(&[seed.name, &count(seed.text.lines().count(), "line"), state(seed, &defaults)]);
     }
     home.print(out);
+    out.write(b"\nNetwork\n");
+    if let Some(net) = &plan.network {
+        for (key, value) in net.rows() { out.write(format!("  {:<14}{}\n", key, value).as_bytes()); }
+        if let Some(test) = &net.test {
+            out.write(format!("  echo test     {} to 10.0.2.100 port {}\n", test.service, test.port).as_bytes());
+        } else { out.write(b"  echo test     none\n"); }
+    } else { out.write(b"  not configured\n"); }
     out.write(b"\nInstallation\n");
     let mut install = Report::new();
     let disk = &media.disk;
@@ -297,7 +312,6 @@ fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System
     install.add(&["generations", "version 1, then version 2 on request"]);
     install.add(&["kernel messages", messages(media)]);
     install.add(&["restart on panic", &restart(media)]);
-    install.add(&["network", &network(plan)]);
     install.add(&["kernel options", &plan.command(&media.boot)]);
     install.print(out);
 }

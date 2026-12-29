@@ -36,8 +36,15 @@ pub fn boot(rig: &mut Rig, disk: &str, iso: bool, steps: &[(String, &str)], end:
     let mut args = arguments(&["-c", "cd -- \"$1\" && shift && exec \"$@\"", "check",
         &rig.args[0], &rig.args[3], "-no-user-config", "-nodefaults", "-accel", "tcg",
         "-cpu", "max", "-smp", "1", "-m", "512M", "-display", "none", "-monitor", "none",
-        "-serial", "stdio", "-nic", &rig.nic, "-no-reboot", "-device", "virtio-scsi-pci,id=scsi",
+        "-serial", "stdio", "-no-reboot", "-device", "virtio-scsi-pci,id=scsi",
         "-drive", &drive, "-device", "scsi-hd,bus=scsi.0,drive=system,bootindex=2"]);
+    if iso || rig.nics.is_empty() {
+        for arg in arguments(&["-nic", "none"]) { args.push(arg); }
+    } else {
+        for nic in &rig.nics {
+            for arg in arguments(&["-nic", nic]) { args.push(arg); }
+        }
+    }
     let prefix = if iso {
         let cd = format!("if=none,id=cd,format=raw,media=cdrom,readonly=on,file={}/installer.iso", work);
         for arg in arguments(&["-drive", &cd, "-device", "ide-cd,drive=cd,bootindex=1"]) {

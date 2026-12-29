@@ -39,9 +39,9 @@ pub fn path(user: &str) -> String {
     format!("home/{}", user)
 }
 
-pub const COMMANDS: [&str; 21] = [
+pub const COMMANDS: [&str; 23] = [
     "files", "show", "number", "edit", "add", "drop", "copy", "remove", "find",
-    "compare", "declare", "status", "services", "etc", "network", "programs", "run", "history", "boot", "upgrade", "help",
+    "compare", "declare", "status", "services", "etc", "network", "lookup", "fetch", "programs", "run", "history", "boot", "upgrade", "help",
 ];
 
 pub fn builtin(name: &str) -> bool {

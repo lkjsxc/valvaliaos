@@ -13,8 +13,8 @@ the installed disk keeps your previous system. Like NixOS, it describes the whol
 system in one language. It contains no Nix, NixOS or systemd.
 
 The init process, services, console, builder and installer are written in
-valvalia. The kernel is Linux. The system runs in QEMU for now, and the
-network is off by default.
+valvalia. The kernel is Linux. The system runs in QEMU for now and
+reaches the network through it.
 
 ```rust
 pub fn select(mut defaults: System) -> System {
@@ -41,6 +41,7 @@ You need x86-64 Linux with QEMU. Use a disposable virtual disk only.
 
 - [Host name and `/etc` files](host.html) shows how to set the host name and add
   configuration files.
+- [Set up the network](network.html) connects the system and changes its address.
 - [Return to the previous system](rollback.html) keeps an earlier selection on the
   same disk.
 - [Use the console](console.html) to keep notes, change settings and move your home to

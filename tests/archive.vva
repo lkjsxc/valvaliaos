@@ -153,14 +153,14 @@ fn iso(plan: &Selection, data: &[u8], kernel: &[u8], program: &[u8], expected: &
     let chunks = number(data, start + 1028);
     let size = number(data, start + 1032);
     assert!(setup == start + block && number(data, start + 1036) == 0 && number(data, start + 1040) == 0);
-    assert!(data[start + 160..start + 416] == [0u8; 256]);
+    assert!(data[start + 128..start + 416] == [0u8; 288]);
     let archive = setup + (chunks + 1) * 32768;
     assert!(&data[setup..archive] == &expected[2048..2048 + archive - setup]);
     assert!(kernel.len() <= archive - setup);
-    let mut install = [0u8; 256];
+    let mut install = [0u8; 288];
     let options = plan.command.split(" hostname=").next().unwrap().as_bytes();
     install[..options.len()].copy_from_slice(options);
-    assert!(data[start + 1792..start + 2048] == install);
+    assert!(data[start + 1760..start + 2048] == install);
     verify(plan, &data[archive..archive + size], program, notice, b"", b"", Some(expected));
 }
 
@@ -185,10 +185,10 @@ pub fn build(rig: &mut Rig, plan: &Selection, fallback: &Selection, original: &[
                    "--grant", "out", "-o", "media"]);
     let result = rig.run("./media", &[], 0);
     let mut loader = read(&mut input, "loader");
-    assert!(loader[1792..] == [0u8; 256]);
-    loader[1792..1792 + plan.command.len()].copy_from_slice(plan.command.as_bytes());
-    assert!(loader[160..416] == [0u8; 256]);
-    loader[160..160 + fallback.command.len()].copy_from_slice(fallback.command.as_bytes());
+    assert!(loader[1760..] == [0u8; 288]);
+    loader[1760..1760 + plan.command.len()].copy_from_slice(plan.command.as_bytes());
+    assert!(loader[128..416] == [0u8; 288]);
+    loader[128..128 + fallback.command.len()].copy_from_slice(fallback.command.as_bytes());
     let expected = payload(loader, &kernel, original, upgrade, saved);
     let program = read(&mut input, "installer");
     iso(plan, &result.output, &kernel, &program, &expected, &notice);

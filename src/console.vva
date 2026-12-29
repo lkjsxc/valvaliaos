@@ -13,7 +13,9 @@ const HELP: &[u8] = b"Commands
   status            Show the system and the state of your home
   services          List the declared services and their access
   etc [NAME]        List the files in /etc or print one
-  network           Show the network and which service may use it
+  network           Show the network settings
+  lookup HOST       Find the IPv4 address of a host
+  fetch URL NAME    Save a text page from the network as a new file
   programs          List the declared program and its input
   run NAME          Run the declared program
   history [TEXT]    List recent commands, or only those with TEXT
@@ -30,7 +32,8 @@ To stop the virtual machine in QEMU, press Ctrl+A, then X.
 
 use crate::home::Home;
 use crate::profile::{self, Alias, Problem};
-use crate::{changes, lines, program, system};
+use crate::{changes, lines, program, system, transfer};
+use crate::transfer::Failure;
 
 struct Settings {
     reached: bool,
@@ -131,7 +134,7 @@ fn configuration(world: &mut World, out: &mut Stdout, words: &[&str]) {
     if words.len() == 1 {
         let mut rows = Vec::new();
         for (name, text) in &files {
-            let kind = if *name == "hostname" { "generated" } else { "declared" };
+            let kind = if *name == "hostname" || *name == "hosts" || *name == "resolv.conf" { "generated" } else { "declared" };
             rows.push((name.to_string(), lines::count(text.lines().count()), kind.to_string()));
         }
         table(out, &rows);
@@ -204,31 +207,90 @@ fn status(out: &mut Stdout, home: &Home, reached: bool, saved: bool) {
     out.write(format!("  services     {} and {} passed their checks\n",
                       plan.reader.executable, plan.writer.executable).as_bytes());
     match &plan.network {
-        None => out.write(b"  network      off\n"),
+        None => out.write(b"  network      not configured\n"),
         Some(net) => {
-            let state = if reached { "reached" } else { "not reached" };
-            out.write(format!("  network      {}, test server {}\n", net.address, state).as_bytes());
+            out.write(format!("  network      {}, {}", net.interface, net.address()).as_bytes());
+            if net.test.is_some() {
+                let state = if reached { "reached" } else { "not reached" };
+                out.write(format!(", echo test {}", state).as_bytes());
+            }
+            out.write(b"\n");
         }
     }
 }
 
+fn unconfigured(out: &mut Stdout) {
+    out.write(b"The network is not configured. Set defaults.network in src/selection.vva to use it.\n");
+}
+
 fn network(out: &mut Stdout, reached: bool) {
     let plan = system::system();
-    match &plan.network {
-        None => out.write(b"Network is off. Declare it in src/selection.vva to use it.\n"),
-        Some(net) => {
-            let state = if reached { "reached" } else { "not reached" };
-            out.write(format!("Declared address {}. The test server was {} at this start.\n", net.address, state).as_bytes());
-            if !reached { out.write(b"Check the kernel options and the QEMU network option in the guide.\n"); }
-            let other = net.peer(&plan);
-            let width = net.service.len().max(other.len()) + 2;
-            out.write(net.service.as_bytes());
-            for _ in net.service.len()..width { out.write(b" "); }
-            out.write(format!("can connect to 10.0.2.100 port {}\n", net.port).as_bytes());
-            out.write(other.as_bytes());
-            for _ in other.len()..width { out.write(b" "); }
-            out.write(b"no network access\n");
-        }
+    let net = match &plan.network { None => return unconfigured(out), Some(net) => net };
+    for (key, value) in net.rows() { out.write(format!("{:<14}{}\n", key, value).as_bytes()); }
+    if let Some(test) = &net.test {
+        let state = if reached { "reached" } else { "did not reach" };
+        out.write(format!("echo test     {} {} 10.0.2.100 port {}, {} was refused\n",
+                          test.service, state, test.port, test.peer(&plan)).as_bytes());
+    }
+}
+
+fn reason(host: &str, error: Failure) -> String {
+    match error {
+        Failure::Name => "Invalid host name. Use letters, digits, dashes and dots, such as example.com.".to_string(),
+        Failure::Lookup => "No name server answered. Type network for the settings.".to_string(),
+        Failure::Absent => format!("There is no host named {}.", host),
+        Failure::NoAddress => format!("{} has no IPv4 address.", host),
+        Failure::Server => format!("The name server could not answer for {}.", host),
+        Failure::Https => "fetch supports http:// only, without encryption.".to_string(),
+        Failure::Authority => "The URL cannot contain a port, a user name or a # part.".to_string(),
+        Failure::Url => "Use a URL such as http://example.com/page.txt.".to_string(),
+        Failure::Connect => format!("{} did not accept a connection on port 80.", host),
+        Failure::Timeout => format!("{} did not answer within 10 seconds.", host),
+        Failure::Status(code) => match code {
+            301 | 302 | 303 | 307 | 308 =>
+                format!("{} answered with status {}, a redirect. fetch does not follow redirects.", host, code),
+            _ => format!("{} answered with status {}.", host, code),
+        },
+        Failure::Protocol => format!("The answer from {} was incomplete or not valid HTTP.", host),
+        Failure::Encoded => format!("{} sent an encoded page, which fetch cannot read.", host),
+        Failure::Text => "The page has characters other than printable ASCII, tabs and line feeds.".to_string(),
+        Failure::Size => "The page is larger than 16 KiB.".to_string(),
+    }
+}
+
+fn lookup(world: &mut World, out: &mut Stdout, name: &str) {
+    let plan = system::system();
+    let net = match &plan.network { None => return unconfigured(out), Some(net) => net };
+    let host = name.to_ascii_lowercase();
+    match transfer::lookup(world, &host, &net.nameservers) {
+        Ok(address) if address == host => out.write(format!("{} is already an address.\n", host).as_bytes()),
+        Ok(address) => out.write(format!("{} has address {}\n", host, address).as_bytes()),
+        Err(error) => out.write(format!("{}\n", reason(&host, error)).as_bytes()),
+    }
+}
+
+fn fetch(world: &mut World, out: &mut Stdout, home: &mut Home, url: &str, name: &str) {
+    let plan = system::system();
+    let net = match &plan.network { None => return unconfigured(out), Some(net) => net };
+    if !valid(out, name) { return; }
+    if home.contains(name) {
+        out.write(format!("There is already a file named {}. Choose another name.\n", name).as_bytes());
+        return;
+    }
+    if !space(out, home, name) { return; }
+    let (host, path) = match transfer::parse(url) {
+        Err(error) => { out.write(format!("Not saved. {}\n", reason("", error)).as_bytes()); return; }
+        Ok(pair) => pair,
+    };
+    match transfer::fetch(world, &host, &path, &net.nameservers) {
+        Err(error) => out.write(format!("Not saved. {}\n", reason(&host, error)).as_bytes()),
+        Ok(bytes) => match home.save(name, &bytes) {
+            Ok(()) => {
+                let count = std::str::from_utf8(&bytes).unwrap().lines().count();
+                out.write(format!("Saved {}, {}.\n", name, lines::count(count)).as_bytes());
+            }
+            Err(_) => out.write(b"Not saved. Home has no space left. Remove some lines or a file marked yours.\n"),
+        },
     }
 }
 
@@ -267,6 +329,8 @@ fn present(out: &mut Stdout, home: &Home, name: &str) -> bool {
 fn arguments(out: &mut Stdout, words: &[&str]) -> bool {
     let n = words.len();
     let suffix = match words[0] {
+        "fetch" => { if n == 3 { return true; } " URL NAME" }
+        "lookup" => { if n == 2 { return true; } " HOST" }
         "etc" => { if n <= 2 { return true; } " [NAME]" }
         "boot" => {
             if n == 2 && (words[1] == "current" || words[1] == "previous") { return true; }
@@ -531,6 +595,8 @@ pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static st
         }
         if !arguments(out, &words) { continue; }
         match cmd {
+            "lookup" => { lookup(world, out, words[1]); continue; }
+            "network" => { network(out, reached); continue; }
             "programs" => { program::list(out); continue; }
             "run" => { program::run(world, out, words[1], state.as_mut()); continue; }
             "etc" => { configuration(world, out, &words); continue; }
@@ -561,6 +627,7 @@ pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static st
                 display(out, home, &words, &command, reached, saved);
                 continue;
             }
+            "fetch" => { fetch(world, out, home, words[1], words[2]); continue; }
             "declare" => { changes::declare(out, home); continue; }
             _ => {}
         }

@@ -14,7 +14,7 @@ in QEMU. It removes those disks when it ends.
 - `qemu-system-x86_64` with SeaBIOS. The test uses QEMU 8.2.2.
 - A readable x86-64 Linux kernel image (bzImage). Initramfs, serial console, VirtIO PCI,
   VirtIO SCSI and SCSI disk support must be built in. The test uses the Ubuntu kernel
-  6.8.0-151-generic.
+  6.8.0-151-generic. A guest with a network needs [more kernel options](network.html#prepare-a-kernel).
 
 ## Get the source and compiler
 

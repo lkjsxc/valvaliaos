@@ -15,7 +15,12 @@ pub fn defaults() -> System {
         etc: Vec::new(),
         writer: service(editor.out, author, read_write(Notes), change.writer),
         storage: media_defaults().previous,
-        network: None,
+        network: Some(Network {
+            interface: "eth0",
+            address: Address::Static { address: "10.0.2.15/24", gateway: "10.0.2.2" },
+            nameservers: vec!["10.0.2.3"],
+            test: None,
+        }),
         program: None,
     }
 }
@@ -145,43 +150,171 @@ pub fn reserved(name: &str) -> bool {
     }
 }
 
+pub enum Address {
+    Static { address: &'static str, gateway: &'static str },
+    Dhcp,
+}
+
 pub struct Network {
-    pub address: &'static str,
+    pub interface: &'static str,
+    pub address: Address,
+    pub nameservers: Vec<&'static str>,
+    pub test: Option<Echo>,
+}
+
+pub struct Echo {
     pub service: &'static str,
     pub port: u16,
 }
 
-fn decimal(word: &str) -> Option<u8> {
-    if word.is_empty() || word.len() > 3 || (word.len() > 1 && word.starts_with('0')) ||
-       !word.bytes().all(|b| b.is_ascii_digit()) { return None; }
-    word.parse::<u8>().ok()
-}
-
-impl Network {
-    fn address_issue(&self) -> Option<String> {
-        let invalid = "Use an address and prefix such as 10.0.2.15/24.";
-        let (host, width) = match self.address.split_once('/') {
-            Some(pair) => pair,
-            None => return Some(invalid.to_string()),
-        };
-        let parts: Vec<&str> = host.split('.').collect();
-        if parts.len() != 4 || parts.iter().any(|part| decimal(part).is_none()) ||
-           decimal(width).unwrap_or(255) > 32 {
-            return Some(invalid.to_string());
-        }
-        if !host.starts_with("10.0.2.") || width != "24" {
-            return Some("This version supports only the network 10.0.2.0/24.".to_string());
-        }
-        match parts[3] {
-            "0" | "2" | "3" | "100" | "255" =>
-                Some(format!("{} is reserved in the test network. Choose another address.", host)),
-            _ => None,
-        }
-    }
-
+impl Echo {
     pub fn peer(&self, plan: &System) -> &'static str {
         if self.service == plan.reader.executable { plan.writer.executable }
         else { plan.reader.executable }
+    }
+}
+
+fn ipv4(text: &str) -> Option<u32> {
+    let ip = text.parse::<std::net::Ipv4Addr>().ok()?;
+    if ip.to_string() != text { return None; }
+    Some(u32::from_be_bytes(ip.octets()))
+}
+
+fn network_mask(prefix: u8) -> u32 {
+    assert!(prefix > 0 && prefix <= 30);
+    0xffffffffu32 << (32u64 - prefix as u64)
+}
+
+fn special(ip: u32) -> bool {
+    let first = ip >> 24u64;
+    first == 0 || first == 127 || first >= 224
+}
+
+fn reserved_ip(ip: &str) -> String {
+    format!("{} is reserved. Use the address of one host.", ip)
+}
+
+fn static_issues(addr: &str, gateway: &str, issues: &mut Vec<(String, String)>) {
+    let (host, width) = addr.split_once('/').unwrap_or(("", ""));
+    let prefix = width.parse::<u8>().ok();
+    let ip = ipv4(host);
+    let gw = ipv4(gateway);
+    let mut mask = None;
+    let field = "network.address".to_string();
+    if ip.is_none() || prefix.is_none() || prefix.unwrap().to_string() != width {
+        issues.push((field, "Use an address and prefix such as 10.0.2.15/24.".to_string()));
+    } else if prefix.unwrap() < 1 || prefix.unwrap() > 30 {
+        issues.push((field, "Use a prefix from /1 to /30.".to_string()));
+    } else {
+        let net = network_mask(prefix.unwrap());
+        let client = ip.unwrap();
+        if special(client) || client & !net == 0 || client & !net == !net {
+            issues.push((field, reserved_ip(host)));
+        } else { mask = Some(net); }
+    }
+    let field = "network.gateway".to_string();
+    match gw {
+        None => issues.push((field, "Use an IPv4 address such as 10.0.2.2.".to_string())),
+        Some(router) if special(router) => issues.push((field, reserved_ip(gateway))),
+        Some(router) => {
+            if let Some(net) = mask {
+                let client = ip.unwrap();
+                if router & !net == 0 || router & !net == !net {
+                    issues.push((field, reserved_ip(gateway)));
+                } else if client & net != router & net {
+                    issues.push((field, "The gateway must be in the same network as the address.".to_string()));
+                } else if client == router {
+                    issues.push((field, "The gateway and the guest need different addresses.".to_string()));
+                }
+            }
+        }
+    }
+}
+
+impl Network {
+    pub fn host(&self) -> &'static str {
+        match &self.address {
+            Address::Static { address, .. } => address.split_once('/').unwrap().0,
+            Address::Dhcp => "",
+        }
+    }
+
+    pub fn address(&self) -> &'static str {
+        match &self.address { Address::Static { address, .. } => address, Address::Dhcp => "DHCP" }
+    }
+
+    pub fn gateway(&self) -> &'static str {
+        match &self.address { Address::Static { gateway, .. } => gateway, Address::Dhcp => "DHCP" }
+    }
+
+    pub fn echo(&self) -> String {
+        match &self.test {
+            Some(test) => format!("{} to port {}", test.service, test.port),
+            None => "none".to_string(),
+        }
+    }
+
+    pub fn rows(&self) -> Vec<(&'static str, String)> {
+        let (address, gateway) = match &self.address {
+            Address::Static { address, gateway } => (format!("{}, static", address), gateway.to_string()),
+            Address::Dhcp => ("from DHCP".to_string(), "from DHCP".to_string()),
+        };
+        vec![("interface", self.interface.to_string()), ("address", address),
+             ("gateway", gateway), ("name servers", self.nameservers.join(", "))]
+    }
+
+    fn option(&self, hostname: &str) -> String {
+        // IP autoconfiguration otherwise replaces the early host name.
+        match &self.address {
+            Address::Static { address, gateway } => {
+                let (host, prefix) = address.split_once('/').unwrap();
+                let mask = network_mask(prefix.parse::<u8>().unwrap()).to_be_bytes();
+                format!(" ip={}::{}:{}.{}.{}.{}:{}:{}:off", host, gateway,
+                        mask[0], mask[1], mask[2], mask[3], hostname, self.interface)
+            }
+            Address::Dhcp => format!(" ip=::::{}:{}:dhcp", hostname, self.interface),
+        }
+    }
+}
+
+impl System {
+    pub fn network_issues(&self) -> Vec<(String, String)> {
+        let mut issues = Vec::new();
+        let net = match &self.network { None => return issues, Some(value) => value };
+        if net.interface.len() != 4 || !net.interface.starts_with("eth") ||
+           !net.interface.as_bytes()[3].is_ascii_digit() {
+            issues.push(("network.interface".to_string(), "Use eth0 to eth9.".to_string()));
+        }
+        if let Address::Static { address, gateway } = &net.address {
+            static_issues(address, gateway, &mut issues);
+        }
+        if net.nameservers.is_empty() || net.nameservers.len() > 3 {
+            issues.push(("network.nameservers".to_string(), "Use 1 to 3 name servers.".to_string()));
+        }
+        for (i, server) in net.nameservers.iter().enumerate() {
+            let field = format!("network.nameservers, entry {}", i + 1);
+            match ipv4(server) {
+                None => issues.push((field, "Use an IPv4 address such as 10.0.2.3.".to_string())),
+                Some(ip) if special(ip) => issues.push((field, reserved_ip(server))),
+                Some(_) if net.nameservers[..i].contains(server) =>
+                    issues.push((field, format!("{} is already declared.", server))),
+                _ => {}
+            }
+        }
+        if let Some(test) = &net.test {
+            let addr = net.address();
+            if !addr.starts_with("10.0.2.") || !addr.ends_with("/24") {
+                issues.push(("network.test".to_string(), "The echo test needs a static address in 10.0.2.0/24.".to_string()));
+            } else if ["10.0.2.0", "10.0.2.2", "10.0.2.3", "10.0.2.100", "10.0.2.255"].contains(&net.host()) {
+                issues.push(("network.test".to_string(),
+                    format!("{} is reserved for the echo test network. Choose another address.", net.host())));
+            }
+            if test.service != self.reader.executable && test.service != self.writer.executable {
+                issues.push(("network.test.service".to_string(), format!("There is no service named {}.", test.service)));
+            }
+            if test.port == 0 { issues.push(("network.test.port".to_string(), "Use 1 to 65535.".to_string())); }
+        }
+        issues
     }
 }
 
@@ -217,22 +350,20 @@ impl System {
 
     pub fn configuration(&self) -> Vec<(&'static str, String)> {
         let mut files = vec![("hostname", format!("{}\n", self.hostname))];
+        let mut hosts = "127.0.0.1 localhost\n".to_string();
+        let mut resolvers = String::new();
+        if let Some(net) = &self.network {
+            if !net.host().is_empty() {
+                hosts.push_str(&format!("{} {}\n", net.host(), self.hostname));
+            }
+            for server in &net.nameservers { resolvers.push_str(&format!("nameserver {}\n", server)); }
+        }
+        files.push(("hosts", hosts));
+        files.push(("resolv.conf", resolvers));
         for seed in &self.etc {
             files.push((seed.name, seed.text.to_string()));
         }
         files
-    }
-
-    pub fn network_issues(&self) -> Vec<(&'static str, String)> {
-        let mut issues = Vec::new();
-        if let Some(net) = &self.network {
-            if let Some(issue) = net.address_issue() { issues.push(("network.address", issue)); }
-            if net.service != self.reader.executable && net.service != self.writer.executable {
-                issues.push(("network.service", format!("There is no service named {}.", net.service)));
-            }
-            if net.port == 0 { issues.push(("network.port", "Use 1 to 65535.".to_string())); }
-        }
-        issues
     }
 
     pub fn command(&self, boot: &Boot) -> String {
@@ -241,10 +372,7 @@ impl System {
         assert!(self.host_issues().is_empty());
         command.push_str(&format!(" hostname={}", self.hostname));
         if let Some(net) = &self.network {
-            let host = net.address.split_once('/').unwrap().0;
-            // Linux IP autoconfiguration would otherwise replace the early
-            // hostname with the interface address.
-            command.push_str(&format!(" ip={}:::255.255.255.0:{}:eth0:off", host, self.hostname));
+            command.push_str(&net.option(self.hostname));
         }
         command
     }

@@ -20,7 +20,7 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Upgrades | Version 1 recovers after [two interrupted upgrades](upgrades.html). It refuses a damaged replay record. |
 | Home | Edits, restored defaults and the reset of a damaged home are checked after restarts. |
 | Previous system | A disk with a changed selection starts the previous system and [returns to the current one](rollback.html). Each keeps its own home. |
-| Network | One service exchanges a message with an [isolated test server](network.html). Init refuses the other service. |
+| Echo test | One service exchanges a message with an [isolated test server](echo.html). Init refuses the other service. |
 | Linux program | One unmodified program, jq 1.8.1, [runs from the console](program.html) with a declared input. |
 
 For a selection with other services or home files, the check boots two installations and
@@ -42,6 +42,8 @@ The host compares the whole disk with an independent expectation after each boot
   under separate Linux accounts, so the test does not show that Linux would stop a hostile program.
 - **Isolation of the Linux program.** It runs with full privileges in the guest. The declaration chooses its input
   and does not limit what it can do.
+- **Internet access.** The check keeps its guests off the internet. A name lookup and a download from one
+  public page were tried by hand.
 - **Trust in the store.** Digests detect damage. Someone who can write to the store can
   replace both a file and its digest.
 - **Other computers.** The result depends on the kernel that you supply. The test uses QEMU 8.2.2 and the
@@ -49,7 +51,8 @@ The host compares the whole disk with an independent expectation after each boot
 
 ## What is not available
 
-- Internet access, name lookup and incoming connections in the guest
+- Incoming connections, a firewall and IPv6
+- Encrypted connections in the console
 - A package system for other projects
 - Applying a new selection to an installed system
 - Return to a system older than the previous one

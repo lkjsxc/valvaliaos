@@ -1,20 +1,21 @@
 ---
-title: Connect a ValvaliaOS service to a test network
-description: Give one service a connection to an isolated test server
+title: Set up the network
+description: Connect the installed system through QEMU, change its address and fetch a page
 ---
 
-# Connect a ValvaliaOS service to a test network
+# Set up the network
 
-The network is off by default. A selection can give the guest an address and
-let one service connect to a test server. QEMU provides the network and
-isolates it. The guest cannot reach the internet or other services on the host.
+The network is configured by default. The services, the console and a declared
+[program](program.html) share it, and none of them needs a separate permission.
+You supply two things, a kernel with network support and a QEMU network option.
+Without them the system still starts, but it is offline.
 
 ## Prepare a kernel
 
-The network needs a kernel with `CONFIG_INET`, `CONFIG_IP_PNP` and
+The kernel needs `CONFIG_INET`, `CONFIG_IP_PNP`, `CONFIG_IP_PNP_DHCP` and
 `CONFIG_VIRTIO_NET` built in, in addition to the
-[options for the other tests](setup.html#what-you-need). The Ubuntu kernel
-6.8.0-151-generic lacks `CONFIG_IP_PNP`.
+[options for the check](setup.html#what-you-need). The Ubuntu kernel
+6.8.0-151-generic lacks `CONFIG_IP_PNP`, so a system with it is offline.
 
 The test used the source from the Ubuntu package `linux-source-6.8.0`, version
 6.8.0-151.151, with this
@@ -31,82 +32,100 @@ make -C "$LINUX" ARCH=x86_64 bzImage
 export VALVALIA_KERNEL="$LINUX/arch/x86/boot/bzImage"
 ```
 
-`allnoconfig` replaces any existing `.config` in that source directory.
+`allnoconfig` replaces any existing `.config` in that source directory. The kernel is
+part of the ISO, so [build a new ISO and install it](install.html) after this step.
 
-## Declare the network
+## Start with a network
 
-In `src/selection.vva`, replace the `select` function with this one.
+[The installation guide](install.html#boot-without-the-cd) starts the installed disk with this option.
+
+```sh
+boot_valvalia -nic user,model=virtio-net-pci
+```
+
+QEMU then connects the guest through the host. The guest can open connections to
+the internet and to services on the host, which it sees at `10.0.2.2`. No port of the
+guest is open to the outside.
+
+## Try the connection
+
+In the console, `network` shows the declared settings. It does not test them.
+
+```text
+valvaliaos> network
+interface     eth0
+address       10.0.2.15/24, static
+gateway       10.0.2.2
+name servers  10.0.2.3
+```
+
+`lookup` asks the name servers for an IPv4 address. `fetch` saves a text page as a
+new file in your home. `show page` then prints it.
+
+```text
+valvaliaos> fetch http://example.com/ page
+Saved page, 1 line.
+```
+
+`fetch` uses HTTP without encryption, so others on the network path can read or change what
+you load. It cannot open `https://` pages and does not follow redirects. It saves
+up to 16 KiB of printable ASCII and never replaces a file.
+[Console commands](commands.html#network-commands) has all the rules.
+
+## Change the settings
+
+The defaults match QEMU's user network. This selection asks a DHCP server for the
+address and the gateway instead.
 
 ```rust
 pub fn select(mut defaults: System) -> System {
-    defaults.network = Some(crate::system::Network {
-        address: "10.0.2.15/24",
-        service: "viewer",
-        port: 7000,
-    });
+    let mut net = defaults.network.unwrap();
+    net.address = crate::system::Address::Dhcp;
+    defaults.network = Some(net);
     defaults
 }
 ```
 
-`service` is the program name of the service that may connect. If your selection
-renames it, use the new name. The address must be in `10.0.2.0/24`. The test server is always at `10.0.2.100`.
-
-Run the [preview](declaration.html#preview-the-result). It shows this change.
+The [preview](declaration.html#preview-the-result) shows both changes.
 
 ```text
 Changes from the defaults
-  network  off  -> 10.0.2.15/24, viewer to 10.0.2.100 port 7000
+  network address  10.0.2.15/24  -> DHCP
+  network gateway  10.0.2.2      -> DHCP
 ```
 
-## Build and boot it
+The name servers always come from the declaration. For another fixed address, use this value.
 
-Build an ISO and [install it](install.html#install-on-a-fresh-disk) on a blank
-virtual disk, using this file name. The installer does not need the network.
-
-```sh
-./check --iso target/network.iso
+```rust
+    net.address = crate::system::Address::Static {
+        address: "10.0.2.20/24",
+        gateway: "10.0.2.2",
+    };
 ```
 
-In the same shell, define this function and use it to start the installed disk.
-It differs from the installation guide only in the `-nic` option.
+[Declaration fields](fields.html#network) lists every setting with its rules.
 
-```sh
-boot_network() {
-    "${VALVALIA_QEMU:-qemu-system-x86_64}" \
-        -no-user-config -nodefaults -accel tcg -cpu max -smp 1 -m 512M \
-        -display none -serial mon:stdio -no-reboot \
-        -nic user,model=virtio-net-pci,restrict=on,guestfwd=tcp:10.0.2.100:7000-cmd:/bin/cat \
-        -device virtio-scsi-pci,id=scsi \
-        -drive "if=none,id=system,format=raw,cache=writeback,file=$disk" \
-        -device scsi-hd,bus=scsi.0,drive=system,bootindex=2 "$@"
+## Leave the network unconfigured
+
+```rust
+pub fn select(mut defaults: System) -> System {
+    defaults.network = None;
+    defaults
 }
-boot_network
 ```
 
-For each connection, QEMU starts `/bin/cat` on the host, which returns what it receives.
-If you declare another port, change it in the `-nic` option too.
+The system then sets no address, gateway or name server at the start. This is not a block.
+A program with full privileges could still configure the network itself. To keep a guest
+offline, start it with `-nic none`.
 
-At each start, the viewer sends one fixed message through init and checks the
-reply. Init refuses the same request from the editor. Look for these lines.
+## If there is no connection
 
-```text
-valvalia: network declared 10.0.2.15/24
-valvalia: viewer reached 10.0.2.100:7000
-valvalia: editor network denied
-```
+| What you see | What to check |
+|---|---|
+| `No name server answered.` | The kernel options above and the `-nic` option |
+| `did not accept a connection on port 80` | Whether the site offers HTTP without encryption |
+| `a redirect` | The site probably serves the page over `https://` only |
 
-In the console, `network` shows the address and the access of each service.
-
-## If the server is not reached
-
-The system still starts, and the console opens.
-
-```text
-valvalia: viewer could not reach 10.0.2.100:7000
-```
-
-Init cannot tell why. Check that the kernel has the options above, that you started
-the disk with `boot_network` and that both ports match.
-
-The test covers one outgoing connection and one fixed message. It does not
-cover the internet, name lookup, incoming connections or encryption.
+The [check](setup.html) keeps its guests off the internet. IPv6, incoming connections and
+a firewall are not available. The [echo test](echo.html) is a separate, closed test of
+one service.

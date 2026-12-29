@@ -1,0 +1,252 @@
+// DNS over a single TCP connection and HTTP/1.0 with a bounded response.
+// No lookup or request occurs during boot.
+use std::net::Ipv4Addr;
+
+const DNS_LIMIT: usize = 65535;
+const BODY_LIMIT: usize = 16384;
+const HEADER_LIMIT: usize = 8192;
+
+pub enum Failure {
+    Lookup, Name, Absent, NoAddress, Server, Url, Https, Authority,
+    Connect, Timeout, Protocol, Status(u16), Encoded, Text, Size,
+}
+
+fn exchange(world: &mut World, address: &str, port: u16, request: &[u8], deadline: usize) -> Result<Vec<u8>, i64> {
+    let mut endpoint = world.connector(address, port)?;
+    let mut socket = endpoint.connect_deadline(deadline)?;
+    socket.set_nonblocking(true)?;
+    let mut events = world.readiness()?;
+    let mut clock = world.clock();
+    let mut sent = 0usize;
+    events.watch_file(&mut socket, 1, 2)?;
+    while sent < request.len() {
+        if clock.nanoseconds()? >= deadline { return Err(110); }
+        match socket.write(&request[sent..]) {
+            Err(11) => { events.wait(&mut clock, deadline)?; }
+            Err(error) => return Err(error),
+            Ok(0) => return Err(5),
+            Ok(n) => sent += n,
+        }
+    }
+    events.unwatch_file(&mut socket)?;
+    events.watch_file(&mut socket, 2, 1)?;
+    let mut bytes = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let dns = port == 53;
+    let max = if dns { DNS_LIMIT + 2 } else { HEADER_LIMIT + BODY_LIMIT };
+    while clock.nanoseconds()? < deadline {
+        match socket.read(&mut chunk) {
+            Err(11) => { events.wait(&mut clock, deadline)?; }
+            Err(error) => return Err(error),
+            Ok(0) => return Ok(bytes),
+            Ok(n) => bytes.extend_from_slice(&chunk[..n]),
+        }
+        if bytes.len() > max { return Err(27); }
+        if dns && bytes.len() >= 2 && bytes.len() >= word(&bytes, 0) + 2 { return Ok(bytes); }
+    }
+    Err(110)
+}
+
+fn word(data: &[u8], pos: usize) -> usize {
+    data[pos] as usize * 256 + data[pos + 1] as usize
+}
+
+fn valid_name(name: &str) -> bool {
+    if name.is_empty() || name.len() > 253 { return false; }
+    for label in name.split('.') {
+        if label.is_empty() || label.len() > 63 || label.starts_with('-') || label.ends_with('-') ||
+           !label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') { return false; }
+    }
+    true
+}
+
+pub fn query(name: &str, id: [u8; 2]) -> Vec<u8> {
+    let mut data = vec![0u8, 0, id[0], id[1], 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    for label in name.split('.') {
+        data.push(label.len() as u8);
+        data.extend_from_slice(label.as_bytes());
+    }
+    data.extend_from_slice(&[0u8, 0, 1, 0, 1]);
+    let len = ((data.len() - 2) as u16).to_be_bytes();
+    data[..2].copy_from_slice(&len);
+    data
+}
+
+// A compression pointer is relative to the first byte of the DNS header.
+// Track both the next record offset and the position in the referenced name.
+fn decode(data: &[u8], start: usize) -> Option<(String, usize)> {
+    let mut pos = start;
+    let mut end = 0usize;
+    let mut name = String::new();
+    for _ in 0usize..256 {
+        if pos >= data.len() { return None; }
+        let len = data[pos] as usize;
+        if len >= 192 {
+            if pos + 1 >= data.len() { return None; }
+            let target = word(data, pos) & 16383usize;
+            if target < 12 || target >= pos { return None; }
+            if end == 0 { end = pos + 2; }
+            pos = target;
+            continue;
+        }
+        pos += 1;
+        if len == 0 {
+            if end == 0 { end = pos; }
+            return Some((name, end));
+        }
+        if len > 63 || pos + len > data.len() { return None; }
+        if !name.is_empty() { name.push('.'); }
+        for byte in &data[pos..pos + len] {
+            if !byte.is_ascii_alphanumeric() && *byte != b'-' { return None; }
+            name.push(byte.to_ascii_lowercase() as char);
+        }
+        if name.len() > 253 { return None; }
+        pos += len;
+    }
+    None
+}
+
+pub fn answer(packet: &[u8], request: &[u8], host: &str) -> Option<Result<String, Failure>> {
+    if packet.len() < 14 || word(packet, 0) != packet.len() - 2 || packet[2..4] != request[2..4] {
+        return None;
+    }
+    let data = &packet[2..];
+    if data[2] & 250u8 != 128 || word(data, 4) != 1 { return None; }
+    let (mut owner, mut pos) = decode(data, 12)?;
+    if owner != host.to_ascii_lowercase() || pos + 4 > data.len() ||
+       &data[pos..pos + 4] != b"\0\x01\0\x01" { return None; }
+    pos += 4;
+    match data[3] & 15u8 {
+        0 => {}
+        3 => return Some(Err(Failure::Absent)),
+        _ => return Some(Err(Failure::Server)),
+    }
+    let mut addresses = Vec::new();
+    let mut aliases = Vec::new();
+    let count = word(data, 6);
+    if count > 256 { return None; }
+    for _ in 0usize..count {
+        let (name, at) = decode(data, pos)?;
+        if at + 10 > data.len() { return None; }
+        let kind = word(data, at);
+        let class = word(data, at + 2);
+        let from = at + 10;
+        let len = word(data, at + 8);
+        pos = from + len;
+        if pos > data.len() { return None; }
+        if class != 1 { continue; }
+        if kind == 1 && len == 4 {
+            let ip = format!("{}.{}.{}.{}", data[from], data[from + 1], data[from + 2], data[from + 3]);
+            addresses.push((name, ip));
+        } else if kind == 5 {
+            let (target, end) = decode(data, from)?;
+            if pos != end { return None; }
+            aliases.push((name, target));
+        }
+    }
+    for _ in 0usize..=aliases.len() {
+        for (key, ip) in &addresses {
+            if *key == owner { return Some(Ok(ip.clone())); }
+        }
+        let mut next = None;
+        for (key, alias) in &aliases {
+            if *key == owner { next = Some(alias.clone()); break; }
+        }
+        match next {
+            Some(name) => owner = name,
+            None => return Some(Err(Failure::NoAddress)),
+        }
+    }
+    None
+}
+
+pub fn lookup(world: &mut World, host: &str, servers: &[&str]) -> Result<String, Failure> {
+    if !valid_name(host) { return Err(Failure::Name); }
+    if host.parse::<Ipv4Addr>().is_ok() { return Ok(host.to_string()); }
+    let mut entropy = world.entropy();
+    let mut id = [0u8; 2];
+    entropy.fill(&mut id).map_err(|_| Failure::Lookup)?;
+    let request = query(host, id);
+    let mut clock = world.clock();
+    let mut error = Failure::Lookup;
+    for server in servers {
+        let deadline = clock.nanoseconds().map_err(|_| Failure::Lookup)? + 5000000000;
+        if let Ok(bytes) = exchange(world, server, 53, &request, deadline) {
+            match answer(&bytes, &request, host) {
+                Some(Err(Failure::Server)) | None => error = Failure::Server,
+                Some(result) => return result,
+            }
+        }
+    }
+    Err(error)
+}
+
+pub fn body(data: &[u8]) -> Result<Vec<u8>, Failure> {
+    let split = data.windows(4).position(|s| s == b"\r\n\r\n").ok_or(Failure::Protocol)?;
+    if split + 4 > HEADER_LIMIT { return Err(Failure::Protocol); }
+    let headers = String::from_utf8(data[..split].to_vec()).map_err(|_| Failure::Protocol)?;
+    let mut lines = headers.split("\r\n");
+    let mut status = lines.next().ok_or(Failure::Protocol)?.split_ascii_whitespace();
+    if !matches!(status.next(), Some("HTTP/1.0") | Some("HTTP/1.1")) { return Err(Failure::Protocol); }
+    let field = status.next().ok_or(Failure::Protocol)?;
+    if field.len() != 3 || !field.bytes().all(|b| b.is_ascii_digit()) { return Err(Failure::Protocol); }
+    let code = field.parse::<u16>().map_err(|_| Failure::Protocol)?;
+    if code < 100 || code > 599 { return Err(Failure::Protocol); }
+    if code != 200 { return Err(Failure::Status(code)); }
+    let mut length = None;
+    for line in lines {
+        let (key, value) = line.split_once(':').ok_or(Failure::Protocol)?;
+        if key.is_empty() || key.bytes().any(|c| c <= 32 || c >= 127) ||
+           value.bytes().any(|c| c < 32 && c != b'\t' || c == 127) { return Err(Failure::Protocol); }
+        match key.to_ascii_lowercase().as_str() {
+            "content-length" => {
+                if length.is_some() || !value.trim().bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(Failure::Protocol);
+                }
+                let size = value.trim().parse::<usize>().map_err(|_| Failure::Protocol)?;
+                if size > BODY_LIMIT { return Err(Failure::Size); }
+                length = Some(size);
+            }
+            "transfer-encoding" | "content-encoding" => return Err(Failure::Encoded),
+            _ => {}
+        }
+    }
+    let body = &data[split + 4..];
+    if body.len() > BODY_LIMIT { return Err(Failure::Size); }
+    if let Some(size) = length {
+        if body.len() != size { return Err(Failure::Protocol); }
+    }
+    let mut text = Vec::new();
+    for (i, byte) in body.iter().enumerate() {
+        if *byte == b'\r' && i + 1 < body.len() && body[i + 1] == b'\n' { continue; }
+        if (*byte < 32 || *byte > 126) && *byte != b'\n' && *byte != b'\t' {
+            return Err(Failure::Text);
+        }
+        text.push(*byte);
+    }
+    Ok(text)
+}
+
+pub fn parse(url: &str) -> Result<(String, String), Failure> {
+    if url.starts_with("https://") { return Err(Failure::Https); }
+    let target = url.strip_prefix("http://").ok_or(Failure::Url)?;
+    if !target.bytes().all(|c| c >= 33 && c <= 126) { return Err(Failure::Url); }
+    let host = target.split('/').next().ok_or(Failure::Url)?;
+    if host.contains(':') || host.contains('@') || target.contains('#') { return Err(Failure::Authority); }
+    if !valid_name(host) { return Err(Failure::Url); }
+    let path = if host == target { "/" } else { &target[host.len()..] };
+    Ok((host.to_ascii_lowercase(), path.to_string()))
+}
+
+pub fn fetch(world: &mut World, host: &str, path: &str, servers: &[&str]) -> Result<Vec<u8>, Failure> {
+    let address = lookup(world, host, servers)?;
+    let request = format!("GET {} HTTP/1.0\r\nHost: {}\r\nConnection: close\r\n\r\n", path, host);
+    let deadline = world.clock().nanoseconds().map_err(|_| Failure::Connect)? + 10000000000;
+    let response = match exchange(world, &address, 80, request.as_bytes(), deadline) {
+        Err(27) => return Err(Failure::Size),
+        Err(110) => return Err(Failure::Timeout),
+        Err(_) => return Err(Failure::Connect),
+        Ok(bytes) => bytes,
+    };
+    body(&response)
+}

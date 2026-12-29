@@ -25,14 +25,14 @@ const FIRST: &str = "ValvaliaOS version 1, home of author
   files        4, all default
   saved edits  none
   services     viewer and editor passed their checks
-  network      off
+  network      eth0, 10.0.2.15/24
 ";
 const RETURNING: &str = "ValvaliaOS version 1, home of author
   system       current, host valvaliaos
   files        5, with 2 changed and 1 yours
   saved edits  379 of 16352 bytes
   services     viewer and editor passed their checks
-  network      off
+  network      eth0, 10.0.2.15/24
 ";
 const TODO: &str = "Review the declared services\n  indented detail\n";
 const WARNING: &str = "aliases line 18 was ignored. files is a console command.\n";
@@ -163,7 +163,13 @@ fn edit(rig: &mut Rig, prompt: &str) {
         (format!("Ctrl+D does not close the console. Type help for the commands.\n{}", prompt),
          "upgrade\x15servicex\x7fs\n"),
         (format!("{}{}", SERVICES, prompt), "network\n"),
-        (format!("Network is off. Declare it in src/selection.vva to use it.\n{}", prompt), "programs\n"),
+        (format!("interface     eth0\naddress       10.0.2.15/24, static\ngateway       10.0.2.2\nname servers  10.0.2.3\n{}", prompt), "lookup\n"),
+        (format!("Usage: lookup HOST\n{}", prompt), "lookup bad..host\n"),
+        (format!("Invalid host name. Use letters, digits, dashes and dots, such as example.com.\n{}", prompt), "lookup 192.0.2.1\n"),
+        (format!("192.0.2.1 is already an address.\n{}", prompt), "fetch http://example.com/\n"),
+        (format!("Usage: fetch URL NAME\n{}", prompt), "fetch http://example.com/ prompt\n"),
+        (format!("There is already a file named prompt. Choose another name.\n{}", prompt), "fetch https://example.com/ page\n"),
+        (format!("Not saved. fetch supports http:// only, without encryption.\n{}", prompt), "programs\n"),
         (format!("No programs are declared.\n{}", prompt), "run\n"),
         (format!("Usage: run NAME\n{}", prompt), "run jq\n"),
         (format!("No program named jq. Type programs for the list.\n{}", prompt), "upgrade now\n"),
@@ -316,25 +322,17 @@ fn standard(rig: &mut Rig, mut image: Vec<u8>, prompt: &str) -> Vec<u8> {
 }
 
 fn network(rig: &mut Rig, plan: &Selection, available: bool) -> String {
-    let net = plan.network.as_ref().unwrap();
-    rig.nic = "user,model=virtio-net-pci,restrict=on".to_string();
+    let net = plan.echo.as_ref().unwrap();
+    let nic = rig.nics.last_mut().unwrap();
     if available {
-        rig.nic.push_str(&format!(",guestfwd=tcp:10.0.2.100:{}-cmd:/bin/cat", net.port));
+        nic.push_str(&format!(",guestfwd=tcp:10.0.2.100:{}-cmd:/bin/cat", net.port));
     }
     let result = if available { "reached" } else { "could not reach" };
-    rig.serial = format!("{}valvalia: network declared {}\nvalvalia: {} {} 10.0.2.100:{}\nvalvalia: {} network denied\n",
+    rig.serial = format!("{}valvalia: echo test declared from {}\nvalvalia: {} {} 10.0.2.100:{}\nvalvalia: {} echo request refused\n",
                          plan.serial, net.address, net.service, result, net.port, net.denied);
-    let word = if available { "reached" } else { "not reached" };
-    let hint = if available { "" } else {
-        "Check the kernel options and the QEMU network option in the guide.\n"
-    };
-    let mut allowed = net.service.clone();
-    let mut denied = net.denied.clone();
-    let width = allowed.len().max(denied.len()) + 2;
-    while allowed.len() < width { allowed.push(' '); }
-    while denied.len() < width { denied.push(' '); }
-    format!("Declared address {}. The test server was {} at this start.\n{}{}can connect to 10.0.2.100 port {}\n{}no network access\n{}",
-            net.address, word, hint, allowed, net.port, denied, plan.prompt)
+    let word = if available { "reached" } else { "did not reach" };
+    format!("{}echo test     {} {} 10.0.2.100 port {}, {} was refused\n{}",
+            plan.settings, net.service, word, net.port, net.denied, plan.prompt)
 }
 
 fn commands(plan: &Selection) -> Vec<String> {
@@ -369,14 +367,17 @@ fn selected(rig: &mut Rig, mut image: Vec<u8>, plan: &Selection) -> Vec<u8> {
     values(&mut image, b'1', b"1a0Z", 0, 1);
     for disk in ["twin.raw", DISK] {
         let (mut steps, mut expected) = files(plan, &commands);
-        if let Some(net) = &plan.network {
+        if let Some(net) = &plan.echo {
             let available = disk == DISK;
             let response = network(rig, plan, available);
             let state = if available { "reached" } else { "not reached" };
-            let status = format!("  network      {}, test server {}\n{}", net.address, state, plan.prompt);
+            let status = format!("  network      {}, {}, echo test {}\n{}", plan.interface, net.address, state, plan.prompt);
             steps.push((expected, "status\n"));
             steps.push((status, "network\n"));
             expected = response;
+        } else {
+            steps.push((expected, "network\n"));
+            expected = format!("{}{}", plan.settings, plan.prompt);
         }
         if disk == DISK {
             switch(&mut steps, expected, &plan.prompt);
@@ -392,9 +393,13 @@ fn selected(rig: &mut Rig, mut image: Vec<u8>, plan: &Selection) -> Vec<u8> {
 }
 
 fn devices(rig: &mut Rig, plan: &Selection, saved: bool) {
-    rig.nic = "none".to_string();
+    rig.nics.clear();
+    if plan.interface != "off" {
+        let index = plan.interface[3..].parse::<usize>().unwrap();
+        for _ in 0usize..index + 1 { rig.nics.push("user,model=virtio-net-pci,restrict=on".to_string()); }
+    }
     rig.serial = plan.serial.clone();
-    if plan.network.is_some() { network(rig, plan, true); }
+    if saved && plan.echo.is_some() { network(rig, plan, true); }
     if saved {
         rig.serial = rig.serial.replace("valvalia: init pid 1\n", "valvalia: init pid 1\nvalvalia: previous system\n");
     }
@@ -424,6 +429,7 @@ fn rollback(rig: &mut Rig, mut image: Vec<u8>, plan: &Selection, saved: &Selecti
     image[512] = 1;
     compare(rig, DISK, &image);
     devices(rig, plan, false);
+    if plan.echo.is_some() { network(rig, plan, true); }
     boot(rig, DISK, false, &[
         ("\ncurrent-test> ".to_string(), "show prompt\n"),
         ("current-test>\ncurrent-test> ".to_string(), "etc hostname\n"),
@@ -436,6 +442,7 @@ pub fn verify(rig: &mut Rig, payload: Vec<u8>, plan: &Selection, saved: &Selecti
     let save = rig.args.len() == 11;
     let iso = if save { read(&mut rig.work, "installer.iso") } else { Vec::new() };
     let image = install(rig, payload);
+    devices(rig, plan, false);
     let image = if plan.standard {
         standard(rig, image, &plan.prompt)
     } else {

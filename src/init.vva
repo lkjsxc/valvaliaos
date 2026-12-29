@@ -5,6 +5,7 @@ mod selection;
 mod system;
 mod profile;
 mod program;
+mod transfer;
 mod disk;
 mod home;
 mod recovery;
@@ -84,7 +85,7 @@ impl Client {
         self.service
     }
 
-    fn finish(mut self, ack: u8, grant: Option<(&mut World, &system::Network)>) -> u8 {
+    fn finish(mut self, ack: u8, grant: Option<(&mut World, &system::Echo)>) -> u8 {
         assert_eq!(self.receive(), b'N');
         let message = self.receive();
         assert_eq!(message, ack);
@@ -168,21 +169,22 @@ fn probes(world: &mut World, console: &mut Stdout) -> bool {
     assert_eq!(writer.serve(&mut data), b'+');
     assert_eq!(writer.serve(&mut data), b'1');
     console.write(writer.service.describe().as_bytes());
-    let second = writer.finish(b'E', plan.network.as_ref().map(|net| (&mut *world, net)));
+    let test = plan.network.as_ref().and_then(|net| net.test.as_ref());
+    let second = writer.finish(b'E', test.map(|net| (&mut *world, net)));
     console.write(b"valvalia: read 0, write accepted, now 1\n");
     assert_eq!(reader.serve(&mut data), b'1');
-    let first = reader.finish(b'V', plan.network.as_ref().map(|net| (&mut *world, net)));
+    let first = reader.finish(b'V', test.map(|net| (&mut *world, net)));
     console.write(b"valvalia: reader saw 1, both children exited 0\n");
-    if let Some(net) = &plan.network {
+    if let Some(net) = test {
         let (accepted, denied, other) = if net.service == reader_name {
             (first, second, writer_name)
         } else { (second, first, reader_name) };
         assert_eq!(denied, b'-');
         assert!(accepted != b'-');
         let result = if accepted == b'?' { "could not reach" } else { "reached" };
-        console.write(format!("valvalia: network declared {}\n", net.address).as_bytes());
+        console.write(format!("valvalia: echo test declared from {}\n", plan.network.as_ref().unwrap().address()).as_bytes());
         console.write(format!("valvalia: {} {} 10.0.2.100:{}\n", net.service, result, net.port).as_bytes());
-        console.write(format!("valvalia: {} network denied\n", other).as_bytes());
+        console.write(format!("valvalia: {} echo request refused\n", other).as_bytes());
         return accepted != b'?';
     }
     assert!(first == b'-' && second == b'-');

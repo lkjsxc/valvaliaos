@@ -38,9 +38,9 @@ count:  .word 3
 buffer: .word 0x7e00, 0
 lba:    .quad 1
 drive:  .byte 0
-.org 160
+.org 128
 saved_command:
-    .space 256
+    .space 288
 .org 440
 blocks: .word 0                  # 32 KiB in BIOS blocks (64 disk, 16 CD)
 .org 510
@@ -167,8 +167,8 @@ remaining:   .long 0
 destination: .long 0
 length:      .long 0
 # The media builder fills this zero-terminated field on CD and disk.
-.org 1792
+.org 1760
 command:
-    .space 256
+    .space 288
 end_command:
 .org 2048

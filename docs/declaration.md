@@ -103,7 +103,7 @@ apply it to an installed system yet.
 | [Services](fields.html#services) | Program names, users and access of the two services |
 | [Home](fields.html#home) | Console settings and your own files |
 | [Boot](fields.html#boot) | Kernel messages and the restart after a kernel panic |
-| [Network](network.html) | Address, service and port for the test network |
+| [Network](network.html) | Interface, address, gateway and name servers, or DHCP |
 | [Program](program.html) | One static Linux program with its digest and input |
 
 [Declaration fields](fields.html) lists each field with its rules.

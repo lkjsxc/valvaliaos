@@ -29,7 +29,12 @@ pub fn defaults() -> System {
         etc: Vec::new(),
         writer: service(editor.out, author, read_write(Notes), change.writer),
         storage: media_defaults().previous,
-        network: None,
+        network: Some(Network {
+            interface: "eth0",
+            address: Address::Static { address: "10.0.2.15/24", gateway: "10.0.2.2" },
+            nameservers: vec!["10.0.2.3"],
+            test: None,
+        }),
         program: None,
     }
 }
@@ -89,7 +94,7 @@ The [installer](https://github.com/lkjsxc/valvaliaos/blob/main/src/install.vva) 
 only to a blank disk. If any byte is not zero, it stops before it opens the disk for writing.
 It writes the boot sector last. The builder writes the kernel options from your
 [selection](declaration.html#what-you-can-declare) into the boot loaders of the ISO and the disk.
-A declared [network](network.html) adds an address option to the disk only.
+The declared [network](network.html) adds an address option to the disk only. Linux applies it before init starts.
 
 The [loader](https://github.com/lkjsxc/valvaliaos/blob/main/src/bios.s) is x86 assembly
 for BIOS. The other parts, including the

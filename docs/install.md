@@ -33,12 +33,12 @@ disk=$(mktemp target/disk.XXXXXXXX) && truncate -s 32M "$disk"
 boot_valvalia() {
     "${VALVALIA_QEMU:-qemu-system-x86_64}" \
         -no-user-config -nodefaults -accel tcg -cpu max -smp 1 -m 512M \
-        -display none -serial mon:stdio -nic none -no-reboot \
+        -display none -serial mon:stdio -no-reboot \
         -device virtio-scsi-pci,id=scsi \
         -drive "if=none,id=system,format=raw,cache=writeback,file=$disk" \
         -device scsi-hd,bus=scsi.0,drive=system,bootindex=2 "$@"
 }
-boot_valvalia \
+boot_valvalia -nic none \
     -drive if=none,id=cd,format=raw,media=cdrom,readonly=on,file=target/installer.iso \
     -device ide-cd,drive=cd,bootindex=1
 ```
@@ -56,11 +56,14 @@ Press **Ctrl+A**, then **X** to exit QEMU.
 
 ## Boot without the CD
 
-Run the same function with no extra arguments.
+Run the same function with a network option instead of the CD.
 
 ```sh
-boot_valvalia
+boot_valvalia -nic user,model=virtio-net-pci
 ```
+
+To stay offline, use `-nic none`. The [network guide](network.html) lists what the kernel
+needs. Without it the system is offline.
 
 The disk supplies the loader, kernel, command line and initramfs.
 The viewer tries a forbidden write and the editor completes an allowed

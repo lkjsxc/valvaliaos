@@ -63,11 +63,11 @@ pub fn main(mut files: ReadDirectory, mut out: Stdout) {
     assert_eq!(plan.upgrade.transition().unwrap(), "v2 replay-v1");
     let mut loader = read(&mut files, "loader");
     let command = system::system().command(&plan.boot);
-    assert!(command.len() < 256 && loader[1792..] == [0u8; 256]);
-    loader[1792..1792 + command.len()].copy_from_slice(command.as_bytes());
+    assert!(command.len() < 288 && loader[1760..] == [0u8; 288]);
+    loader[1760..1760 + command.len()].copy_from_slice(command.as_bytes());
     let saved = previous::select(system::defaults()).command(&previous::install(system::media_defaults()).boot);
-    assert!(saved.len() < 256 && loader[160..416] == [0u8; 256]);
-    loader[160..160 + saved.len()].copy_from_slice(saved.as_bytes());
+    assert!(saved.len() < 288 && loader[128..416] == [0u8; 288]);
+    loader[128..128 + saved.len()].copy_from_slice(saved.as_bytes());
     let kernel = read(&mut files, "kernel");
     let previous = read(&mut files, "previous");
     let upgrade = read(&mut files, "upgrade");
@@ -76,10 +76,10 @@ pub fn main(mut files: ReadDirectory, mut out: Stdout) {
     assert!(disk.len() <= plan.disk.data * 512);
     let notice = read(&mut files, "NOTICE");
     let installer = pack::installer(&read(&mut files, "installer"), &disk, &notice);
-    loader[1792..2048].copy_from_slice(&[0u8; 256]);
-    loader[160..416].copy_from_slice(&[0u8; 256]);
+    loader[1760..2048].copy_from_slice(&[0u8; 288]);
+    loader[128..416].copy_from_slice(&[0u8; 288]);
     let install = plan.boot.command();
-    loader[1792..1792 + install.len()].copy_from_slice(install.as_bytes());
+    loader[1760..1760 + install.len()].copy_from_slice(install.as_bytes());
     let boot = boot_image(&loader, &kernel, &installer, b"", b"", true);
     iso::write(&mut out, &boot, &notice);
 }
