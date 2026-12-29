@@ -118,10 +118,14 @@ The system then sets no address, gateway or name server at the start. This is no
 A program with full privileges could still configure the network itself. To keep a guest
 offline, start it with `-nic none`.
 
+If the network stays declared and QEMU provides no card, Linux waits for one at each start. The console
+then opens about 12 seconds later. With `defaults.network = None` there is no such wait.
+
 ## If there is no connection
 
 | What you see | What to check |
 |---|---|
+| The console opens about 12 seconds late | Whether QEMU has a network card. See the `-nic` option above. |
 | `No name server answered.` | The kernel options above and the `-nic` option |
 | `did not accept a connection on port 80` | Whether the site offers HTTP without encryption |
 | `a redirect` | The site probably serves the page over `https://` only |

@@ -28,7 +28,8 @@ fn entry(bytes: &mut Vec<u8>, inode: usize, name: &str, mode: usize, body: &[u8]
     align(bytes);
 }
 
-pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice: &[u8], program: &[u8]) -> Vec<u8> {
+pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice: &[u8], program: &[u8],
+               logos: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut bytes: Vec<u8> = Vec::new();
     entry(&mut bytes, 1, "dev", 0o040755, b"");
     entry(&mut bytes, 2, "dev/console", 0o020600, b"");
@@ -45,6 +46,15 @@ pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice:
     let mut last = 13usize;
     for (name, body) in plan.configuration() {
         entry(&mut bytes, last, &format!("etc/{}", name), 0o100644, body.as_bytes());
+        last += 1;
+    }
+    for path in ["usr", "usr/share", "usr/share/fastfetch", "usr/share/fastfetch/logos",
+                 "usr/share/fastfetch/logos/valvaliaos"] {
+        entry(&mut bytes, last, path, 0o040755, b"");
+        last += 1;
+    }
+    for (name, body) in logos {
+        entry(&mut bytes, last, name, 0o100644, body);
         last += 1;
     }
     if let Some(app) = &plan.program {
