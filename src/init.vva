@@ -1,4 +1,5 @@
 mod system;
+mod disk;
 mod recovery;
 use system::Service;
 
@@ -119,20 +120,7 @@ pub fn main(mut world: World) {
     assert_eq!(stop.target().unwrap(), 1u32);
     let mut console = world.stdout();
     console.write(b"valvalia: init pid 1\n");
-    let args = world.args();
-    if args.len() == 1 && args[0].as_slice() == b"scratch" {
-        recovery::boot(&mut world, &mut console);
-    } else {
-        probes(&mut world, &mut console);
-    }
-
-    // PID 1 must remain alive until the test host stops this disposable VM.
-    let mut clock = world.clock();
-    let mut ready = world.readiness().unwrap();
-    ready.watch_stop(&mut stop, 1usize).unwrap();
-    loop {
-        let deadline = clock.nanoseconds().unwrap() + 60000000000usize;
-        ready.wait(&mut clock, deadline).unwrap();
-        stop.requested().unwrap();
-    }
+    probes(&mut world, &mut console);
+    recovery::boot(&mut world, &mut console);
+    disk::wait(&mut world, &mut stop);
 }

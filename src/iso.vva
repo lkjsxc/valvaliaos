@@ -1,0 +1,90 @@
+// ISO 9660 with one root directory and an El Torito x86 boot catalog.
+// Blocks 16..18 contain the descriptors, 19 the catalog, 20..21 the
+// path tables, 22 the directory, 23 the notice and 24.. the boot file.
+pub const BOOT: usize = 24;
+const BLOCK: usize = 2048;
+
+fn short(field: &mut [u8], n: u16) {
+    field[..2].copy_from_slice(&n.to_le_bytes());
+    field[2..4].copy_from_slice(&n.to_be_bytes());
+}
+
+fn long(field: &mut [u8], n: u32) {
+    field[..4].copy_from_slice(&n.to_le_bytes());
+    field[4..8].copy_from_slice(&n.to_be_bytes());
+}
+
+fn record(bytes: &mut [u8], name: &[u8], start: usize, size: usize) -> usize {
+    let length = (34 + name.len()) / 2 * 2;
+    bytes[0] = length as u8;
+    long(&mut bytes[2..], start as u32);
+    long(&mut bytes[10..], size as u32);
+    bytes[18..25].copy_from_slice(&[126u8, 1, 1, 0, 0, 0, 0]);
+    if name.len() == 1 { bytes[25] = 2; }
+    short(&mut bytes[28..], 1);
+    bytes[32] = name.len() as u8;
+    bytes[33..33 + name.len()].copy_from_slice(name);
+    length
+}
+
+fn primary(blocks: usize) -> [u8; BLOCK] {
+    let mut p = [0u8; BLOCK];
+    p[..7].copy_from_slice(b"\x01CD001\x01");
+    for i in 8usize..72 { p[i] = b' '; }
+    p[40..50].copy_from_slice(b"VALVALIAOS");
+    long(&mut p[80..], blocks as u32);
+    short(&mut p[120..], 1);
+    short(&mut p[124..], 1);
+    short(&mut p[128..], BLOCK as u16);
+    long(&mut p[132..], 10);
+    p[140] = 20;
+    p[151] = 21;
+    record(&mut p[156..], &[0u8], 22, BLOCK);
+    for i in 190usize..813 { p[i] = b' '; }
+    for i in 0usize..4 {
+        let offset = 813 + i * 17;
+        p[offset..offset + 16].copy_from_slice(b"0000000000000000");
+    }
+    p[881] = 1;
+    p
+}
+
+pub fn write(out: &mut Stdout, boot: &[u8], notice: &[u8]) {
+    assert!(boot.len() % BLOCK == 0 && notice.len() <= BLOCK);
+    out.write(&[0u8; 32768]);
+    out.write(&primary(BOOT + boot.len() / BLOCK));
+    let mut descriptor = [0u8; BLOCK];
+    let id = b"\x00CD001\x01EL TORITO SPECIFICATION";
+    descriptor[..id.len()].copy_from_slice(id);
+    descriptor[71] = 19;
+    out.write(&descriptor);
+    let mut end = [0u8; BLOCK];
+    end[..7].copy_from_slice(b"\xffCD001\x01");
+    out.write(&end);
+
+    let mut catalog = [0u8; BLOCK];
+    catalog[0] = 1;
+    // The sixteen validation words must sum to zero modulo 65536.
+    catalog[28..32].copy_from_slice(&[0xaau8, 0x55, 0x55, 0xaa]);
+    catalog[32] = 0x88;
+    catalog[38] = 4;
+    catalog[40] = BOOT as u8;
+    out.write(&catalog);
+
+    let mut little = [0u8; BLOCK];
+    little[..8].copy_from_slice(&[1u8, 0, 22, 0, 0, 0, 1, 0]);
+    out.write(&little);
+    let mut big = [0u8; BLOCK];
+    big[..8].copy_from_slice(&[1u8, 0, 0, 0, 0, 22, 0, 1]);
+    out.write(&big);
+    let mut root = [0u8; BLOCK];
+    let mut pos = record(&mut root, &[0u8], 22, BLOCK);
+    pos += record(&mut root[pos..], &[1u8], 22, BLOCK);
+    pos += record(&mut root[pos..], b"BOOT.BIN;1", BOOT, boot.len());
+    pos += record(&mut root[pos..], b"BOOT.CAT;1", 19, BLOCK);
+    record(&mut root[pos..], b"NOTICE.;1", 23, notice.len());
+    out.write(&root);
+    out.write(notice);
+    out.write(&[0u8; BLOCK][notice.len()..]);
+    out.write(boot);
+}

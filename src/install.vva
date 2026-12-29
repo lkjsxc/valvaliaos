@@ -1,0 +1,62 @@
+mod system;
+mod disk;
+
+fn install(world: &mut World, out: &mut Stdout) -> Result<(), &'static str> {
+    let layout = system::installation().disk;
+    let mut input = disk::open(world, &layout);
+    if input.seek(0, 2).unwrap() != layout.sectors * 512 { return Err("disk size"); }
+    let mut root = world.directory("/").unwrap();
+    // The checked initramfs already fixes this file's type. Open it directly
+    // because PID 1 has no procfs for reopening a descriptor by name.
+    let mut image = match root.open("image") {
+        Ok(file) => file,
+        Err(_) => return Err("missing image"),
+    };
+    let size = image.seek(0, 2).unwrap();
+    if size < 2048 || size > layout.data * 512 || size % 512 != 0 { return Err("image size"); }
+    let boot = disk::sector(&mut image, 0);
+    if boot[510] != 0x55 || boot[511] != 0xaa { return Err("boot signature"); }
+
+    // No writable open before a full blank check and explicit serial consent.
+    out.write(b"valvalia: type install for the empty virtual disk\n");
+    if !disk::confirm(world, b"install\n") { return Err("confirmation"); }
+    disk::seek(&mut input, 0);
+    let mut block = [0u8; 32768];
+    for _ in 0usize..layout.sectors / 64 {
+        disk::read(&mut input, &mut block);
+        if block != [0u8; 32768] { return Err("disk not empty"); }
+    }
+    if layout.sectors % 64 != 0 { return Err("disk alignment"); }
+
+    // Publish the boot sector last. Only the declared data marker is
+    // written beyond the kernel and the two packed generations.
+    let mut devices = world.directory("/dev").unwrap();
+    let mut output = devices.create(layout.device).unwrap();
+    disk::seek(&mut output, 1);
+    let mut left = size - 512;
+    while left > 0 {
+        let n = if left < block.len() { left } else { block.len() };
+        disk::read(&mut image, &mut block[..n]);
+        output.write_all(&block[..n]).unwrap();
+        left -= n;
+    }
+    disk::seek(&mut output, layout.data);
+    output.write_all(disk::MARKER).unwrap();
+    output.sync().unwrap();
+    disk::seek(&mut output, 0);
+    output.write_all(&boot).unwrap();
+    output.sync().unwrap();
+    Ok(())
+}
+
+pub fn main(mut world: World) {
+    let mut stop = world.stop().unwrap();
+    assert_eq!(stop.target().unwrap(), 1u32);
+    let mut out = world.stdout();
+    out.write(b"valvalia: installer pid 1\n");
+    match install(&mut world, &mut out) {
+        Ok(()) => out.write(b"valvalia: installed v1 and v2\n"),
+        Err(reason) => out.write(format!("valvalia: refused {}\n", reason).as_bytes()),
+    }
+    disk::wait(&mut world, &mut stop);
+}

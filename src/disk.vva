@@ -1,0 +1,63 @@
+use crate::system::DiskLayout;
+
+pub const MARKER: &[u8] = b"valvaliaos installed data 1\n";
+
+pub fn open(world: &mut World, layout: &DiskLayout) -> File {
+    layout.validate();
+    let mut devices = world.directory("/dev").unwrap();
+    let mut clock = world.clock();
+    let mut timer = world.readiness().unwrap();
+    let deadline = clock.nanoseconds().unwrap() + 5000000000usize;
+    loop {
+        match devices.open(layout.device) {
+            Ok(file) => return file,
+            Err(_) => {
+                let now = clock.nanoseconds().unwrap();
+                assert!(now < deadline);
+                timer.wait(&mut clock, now + 20000000usize).unwrap();
+            }
+        }
+    }
+}
+
+pub fn read(input: &mut File, bytes: &mut [u8]) {
+    let mut done = 0usize;
+    while done < bytes.len() {
+        let n = input.read(&mut bytes[done..]).unwrap();
+        assert!(n > 0);
+        done += n;
+    }
+}
+
+pub fn seek(file: &mut File, index: usize) {
+    let offset = index * 512;
+    assert_eq!(file.seek(offset as i64, 0).unwrap(), offset);
+}
+
+pub fn sector(input: &mut File, index: usize) -> [u8; 512] {
+    seek(input, index);
+    let mut bytes = [0u8; 512];
+    read(input, &mut bytes);
+    bytes
+}
+
+pub fn confirm(world: &mut World, request: &[u8]) -> bool {
+    let mut input = world.stdin();
+    for byte in request {
+        let mut value = [0u8; 1];
+        if input.read(&mut value).unwrap() != 1 || value[0] != *byte { return false; }
+    }
+    true
+}
+
+// Keep PID 1 alive until the test host stops this disposable guest.
+pub fn wait(world: &mut World, stop: &mut Stop) {
+    let mut clock = world.clock();
+    let mut ready = world.readiness().unwrap();
+    ready.watch_stop(stop, 1usize).unwrap();
+    loop {
+        let deadline = clock.nanoseconds().unwrap() + 60000000000usize;
+        ready.wait(&mut clock, deadline).unwrap();
+        stop.requested().unwrap();
+    }
+}

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Check the declaration, store, supervisor and recovery in disposable Linux guests."""
+"""Build and install ValvaliaOS, then check services and recovery on a temporary QEMU disk."""
+import argparse
 import hashlib
 import os
 from pathlib import Path
 import selectors
 import shutil
 import signal
+import struct
 import subprocess
 import tempfile
 import time
@@ -15,6 +17,9 @@ SRC = ROOT / "src"
 COMPILER_SHA256 = "35610f67629d45ddb4c287f54d872ad4c7d62f2318a055357ce6028e2a0570f8"
 ENGINES = ("interpreter", "native")
 PLAN = b"viewer guest notes ro\neditor author notes rw\n"
+MEDIA = b"bios.s install.vva sda 65536 63488\n"
+SECTORS = 65536
+DATA = 63488
 SERIAL = (b"valvalia: init pid 1\n"
           b"viewer guest notes ro\n"
           b"valvalia: read 0, write denied, still 0\n"
@@ -49,13 +54,17 @@ def check_plan(compiler, work):
         print(f"refused at system.vva:{expected}", flush=True)
     edit.write_text(replace(wider, "keep_grants();", "allow_reader_write();"))
     subprocess.run([compiler, "check", edit], check=True, timeout=45)
+    declaration = None
     for engine in ENGINES:
         for program, expected in [(source, PLAN), (edit, PLAN.replace(b" ro\n", b" rw\n"))]:
             result = subprocess.check_output(
                 [compiler, "run", program, "--engine", engine, "--grant", "out"], timeout=90)
-            if result != expected:
+            if result != expected + MEDIA:
                 raise AssertionError((engine, result))
+            if program == source:
+                declaration = result.splitlines()[-1].decode("ascii").split()
         print(f"{engine} matched original and declared expansion", flush=True)
+    return declaration
 
 
 def digest(data):
@@ -69,7 +78,7 @@ def recipe_key(source, name):
         args.extend(["--grant", "input", "--grant", "output"])
     args.extend(["-o", f"scratch/{name}/program"])
     fields = [COMPILER_SHA256, name, *args]
-    sources = ("init", "system", "recovery") if name == "init" else (name, "client")
+    sources = ("init", "system", "recovery", "disk") if name == "init" else (name, "client")
     for stem in sources:
         file = f"{stem}.vva"
         fields.extend([file, digest((source / "src" / file).read_bytes())])
@@ -212,13 +221,16 @@ def check_store(compiler, work):
     return archive
 
 
-def verify_archive(data, files):
+def verify_archive(data, files, *, installer=False):
     # Independently decode the exact archive passed to Linux.
     expected = {"dev": (0o40755, b""), "dev/console": (0o20600, b""),
-                "dev/sda": (0o60600, b""), "data": (0o40700, b""), "data/notes": (0o100600, b"0"),
-                "NOTICE": (0o100644, (ROOT / "NOTICE").read_bytes())}
-    for name in PROGRAMS:
-        expected[name] = (0o100755, files[name])
+                "dev/sda": (0o60600, b""), "NOTICE": (0o100644, (ROOT / "NOTICE").read_bytes()),
+                "init": (0o100755, files["init"])}
+    if installer:
+        expected["image"] = (0o100400, files["image"])
+    else:
+        expected.update({"data": (0o40700, b""), "data/notes": (0o100600, b"0"),
+                         "viewer": (0o100755, files["viewer"]), "editor": (0o100755, files["editor"])})
     offset = 0
     while True:
         if data[offset:offset + 6] != b"070701":
@@ -242,12 +254,12 @@ def verify_archive(data, files):
         if name == "dev/console" and fields[9:11] != [5, 1]:
             raise ValueError("wrong console device")
         if name == "dev/sda" and fields[9:11] != [8, 0]:
-            raise ValueError("wrong scratch device")
+            raise ValueError("wrong disk device")
 
 
 def generations(compiler, work, original):
-    # Build two declarations against the original store. First omit the
-    # replay path, then supply it. Both edits touch only the storage field.
+    # Select the declared upgrade for the second builder and its init.
+    # Exercise the same generation with the replay path omitted first.
     store = work / "first"
     before = snapshot(store)
     (work / "tools" / "valvalia").chmod(0o500)
@@ -255,16 +267,16 @@ def generations(compiler, work, original):
     shutil.copytree(SRC, source / "src")
     shutil.copyfile(ROOT / "NOTICE", source / "NOTICE")
     system = source / "src" / "system.vva"
-    base = system.read_text()
-    system.write_text(replace(base, "storage: Storage::V1,", "storage: Storage::V2(None),"))
+    base = replace(system.read_text(), "storage: installation().previous,",
+                   "storage: installation().upgrade,")
+    system.write_text(replace(base, "Storage::V2(Some(Replay::V1)),", "Storage::V2(None),"))
     build_builder(compiler, work, source, "no-replay")
     run_builder(work, store, source, "refuse-upgrade", builder="no-replay",
                 refusal="no v1 replay path")
     if snapshot(store) != before or any((work / "refuse-upgrade" / "scratch").iterdir()):
         raise AssertionError("started an upgrade without a replay path")
 
-    system.write_text(replace(base, "storage: Storage::V1,",
-                              "storage: Storage::V2(Some(Replay::V1)),"))
+    system.write_text(base)
     build_builder(compiler, work, source, "upgrade-builder")
     new = run_builder(work, store, source, "build-upgrade", reuse=("viewer", "editor"),
                       builder="upgrade-builder", storage=b"v2 replay-v1")
@@ -278,25 +290,107 @@ def generations(compiler, work, original):
     return candidate
 
 
+def disk_payload(loader, kernel, original, upgrade):
+    # Independently reconstruct all installed boot bytes from the checked inputs.
+    chunk = 32768
+    split = ((kernel[497] or 4) + 1) * 512
+
+    def padded(data):
+        return data + bytes(-len(data) % chunk)
+
+    setup = kernel[:split].ljust(chunk, b"\0")
+    protected = padded(kernel[split:])
+    header = bytearray(loader)
+    struct.pack_into("<H", header, 440, 64)
+    struct.pack_into("<4I", header, 1024, 4, len(protected) // chunk, len(original), len(upgrade))
+    return bytes(header) + setup + protected + padded(original) + padded(upgrade)
+
+
+def verify_iso(iso, program, payload):
+    data = iso.read_bytes()
+    block = 2048
+    pvd = data[16 * block:17 * block]
+    desc = data[17 * block:18 * block]
+    if (pvd[:7] != b"\x01CD001\x01" or struct.unpack_from("<I", pvd, 80)[0] * block != len(data)
+            or not desc.startswith(b"\0CD001\x01EL TORITO SPECIFICATION")
+            or data[18 * block:18 * block + 7] != b"\xffCD001\x01"):
+        raise AssertionError("invalid ISO descriptors")
+    catalog = struct.unpack_from("<I", desc, 71)[0] * block
+    if (sum(struct.unpack_from("<16H", data, catalog)) % 65536
+            or data[catalog + 30:catalog + 34] != b"\x55\xaa\x88\0"
+            or struct.unpack_from("<H", data, catalog + 38)[0] != 4):
+        raise AssertionError("invalid El Torito catalog")
+    boot = struct.unpack_from("<I", data, catalog + 40)[0] * block
+    pos = struct.unpack_from("<I", pvd, 158)[0] * block
+    entries = {}
+    while data[pos]:
+        name = data[pos + 33:pos + 33 + data[pos + 32]]
+        entries[name] = (struct.unpack_from("<I", data, pos + 2)[0] * block,
+                         struct.unpack_from("<I", data, pos + 10)[0])
+        pos += data[pos]
+    start, size = entries[b"NOTICE.;1"]
+    if (data[start:start + size] != (ROOT / "NOTICE").read_bytes()
+            or entries[b"BOOT.BIN;1"] != (boot, len(data) - boot)
+            or entries[b"BOOT.CAT;1"] != (catalog, block)):
+        raise AssertionError("wrong ISO directory or notice")
+    setup, chunks, size, second = struct.unpack_from("<4I", data, boot + 1024)
+    if setup * block != boot + block or second != 0:
+        raise AssertionError("wrong installer slots")
+    start = setup * block + (chunks + 1) * 32768
+    verify_archive(data[start:start + size], {"init": program, "image": payload}, installer=True)
+    print(f"verified ISO {digest(data)}, installer and both disk generations", flush=True)
+
+
+def build_media(compiler, work, declaration, kernel, original, upgrade):
+    assembly, installer, device, sectors, data = declaration
+    if (device, int(sectors), int(data)) != ("sda", SECTORS, DATA):
+        raise AssertionError("unexpected disk declaration")
+    files = work / "inputs"
+    files.mkdir()
+    for path, name in [(kernel, "kernel"), (original, "previous"), (upgrade, "upgrade"),
+                       (ROOT / "NOTICE", "NOTICE")]:
+        shutil.copyfile(path, files / name)
+    subprocess.run(["as", "--32", "-o", work / "bios.o", SRC / assembly], check=True, timeout=30)
+    subprocess.run(["ld", "-m", "elf_i386", "-Ttext", "0x7c00", "--oformat", "binary",
+                    "-o", files / "loader", work / "bios.o"], check=True, timeout=30)
+    subprocess.run([compiler, "build", SRC / installer, "-o", files / "installer"],
+                   check=True, timeout=120)
+    subprocess.run([compiler, "build", SRC / "media.vva", "--grant", f"files={files}",
+                    "--grant", "out", "-o", work / "media"], check=True, timeout=120)
+    iso = work / "installer.iso"
+    with iso.open("xb") as output:
+        subprocess.run([work / "media"], stdout=output, check=True, timeout=120)
+    payload = disk_payload((files / "loader").read_bytes(), kernel.read_bytes(),
+                           original.read_bytes(), upgrade.read_bytes())
+    verify_iso(iso, (files / "installer").read_bytes(), payload)
+    return iso, payload
+
+
 MIDPOINT = b"valvalia: v2 converted 2/4\n"
+INSTALL = b"valvalia: type install for the empty virtual disk\n"
+UPGRADE = b"valvalia: type upgrade to try v2 once\n"
 
 
-def boot(qemu, kernel, archive, expected=SERIAL, *, disk=None, proceed=False, cut=False):
-    args = "console=ttyS0,115200 rdinit=/init quiet panic=1"
+def boot(qemu, disk, expected, *, iso=None, request=None, cut=False):
+    # No kernel, command line or archive is passed to QEMU. The only
+    # additional device on the first two boots is the read-only installer.
+    image = str(disk).replace(",", ",,")
     command = [qemu, "-no-user-config", "-nodefaults", "-accel", "tcg", "-cpu", "max",
                "-smp", "1", "-m", "512M", "-display", "none", "-monitor", "none",
-               "-serial", "stdio", "-nic", "none", "-no-reboot", "-kernel", kernel,
-               "-initrd", archive]
-    if disk is not None:
-        args += " scsi_mod.scan=sync -- scratch"
-        image = str(disk).replace(",", ",,")
-        command += ["-device", "virtio-scsi-pci,id=scsi",
-                    "-drive", f"if=none,id=notes,format=raw,cache=writeback,file={image}",
-                    "-device", "scsi-hd,bus=scsi.0,drive=notes"]
-    command += ["-append", args]
+               "-serial", "stdio", "-nic", "none", "-no-reboot",
+               "-device", "virtio-scsi-pci,id=scsi",
+               "-drive", f"if=none,id=system,format=raw,cache=writeback,file={image}",
+               "-device", "scsi-hd,bus=scsi.0,drive=system,bootindex=2"]
+    if iso is not None:
+        cd = str(iso).replace(",", ",,")
+        command += ["-drive", f"if=none,id=cd,format=raw,media=cdrom,readonly=on,file={cd}",
+                    "-device", "ide-cd,drive=cd,bootindex=1"]
+        prefix = b"valvalia: installer pid 1\n"
+    else:
+        prefix = SERIAL
     deadline = time.monotonic() + int(os.environ.get("VALVALIA_BOOT_TIMEOUT", "180"))
     log = bytearray()
-    released = False
+    sent = False
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT) as vm, selectors.DefaultSelector() as poll:
         try:
@@ -306,19 +400,18 @@ def boot(qemu, kernel, archive, expected=SERIAL, *, disk=None, proceed=False, cu
                 if not chunk:
                     break
                 log.extend(chunk.replace(b"\r", b""))
-                if proceed and not released and MIDPOINT in log:
-                    vm.stdin.write(b"y\n")
+                if request and not sent and request[0] in log:
+                    vm.stdin.write(request[1])
                     vm.stdin.flush()
-                    released = True
-                if expected in log and b"valvalia: init pid 1\n" in log:
-                    if released != proceed:
-                        raise AssertionError("upgrade skipped the migration barrier")
+                    sent = True
+                if expected in log and prefix in log:
+                    if bool(request) != sent:
+                        raise AssertionError("guest skipped the serial request")
                     if cut:
                         vm.kill()
                         if vm.wait(timeout=5) != -signal.SIGKILL:
-                            raise AssertionError("guest escaped the requested power cut")
-                    print(log[log.index(b"valvalia: init pid 1"):].decode(errors="replace"),
-                          end="", flush=True)
+                            raise AssertionError("guest escaped the requested interruption")
+                    print(log[log.index(prefix):].decode(errors="replace"), end="", flush=True)
                     return
                 if time.monotonic() >= deadline or len(log) > 1_000_000:
                     break
@@ -344,62 +437,85 @@ def record(index, value, version=1):
     return sector(bytes([ord("2"), value ^ 0xa5, ord("#"), index]))
 
 
-def check_recovery(qemu, kernel, work, original, upgrade):
-    # Nothing on the host writes recovery data to the test disk. Construct
-    # a separate expected image and compare every sector after each boot.
-    disk = work / "scratch.raw"
-    marker = b"valvaliaos disposable disk 1\n"
-    disk.write_bytes(marker.ljust(1 << 20, b"\0"))
+def compare_disk(disk, expected):
+    actual = disk.read_bytes()
+    if actual != expected:
+        differing = next((i // 512 for i, (a, b) in enumerate(zip(actual, expected))
+                          if a != b), "length")
+        raise AssertionError(f"installed image differs at sector {differing}")
+    print(f"disk matched {digest(actual)}", flush=True)
+
+
+def check_install(qemu, work, iso, payload):
+    # Place the only nonzero byte at the far end, outside every written range.
+    disk = work / "disk.raw"
+    size = SECTORS * 512
+    with disk.open("xb") as image:
+        image.seek(size - 1)
+        image.write(b"X")
+    consent = (INSTALL, b"install\n")
+    boot(qemu, disk, b"valvalia: refused disk not empty\n", iso=iso, request=consent)
+    compare_disk(disk, bytes(size - 1) + b"X")
+    disk.unlink()
+    with disk.open("xb") as image:
+        image.truncate(size)
+    boot(qemu, disk, b"valvalia: installed v1 and v2\n", iso=iso, request=consent)
+    installed = payload.ljust(DATA * 512, b"\0") + b"valvaliaos installed data 1\n".ljust(512, b"\0")
+    compare_disk(disk, installed.ljust(size, b"\0"))
+    iso.unlink()
+    return disk, installed
+
+
+def check_recovery(qemu, work, disk, installed):
     initial = b"1a0Z"
     updated = b"1a1Z"
     saved = b"".join(record(i, v) for i, v in enumerate(initial))
 
-    def compare(phase, values, *, converted=0, snapshot=True, replay=False):
-        header = marker.ljust(512, b"\0") + sector(b"S" + phase + b"\0\0")
-        live = b"".join(record(i, v, 2 if i < converted else 1) for i, v in enumerate(values))
-        image = header + live
+    def compare(phase, values, *, converted=0, snapshot=True, replay=False, next_slot=1):
+        # The guest alone requests the next boot and commits data. Rebuild
+        # every expected disk byte separately, including boot selection.
+        header = installed[:512] + bytes([next_slot]) + installed[513:]
+        image = header + sector(b"S" + phase + b"\0\0")
+        image += b"".join(record(i, v, 2 if i < converted else 1) for i, v in enumerate(values))
         if snapshot:
             image += saved
         if replay:
             image += record(2, updated[2])
-        expected = image.ljust(1 << 20, b"\0")
-        actual = disk.read_bytes()
-        if actual != expected:
-            differing = next((i // 512 for i, (a, b) in enumerate(zip(actual, expected))
-                              if a != b), "length")
-            raise AssertionError(f"state {phase!r} differs at sector {differing}")
-        print(f"disk matched {digest(actual)}", flush=True)
+        compare_disk(disk, image.ljust(SECTORS * 512, b"\0"))
 
-    boot(qemu, kernel, original, b"valvalia: v1 editor acknowledged and stopped\n"
-         b"valvalia: v1 records 1a0Z\n", disk=disk)
-    compare(b"1", initial, snapshot=False)
-    boot(qemu, kernel, upgrade, MIDPOINT, disk=disk, cut=True)
+    def request_upgrade(result):
+        boot(qemu, disk, b"valvalia: next boot v2\n", request=(result + UPGRADE, b"upgrade\n"))
+
+    request_upgrade(b"valvalia: v1 editor acknowledged and stopped\nvalvalia: v1 records 1a0Z\n")
+    compare(b"1", initial, snapshot=False, next_slot=2)
+    boot(qemu, disk, MIDPOINT, cut=True)
     compare(b"M", initial, converted=2)
-    boot(qemu, kernel, original, b"valvalia: v1 restored snapshot\n"
-         b"valvalia: v1 records 1a0Z\n", disk=disk)
-    compare(b"1", initial)
+    request_upgrade(b"valvalia: v1 restored snapshot\nvalvalia: v1 records 1a0Z\n")
+    compare(b"1", initial, next_slot=2)
 
-    boot(qemu, kernel, upgrade, b"valvalia: v2 editor acknowledged and stopped\n"
-         b"valvalia: v2 records 1a1Z\n", disk=disk, proceed=True, cut=True)
+    boot(qemu, disk, b"valvalia: v2 editor acknowledged and stopped\n"
+         b"valvalia: v2 records 1a1Z\n", request=(MIDPOINT, b"y\n"), cut=True)
     compare(b"A", updated, converted=4, replay=True)
-    # A damaged redo record must never cause a silent return to older data.
+    # A damaged replay must never cause a silent return to older data.
     broken = work / "broken.raw"
     data = bytearray(disk.read_bytes())
-    data[10 * 512 + 3] ^= 1
+    data[(DATA + 10) * 512 + 3] ^= 1
     broken.write_bytes(data)
-    boot(qemu, kernel, original, b"valvalia: refused invalid replay\n", disk=broken)
-    if broken.read_bytes() != data:
-        raise AssertionError("recovery wrote to a disk with an invalid replay record")
-    boot(qemu, kernel, original, b"valvalia: v1 restored snapshot and replayed write\n"
-         b"valvalia: v1 records 1a1Z\n", disk=disk)
+    boot(qemu, broken, b"valvalia: refused invalid replay\n")
+    compare_disk(broken, data)
+    boot(qemu, disk, b"valvalia: v1 restored snapshot and replayed write\n"
+         b"valvalia: v1 records 1a1Z\n")
     compare(b"1", updated, replay=True)
-    boot(qemu, kernel, original, b"valvalia: v1 records 1a1Z\n", disk=disk)
+    boot(qemu, disk, b"valvalia: v1 records 1a1Z\n")
     compare(b"1", updated, replay=True)
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--iso", type=Path, help="keep a copy of the tested installer in a new file")
+    args = parser.parse_args()
     compiler = Path(os.environ["VALVALIA_COMPILER"]).resolve()
-    if hashlib.sha256(compiler.read_bytes()).hexdigest() != COMPILER_SHA256:
+    if digest(compiler.read_bytes()) != COMPILER_SHA256:
         raise ValueError("unexpected valvalia compiler")
     kernel = Path(os.environ["VALVALIA_KERNEL"]).resolve(strict=True)
     qemu = os.environ.get("VALVALIA_QEMU", "qemu-system-x86_64")
@@ -407,12 +523,18 @@ def main():
     target.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target) as tmp:
         work = Path(tmp)
-        check_plan(compiler, work)
+        declaration = check_plan(compiler, work)
         archive = check_store(compiler, work)
-        print(f"initramfs {hashlib.sha256(archive.read_bytes()).hexdigest()}", flush=True)
+        print(f"initramfs {digest(archive.read_bytes())}", flush=True)
         upgrade = generations(compiler, work, archive)
-        boot(qemu, kernel, archive)
-        check_recovery(qemu, kernel, work, archive, upgrade)
+        iso, payload = build_media(compiler, work, declaration, kernel, archive, upgrade)
+        disc = iso.read_bytes() if args.iso else None
+        disk, installed = check_install(qemu, work, iso, payload)
+        check_recovery(qemu, work, disk, installed)
+        if args.iso:
+            with args.iso.open("xb") as output:
+                output.write(disc)
+            print(f"saved {args.iso}", flush=True)
 
 
 def terminate(signum, frame):
@@ -423,9 +545,10 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, terminate)
     try:
         main()
-    except BaseException as error:
-        print(f"System check failed during plan, build or boot ({type(error).__name__})", flush=True)
+    except Exception as error:
+        print(f"System check failed during declaration, build, installation or recovery ({type(error).__name__})", flush=True)
         raise
     print("System check complete, 3/3 grant and package refusals, 2/2 plan engines, "
           "2/2 clean builds, 3/3 store refusals, 1/1 restart, 2/2 services, "
-          "2/2 recovery refusals, 2/2 power cuts, 8/8 boots")
+          "1/1 ISO install, 1/1 nonempty disk refused, 2/2 recovery refusals, "
+          "2/2 interruptions, 7/7 disk boots")

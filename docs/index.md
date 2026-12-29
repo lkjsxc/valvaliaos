@@ -6,9 +6,12 @@ title: Run ValvaliaOS in QEMU
 
 [ValvaliaOS](https://github.com/lkjsxc/valvaliaos) uses the Linux kernel.
 The declaration, builder, local store, initramfs packer, init process and
-two services are written in valvalia. The first guest boots without a disk.
-The recovery test uses a temporary disk image. No guest has network
-access, Nix or a shell.
+two services are written in valvalia. The system boots from a temporary
+disk after installation from an ISO. No guest has network access, Nix
+or a shell.
+
+[Install ValvaliaOS in QEMU](install.html) to keep the ISO and try
+the installer yourself. The check below runs the whole sequence for you.
 
 ## Read the declaration
 
@@ -26,7 +29,7 @@ pub fn system() -> System {
     System {
         reader: service(viewer.out, guest, read(Notes), change.reader),
         writer: service(editor.out, author, read_write(Notes), change.writer),
-        storage: Storage::V1,
+        storage: installation().previous,
     }
 }
 ```
@@ -36,9 +39,10 @@ by their pipes and owns the file. These user names are local to init.
 
 ## Boot a test guest
 
-On x86-64 Linux, install Git, Bash, gzip, Python 3.10 or later and
-`qemu-system-x86_64`. Use a readable x86-64 Linux kernel with initramfs,
-serial console, VirtIO PCI, VirtIO SCSI and SCSI disk support built in.
+On x86-64 Linux, install Git, Bash, gzip, GNU binutils, Python 3.10 or
+later and `qemu-system-x86_64` with SeaBIOS. Use a readable x86-64
+Linux bzImage with initramfs, serial console, VirtIO PCI, VirtIO SCSI
+and SCSI disk support built in.
 The test uses QEMU 8.2.2 and Linux 6.8.0-151-generic. Adjust the kernel
 path below if needed.
 
@@ -59,7 +63,9 @@ It changes only the editor and checks that init and the viewer are
 reused. Then it restores the original plan from the store. In another
 copy it checks that damaged or missing files stop the build.
 
-The host boots the original archive and looks for these lines in order.
+The installer rejects a nonempty disk, then installs the system on an
+empty 32 MiB virtual disk. The check removes the CD image. On every
+disk boot it looks for these lines in order.
 
 ```text
 valvalia: init pid 1
@@ -77,23 +83,25 @@ original viewer both exit successfully. The test stops QEMU automatically.
 
 ## Follow the two interrupted upgrades
 
-The same command also runs seven boots with a 1 MiB virtual disk. Each
-guest has one CPU and 512 MiB of memory. The test creates the disk
-image in a temporary directory and removes it when the test ends.
-The host selects the generation for each boot.
+The check runs seven disk boots with one CPU and 512 MiB of memory
+per guest. It removes the temporary disks when the test ends. The BIOS
+loader uses the selector on the installed disk to choose a generation.
+The host supplies no kernel or archive at boot.
 
 The builder first refuses `Storage::V2(None)`. The proposed format
 has no replay path. With `Storage::V2(Some(Replay::V1))`, the builder
 keeps the original generation and produces a new initramfs.
 
 1. The original editor writes to the disk, reads back its change and
-   exits. The four single-byte records now read `1a0Z`.
-2. The new generation saves a snapshot and converts two of the four
-   records in place. The host kills QEMU at that point.
+   exits. The four single-byte records now read `1a0Z`. Init receives
+   `upgrade` on the serial console and selects version 2 for the next boot.
+2. Version 2 resets the selector to version 1, saves a snapshot and
+   converts two of the four records in place. The host kills QEMU at
+   that point.
 3. The original generation boots on the same disk. It restores the
    snapshot and reads back `1a0Z`.
-4. The host repeats the upgrade and lets the conversion finish. Init
-   syncs an old-format replay record, the new data and a commit marker
+4. A second upgrade request boots version 2 again. The conversion
+   finishes. Init syncs an old-format replay record, the new data and a commit marker
    before replying to the editor. The editor verifies the reply and
    the updated value. The host kills QEMU again.
 5. On a copy of the disk with a damaged replay record, the original
@@ -109,10 +117,10 @@ valvalia: v1 records 1a1Z
 7. One more boot reads `1a1Z` again. The host compares all disk bytes
    against an independent expectation after every boot.
 
-A successful check ends with `2/2 recovery refusals, 2/2 power cuts, 8/8 boots`.
-These are two specific QEMU process interruptions. They cover a single
-writer and one replay record. Host power loss, torn sectors and automatic
-boot selection remain untested.
+A successful check ends with `2/2 interruptions, 7/7 disk boots`.
+These two QEMU process interruptions cover a single writer and one
+replay record. Host power loss, torn sectors and failure before version 2
+resets the selector remain untested.
 
 ## Try a refused edit
 

@@ -1,0 +1,70 @@
+// Build the nested disk image, installer initramfs and no-emulation boot CD.
+// The same BIOS code loads each. Only the block geometry and payload differ.
+mod system;
+mod pack;
+mod iso;
+
+const CHUNK: usize = 32768;
+const INITRD: usize = 0x8000000;
+
+fn chunks(size: usize) -> usize { (size + CHUNK - 1) / CHUNK }
+
+fn append(bytes: &mut Vec<u8>, payload: &[u8]) {
+    bytes.extend_from_slice(payload);
+    let padding = chunks(payload.len()) * CHUNK - payload.len();
+    bytes.extend_from_slice(&[0u8; CHUNK][..padding]);
+}
+
+fn boot_image(loader: &[u8], kernel: &[u8], first: &[u8], second: &[u8], cd: bool) -> Vec<u8> {
+    assert_eq!(loader.len(), 2048usize);
+    assert!(kernel.len() >= 1024 && &kernel[514..518] == b"HdrS");
+    let version = u16::from_le_bytes([kernel[518], kernel[519]]);
+    assert!(version >= 0x203 && kernel[529] & 1u8 != 0);
+    let setup = if kernel[497] == 0 { 4usize } else { kernel[497] as usize };
+    let split = (setup + 1) * 512;
+    assert!(split <= CHUNK && split < kernel.len());
+    let count = chunks(kernel.len() - split);
+    assert!(0x100000 + count * CHUNK <= INITRD);
+    let limit = u32::from_le_bytes([kernel[556], kernel[557], kernel[558], kernel[559]]);
+    for size in [first.len(), second.len()] {
+        assert!(INITRD + chunks(size) * CHUNK <= 0x10000000);
+        assert!(INITRD + chunks(size) * CHUNK <= limit as usize + 1);
+    }
+
+    let mut bytes = loader.to_vec();
+    let blocks = if cd { 16u16 } else { 64u16 };
+    let start = if cd { iso::BOOT + 1 } else { 4usize };
+    bytes[440..442].copy_from_slice(&blocks.to_le_bytes());
+    let mut pos = 1024usize;
+    for value in [start, count, first.len(), second.len()] {
+        bytes[pos..pos + 4].copy_from_slice(&(value as u32).to_le_bytes());
+        pos += 4;
+    }
+    append(&mut bytes, &kernel[..split]);
+    append(&mut bytes, &kernel[split..]);
+    append(&mut bytes, first);
+    append(&mut bytes, second);
+    bytes
+}
+
+fn read(files: &mut ReadDirectory, name: &str) -> Vec<u8> {
+    let mut file = files.open(name).unwrap();
+    file.read_to_end().unwrap()
+}
+
+pub fn main(mut files: ReadDirectory, mut out: Stdout) {
+    let plan = system::installation();
+    plan.disk.validate();
+    assert_eq!(plan.previous.transition().unwrap(), "v1");
+    assert_eq!(plan.upgrade.transition().unwrap(), "v2 replay-v1");
+    let loader = read(&mut files, "loader");
+    let kernel = read(&mut files, "kernel");
+    let previous = read(&mut files, "previous");
+    let upgrade = read(&mut files, "upgrade");
+    let disk = boot_image(&loader, &kernel, &previous, &upgrade, false);
+    assert!(disk.len() <= plan.disk.data * 512);
+    let notice = read(&mut files, "NOTICE");
+    let installer = pack::installer(&read(&mut files, "installer"), &disk, &notice);
+    let boot = boot_image(&loader, &kernel, &installer, b"", true);
+    iso::write(&mut out, &boot, &notice);
+}

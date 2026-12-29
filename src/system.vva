@@ -10,7 +10,40 @@ pub fn system() -> System {
     System {
         reader: service(viewer.out, guest, read(Notes), change.reader),
         writer: service(editor.out, author, read_write(Notes), change.writer),
-        storage: Storage::V1,
+        storage: installation().previous,
+    }
+}
+
+// The same disk description is compiled into the installer, the media
+// builder and both generations of init. Addresses are in 512-byte sectors.
+pub fn installation() -> Installation {
+    Installation {
+        bootloader: "bios.s",
+        installer: "install.vva",
+        disk: DiskLayout { device: "sda", sectors: 65536, data: 63488 },
+        previous: Storage::V1,
+        upgrade: Storage::V2(Some(Replay::V1)),
+    }
+}
+
+pub struct Installation {
+    pub bootloader: &'static str,
+    pub installer: &'static str,
+    pub disk: DiskLayout,
+    pub previous: Storage,
+    pub upgrade: Storage,
+}
+
+pub struct DiskLayout {
+    pub device: &'static str,
+    pub sectors: usize,
+    pub data: usize,
+}
+
+impl DiskLayout {
+    pub fn validate(&self) {
+        assert_eq!(self.device, "sda");
+        assert!(self.data > 4 && self.data + 11 <= self.sectors);
     }
 }
 
@@ -85,4 +118,8 @@ pub fn main(mut out: Stdout) {
     let plan = system();
     out.write(plan.reader.describe().as_bytes());
     out.write(plan.writer.describe().as_bytes());
+    let media = installation();
+    media.disk.validate();
+    out.write(format!("{} {} {} {} {}\n", media.bootloader, media.installer, media.disk.device,
+                      media.disk.sectors, media.disk.data).as_bytes());
 }

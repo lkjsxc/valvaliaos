@@ -6,7 +6,11 @@ NixOS, shell or systemd.
 
 [The declaration](src/system.vva) names two packages, two users and the
 access each service requests to a shared note. The viewer can read the
-note. The editor can also replace it.
+note. The editor can also replace it. The same declaration specifies the
+installer, BIOS loader, disk layout and two generations.
+
+[Install in QEMU](https://lkjsxc.github.io/valvaliaos/install.html)
+to try the bootable ISO with a disposable 32 MiB virtual disk.
 
 ## What the check covers
 
@@ -28,9 +32,20 @@ archive with the compiler's execute permission removed. It also checks
 that a damaged executable, a damaged recipe reference and a missing
 executable each stop the build before any archive is written.
 
-The Python test checks the store and archive independently, then boots the
-original plan in a diskless QEMU guest with one CPU, 512 MiB of memory
-and no network. [Init](src/init.vva) runs as PID 1 and starts the
+The [media builder](src/media.vva) packs the Linux kernel and both
+generations into a disk image. It puts that image and the
+[installer](src/install.vva) in a new initramfs and writes an
+[ISO 9660 CD](src/iso.vva). The CD and disk share a small
+[BIOS loader](src/bios.s) written in x86 assembly.
+
+The Python test independently checks the store, archives, ISO directory,
+boot catalog and disk contents. It boots the CD in QEMU, confirms that
+a single nonzero byte at the end of a disk prevents installation, then
+installs on a blank disk. It removes the ISO before the first disk boot.
+QEMU gets no separate kernel, command line or initramfs. Each guest has
+one CPU, 512 MiB of memory and no network.
+
+On every disk boot, [init](src/init.vva) runs as PID 1 and starts the
 [viewer](src/viewer.vva) and [editor](src/editor.vva).
 Each has standard input and output connected to init through its own pipes.
 Init owns the data directory and identifies callers by their pipes.
@@ -40,7 +55,7 @@ Init owns the data directory and identifies callers by their pipes.
    replacement. The original viewer stays alive on the same pipes.
 3. The replacement reads `0`, replaces it with `1` and reads back `1`.
 4. The viewer sees `1`. Both remaining children exit successfully. Init
-   reaps them and the host stops QEMU after checking the serial transcript.
+   reaps them before starting the storage test.
 
 This tests the supervisor's grant decisions for these two programs.
 User names identify services within the supervisor. The test uses
@@ -51,17 +66,19 @@ its temporary stores on exit.
 
 ## Interrupted upgrades
 
-The [recovery test](src/recovery.vva) uses the same editor, a 1 MiB
-disposable virtual disk and two generations built from the declaration.
-The builder refuses a new format without a way to replay writes in the
-old format. The host chooses which initramfs to boot each time.
+The [recovery test](src/recovery.vva) uses the same editor and the last
+1 MiB of the installed disk. The builder refuses a new format without a
+way to replay writes in the old format. A serial request to version 1
+selects version 2 for the next boot. Version 2 resets the selector to
+version 1 before touching the records.
 
 - Version 1 writes four records and waits for the editor to exit.
 - Version 2 takes a snapshot and starts converting records in place.
   After two records the host kills QEMU. Version 1 boots on the same
   disk, restores the snapshot and checks all four records.
-- The host repeats the conversion and allows it to finish. Before
-  acknowledging the next write, init syncs a version 1 replay record,
+- Version 1 accepts another upgrade request. This time the host lets
+  version 2 finish the conversion. Before acknowledging the next write,
+  init syncs a version 1 replay record,
   the version 2 update and the commit marker. The host kills QEMU again.
   Version 1 restores the snapshot with the new write applied. It boots
   once more to check that the recovered data persists.
@@ -70,15 +87,15 @@ old format. The host chooses which initramfs to boot each time.
 
 The host compares the complete disk image after each boot. This covers
 two specific interruption points and a single new write. It does not
-test torn sectors, host power loss, concurrent writers or automatic
-selection of a boot generation.
+test torn sectors, host power loss, concurrent writers or a failure
+before version 2 resets the selector.
 
 ## Reproduce the test
 
-Use x86-64 Linux with Git, Bash, gzip, Python 3.10 or later and
-`qemu-system-x86_64` with software emulation. Supply a readable x86-64
-Linux kernel with initramfs, serial console, VirtIO PCI, VirtIO SCSI and
-SCSI disk support built in. The test uses QEMU 8.2.2 and Linux
+Use x86-64 Linux with Git, Bash, gzip, GNU binutils, Python 3.10 or
+later and `qemu-system-x86_64` with SeaBIOS and software emulation.
+Supply a readable x86-64 Linux bzImage with initramfs, serial console,
+VirtIO PCI, VirtIO SCSI and SCSI disk support built in. The test uses QEMU 8.2.2 and Linux
 6.8.0-151-generic. See the [QEMU guide](https://lkjsxc.github.io/valvaliaos/).
 
 From this checkout, build the [pinned compiler](https://github.com/lkjsxc/valvalia/tree/87425776e8f31e7b61490e3d5f399c068014e1be)
@@ -100,13 +117,14 @@ export VALVALIA_KERNEL="/boot/vmlinuz-$(uname -r)"
 ./check
 ```
 
-Set `VALVALIA_QEMU` to select another QEMU executable. The per-boot timeout
+Use `./check --iso target/installer.iso` to keep the tested ISO in a new
+file. Set `VALVALIA_QEMU` to select another QEMU executable. The per-boot timeout
 defaults to 180 seconds. Set `VALVALIA_BOOT_TIMEOUT` to allow more time.
-A successful check ends with `2/2 recovery refusals, 2/2 power cuts, 8/8 boots`.
+A successful check ends with `2/2 interruptions, 7/7 disk boots`.
 
 ## Not yet
 
 - Recipes for external packages or a shared store
 - General rollback across multiple writes or arbitrary migrations
-- Booting on real hardware and installation from an ISO image
+- UEFI or real hardware
 - A graphical interface and a ready-made user environment

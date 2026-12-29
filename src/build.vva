@@ -58,7 +58,10 @@ impl Builder {
         self.scratch.create_directory(name).unwrap();
         let mut stage = self.scratch.open_directory(name).unwrap();
         let mut sources = vec![name, module];
-        if name == "init" { sources.push("recovery"); }
+        if name == "init" {
+            sources.push("recovery");
+            sources.push("disk");
+        }
         for stem in sources {
             let file = format!("{}.vva", stem);
             let mut source = self.source.open(&format!("src/{}", file)).unwrap();

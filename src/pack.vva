@@ -42,3 +42,15 @@ pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice:
     entry(&mut bytes, 10, "TRAILER!!!", 0, b"");
     bytes
 }
+
+pub fn installer(program: &[u8], image: &[u8], notice: &[u8]) -> Vec<u8> {
+    let mut bytes: Vec<u8> = Vec::new();
+    entry(&mut bytes, 1, "dev", 0o040755, b"");
+    entry(&mut bytes, 2, "dev/console", 0o020600, b"");
+    entry(&mut bytes, 3, "dev/sda", 0o060600, b"");
+    entry(&mut bytes, 4, "init", 0o100755, program);
+    entry(&mut bytes, 5, "NOTICE", 0o100644, notice);
+    entry(&mut bytes, 6, "image", 0o100400, image);
+    entry(&mut bytes, 7, "TRAILER!!!", 0, b"");
+    bytes
+}
