@@ -1,1 +1,2 @@
 /check linguist-detectable=false
+/src/bios.s linguist-detectable=false
