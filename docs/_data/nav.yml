@@ -9,6 +9,7 @@
   pages:
     - { url: /declaration.html, name: Declare a system }
     - { url: /host.html, name: Host name and /etc files }
+    - { url: /accounts.html, name: 'Users, time zone and locale' }
     - { url: /rollback.html, name: Return to the previous system }
     - { url: /storage.html, name: Control disk use }
     - { url: /console.html, name: Use the console }

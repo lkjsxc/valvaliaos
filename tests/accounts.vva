@@ -1,0 +1,42 @@
+// Run from a copy of src to check the same types used by init.
+mod profile;
+mod system;
+mod selection;
+
+pub fn main() {
+    let mut plan = system::defaults();
+    for (zone, seconds) in [("UTC", 0i32), ("UTC+09:00", 32400), ("UTC-03:30", -12600),
+                            ("UTC-00:15", -900), ("UTC+05:45", 20700),
+                            ("UTC+14:00", 50400), ("UTC-12:00", -43200)] {
+        plan.timezone = zone;
+        let data = plan.localtime();
+        assert_eq!(data.len(), 51 + zone.len());
+        assert!(&data[..4] == b"TZif" && data[39] == 1 && data[43] as usize == zone.len() + 1);
+        assert!(&data[44..48] == seconds.to_be_bytes().as_slice());
+        assert!(&data[50..data.len() - 1] == zone.as_bytes());
+    }
+    for zone in ["", "UTC+00:00", "UTC-00:00", "UTC+14:15", "UTC-12:15", "UTC-99:99", "UTC+02:03",
+                 "UTC+00:60", "UTC-01:5x", "UTC+1:00", "UTC+02：00"] {
+        assert!(system::offset(zone).is_none());
+    }
+    plan.locale = "C.UTF-8";
+    plan.reader.uid = 501;
+    plan.groups.push(system::Group { name: "music", gid: 150, members: vec!["guest"] });
+    plan.groups.push(system::Group { name: "sound", gid: 75, members: vec!["author", "guest"] });
+    plan.users.push(system::Account { name: "backup", uid: 502, group: "music" });
+    assert!(plan.validate().is_ok());
+    let args = plan.arguments("viewer", Some(&plan.reader));
+    assert_eq!(args.len(), 6usize);
+    for (i, word) in ["/viewer", "LANG=C.UTF-8", "501", "100", "75", "150"].iter().enumerate() {
+        assert!(args[i].as_slice() == word.as_bytes());
+    }
+    let root = plan.arguments("example", None);
+    assert_eq!(root.len(), 2usize);
+    assert!(root[1].as_slice() == b"LANG=C.UTF-8");
+    plan.writer.group = "none";
+    plan.users.push(system::Account { name: "root", uid: 501, group: "users" });
+    plan.groups.push(system::Group { name: "users", gid: 100, members: vec!["guest", "unknown"] });
+    let issues = plan.account_issues();
+    assert_eq!(issues.len(), 7usize);
+    assert!(plan.validate().is_err());
+}

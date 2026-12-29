@@ -4,8 +4,8 @@ use crate::profile::{profile, Profile, Seed};
 pub fn defaults() -> System {
     let viewer = package("viewer");
     let editor = package("editor");
-    let guest = user("guest");
-    let author = user("author");
+    let guest = user("guest", 1001);
+    let author = user("author", 1000);
     let change = keep_grants();
 
     System {
@@ -23,6 +23,10 @@ pub fn defaults() -> System {
         }),
         program: None,
         keep_builds: 3,
+        users: Vec::new(),
+        groups: vec![Group { name: "users", gid: 100, members: Vec::new() }],
+        timezone: "UTC",
+        locale: "C",
     }
 }
 
@@ -101,6 +105,98 @@ pub struct System {
     pub network: Option<Network>,
     pub program: Option<Program>,
     pub keep_builds: usize,
+    pub users: Vec<Account>,
+    pub groups: Vec<Group>,
+    pub timezone: &'static str,
+    pub locale: &'static str,
+}
+
+pub struct Account {
+    pub name: &'static str,
+    pub uid: u32,
+    pub group: &'static str,
+}
+
+pub struct Group {
+    pub name: &'static str,
+    pub gid: u32,
+    pub members: Vec<&'static str>,
+}
+
+pub fn offset(zone: &str) -> Option<i32> {
+    if zone == "UTC" { return Some(0); }
+    let bytes = zone.as_bytes();
+    if bytes.len() != 9 || !zone.starts_with("UTC") || bytes[6] != b':' { return None; }
+    let sign = match bytes[3] { b'+' => 1i32, b'-' => -1i32, _ => return None };
+    if ![bytes[4], bytes[5], bytes[7], bytes[8]].iter().all(|b| b.is_ascii_digit()) { return None; }
+    let hours = zone[4..6].parse::<i32>().ok()?;
+    let minutes = zone[7..9].parse::<i32>().ok()?;
+    let seconds = sign * (hours * 60 + minutes) * 60;
+    if minutes >= 60 || minutes % 15 != 0 || seconds == 0 ||
+       seconds < -43200 || seconds > 50400 { return None; }
+    Some(seconds)
+}
+
+impl System {
+    pub fn gid(&self, name: &str) -> u32 {
+        self.groups.iter().find(|g| g.name == name).unwrap().gid
+    }
+
+    pub fn accounts(&self) -> Vec<Account> {
+        let mut users = Vec::new();
+        for service in [&self.reader, &self.writer] {
+            users.push(Account { name: service.user, uid: service.uid, group: service.group });
+        }
+        for extra in &self.users {
+            users.push(Account { name: extra.name, uid: extra.uid, group: extra.group });
+        }
+        users
+    }
+
+    fn passwd(&self) -> String {
+        let mut body = "root:x:0:0:root:/:\n".to_string();
+        for user in self.accounts() {
+            let home = if user.name == self.writer.user { format!("/home/{}", user.name) } else { "/".to_string() };
+            body.push_str(&format!("{}:x:{}:{}::{}:/sbin/nologin\n", user.name, user.uid, self.gid(user.group), home));
+        }
+        body
+    }
+
+    fn group_file(&self) -> String {
+        let mut body = "root:x:0:\n".to_string();
+        for group in &self.groups {
+            body.push_str(&format!("{}:x:{}:{}\n", group.name, group.gid, group.members.join(",")));
+        }
+        body
+    }
+
+    // TZif with one fixed local time type and no transitions.
+    pub fn localtime(&self) -> Vec<u8> {
+        let mut bytes = b"TZif".to_vec();
+        bytes.extend_from_slice(&[0u8; 32]);
+        bytes.extend_from_slice(&1u32.to_be_bytes());
+        bytes.extend_from_slice(&((self.timezone.len() + 1) as u32).to_be_bytes());
+        bytes.extend_from_slice(&offset(self.timezone).unwrap().to_be_bytes());
+        bytes.extend_from_slice(&[0u8, 0]);
+        bytes.extend_from_slice(self.timezone.as_bytes());
+        bytes.push(0u8);
+        bytes
+    }
+
+    pub fn arguments(&self, name: &str, service: Option<&Service>) -> Vec<Vec<u8>> {
+        let mut args = vec![format!("/{}", name).into_bytes(), format!("LANG={}", self.locale).into_bytes()];
+        if let Some(job) = service {
+            args.push(job.uid.to_string().into_bytes());
+            args.push(self.gid(job.group).to_string().into_bytes());
+            let mut ids = Vec::new();
+            for group in &self.groups {
+                if group.members.contains(&job.user) { ids.push(group.gid); }
+            }
+            ids.sort();
+            for id in ids { args.push(id.to_string().into_bytes()); }
+        }
+        args
+    }
 }
 
 pub struct Program {
@@ -147,7 +243,7 @@ impl Program {
 
 pub fn reserved(name: &str) -> bool {
     match name {
-        "dev" | "data" | "home" | "etc" | "init" | "NOTICE" | "TRAILER!!!" => true,
+        "dev" | "data" | "home" | "etc" | "init" | "launch" | "NOTICE" | "TRAILER!!!" => true,
         _ => false,
     }
 }
@@ -321,10 +417,81 @@ impl System {
 }
 
 pub enum HostIssue {
-    Label, Count, Bytes, Name(usize), Reserved(usize), Duplicate(usize), Text(usize),
+    Label, Zone, Locale, Count, Bytes, Name(usize), Reserved(usize), Duplicate(usize), Text(usize),
+}
+
+fn invalid_name(name: &str) -> Option<String> {
+    if name == "root" { return Some("root is built in. Choose another name.".to_string()); }
+    if name.is_empty() || name.len() > 31 || !name.as_bytes()[0].is_ascii_lowercase() ||
+       !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_') {
+        return Some("Use 1 to 31 lowercase letters, digits, dashes or underscores, beginning with a letter.".to_string());
+    }
+    None
 }
 
 impl System {
+    pub fn account_issues(&self) -> Vec<(String, String)> {
+        let mut issues = Vec::new();
+        let accounts = self.accounts();
+        let range = "Use 1 to 65533.";
+        if self.users.len() > 14 {
+            issues.push(("users".to_string(), format!("There are {} users besides the two service users. The limit is 14.", self.users.len())));
+        }
+        for (i, user) in accounts.iter().enumerate() {
+            let prefix = match i {
+                0 => "reader.".to_string(),
+                1 => "writer.".to_string(),
+                _ => format!("users, entry {}, ", i - 1),
+            };
+            let field = format!("{}{}", prefix, if i < 2 { "user" } else { "name" });
+            if let Some(reason) = invalid_name(user.name) {
+                issues.push((field, reason));
+            } else if accounts[..i].iter().any(|u| u.name == user.name) {
+                let reason = if i == 1 { format!("Both services use {}. Choose two users.", user.name) }
+                             else { format!("{} is already declared.", user.name) };
+                issues.push((field, reason));
+            }
+            let uid = format!("{}uid", prefix);
+            if user.uid == 0 || user.uid > 65533 { issues.push((uid, range.to_string())); }
+            else if let Some(old) = accounts[..i].iter().find(|u| u.uid == user.uid) {
+                issues.push((uid, format!("{} already has UID {}.", old.name, old.uid)));
+            }
+            if user.group == "root" {
+                issues.push((format!("{}group", prefix), "The group root is only for root. Choose another group.".to_string()));
+            } else if !self.groups.iter().any(|g| g.name == user.group) {
+                issues.push((format!("{}group", prefix), format!("There is no group named {}. Add it to defaults.groups.", user.group)));
+            }
+        }
+        if self.groups.is_empty() {
+            issues.push(("groups".to_string(), "Declare at least one group.".to_string()));
+        } else if self.groups.len() > 16 {
+            issues.push(("groups".to_string(), format!("There are {} groups. The limit is 16.", self.groups.len())));
+        }
+        for (i, group) in self.groups.iter().enumerate() {
+            let prefix = format!("groups, entry {}", i + 1);
+            let name = format!("{}, name", prefix);
+            if let Some(reason) = invalid_name(group.name) { issues.push((name, reason)); }
+            else if self.groups[..i].iter().any(|g| g.name == group.name) {
+                issues.push((name, format!("{} is already declared.", group.name)));
+            }
+            let gid = format!("{}, gid", prefix);
+            if group.gid == 0 || group.gid > 65533 { issues.push((gid, range.to_string())); }
+            else if let Some(old) = self.groups[..i].iter().find(|g| g.gid == group.gid) {
+                issues.push((gid, format!("{} already has GID {}.", old.name, old.gid)));
+            }
+            for (j, member) in group.members.iter().enumerate() {
+                let reason = if *member == "root" { "root cannot be a member.".to_string() }
+                else if !accounts.iter().any(|u| u.name == *member) { format!("There is no user named {}.", member) }
+                else if accounts.iter().any(|u| u.name == *member && u.group == group.name) {
+                    format!("{} is already the main group of {}.", group.name, member)
+                } else if group.members[..j].contains(member) { format!("{} is listed twice.", member) }
+                else { continue };
+                issues.push((format!("{}, members", prefix), reason));
+            }
+        }
+        issues
+    }
+
     pub fn host_issues(&self) -> Vec<HostIssue> {
         let mut issues = Vec::new();
         let label = self.hostname;
@@ -332,6 +499,8 @@ impl System {
            !label.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') {
             issues.push(HostIssue::Label);
         }
+        if offset(self.timezone).is_none() { issues.push(HostIssue::Zone); }
+        if self.locale != "C" && self.locale != "C.UTF-8" { issues.push(HostIssue::Locale); }
         if self.etc.len() > crate::profile::LIMIT { issues.push(HostIssue::Count); }
         let mut size = 0usize;
         for (i, seed) in self.etc.iter().enumerate() {
@@ -362,6 +531,10 @@ impl System {
         }
         files.push(("hosts", hosts));
         files.push(("resolv.conf", resolvers));
+        files.push(("passwd", self.passwd()));
+        files.push(("group", self.group_file()));
+        files.push(("timezone", format!("{}\n", self.timezone)));
+        files.push(("locale.conf", format!("LANG={}\n", self.locale)));
         for seed in &self.etc {
             files.push((seed.name, seed.text.to_string()));
         }
@@ -396,6 +569,8 @@ impl Storage {
 pub struct Service {
     pub executable: &'static str,
     pub user: &'static str,
+    pub uid: u32,
+    pub group: &'static str,
     pub file: &'static str,
     writable: bool,
     source: &'static str,
@@ -403,10 +578,9 @@ pub struct Service {
 
 struct Package { out: Output }
 struct Output { name: &'static str }
-struct User { name: &'static str }
 
 fn package(name: &'static str) -> Package { Package { out: Output { name } } }
-fn user(name: &'static str) -> User { User { name } }
+fn user(name: &'static str, uid: u32) -> Account { Account { name, uid, group: "users" } }
 
 enum Data { Notes }
 struct ReadOnly {}
@@ -426,15 +600,17 @@ impl Access for ReadOnly { fn writable(&self) -> bool { false } }
 impl Access for ReadWrite { fn writable(&self) -> bool { true } }
 
 // The declaration and the request must agree even in an unselected branch.
-fn service<M: Access>(out: Output, owner: User, request: Grant<M>, _approved: M) -> Service {
+fn service<M: Access>(out: Output, owner: Account, request: Grant<M>, _approved: M) -> Service {
     let file = match request.data { Notes => "notes" };
-    Service { source: out.name, executable: out.name, user: owner.name, file, writable: request.mode.writable() }
+    Service { source: out.name, executable: out.name, user: owner.name, uid: owner.uid, group: owner.group,
+              file, writable: request.mode.writable() }
 }
 
 impl System {
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.keep_builds == 0 || self.keep_builds > 100 { return Err("keep_builds"); }
         self.home.validate()?;
+        if !self.account_issues().is_empty() { return Err("invalid service"); }
         for issue in self.host_issues() {
             match issue {
                 HostIssue::Label => return Err("hostname"),

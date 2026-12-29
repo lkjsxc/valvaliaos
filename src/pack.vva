@@ -15,10 +15,14 @@ fn align(bytes: &mut Vec<u8>) {
 }
 
 fn entry(bytes: &mut Vec<u8>, inode: usize, name: &str, mode: usize, body: &[u8]) {
+    owned(bytes, inode, name, mode, body, 0, 0);
+}
+
+fn owned(bytes: &mut Vec<u8>, inode: usize, name: &str, mode: usize, body: &[u8], uid: u32, gid: u32) {
     bytes.extend_from_slice(b"070701");
     let major = match name { "dev/console" => 5usize, "dev/sda" => 8usize, _ => 0usize };
     let minor = if name == "dev/console" { 1usize } else { 0usize };
-    for field in [inode, mode, 0, 0, 1, 0, body.len(), 0, 0, major, minor, name.len() + 1, 0] {
+    for field in [inode, mode, uid as usize, gid as usize, 1, 0, body.len(), 0, 0, major, minor, name.len() + 1, 0] {
         hex(bytes, field);
     }
     bytes.extend_from_slice(name.as_bytes());
@@ -28,7 +32,8 @@ fn entry(bytes: &mut Vec<u8>, inode: usize, name: &str, mode: usize, body: &[u8]
     align(bytes);
 }
 
-pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice: &[u8], program: &[u8]) -> Vec<u8> {
+pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice: &[u8], program: &[u8],
+               launch: &[u8]) -> Vec<u8> {
     let mut bytes: Vec<u8> = Vec::new();
     entry(&mut bytes, 1, "dev", 0o040755, b"");
     entry(&mut bytes, 2, "dev/console", 0o020600, b"");
@@ -40,9 +45,12 @@ pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice:
     entry(&mut bytes, 8, "NOTICE", 0o100644, notice);
     entry(&mut bytes, 9, "dev/sda", 0o060600, b"");
     entry(&mut bytes, 10, "home", 0o040755, b"");
-    entry(&mut bytes, 11, &crate::profile::path(plan.writer.user), 0o040700, b"");
+    owned(&mut bytes, 11, &crate::profile::path(plan.writer.user), 0o040700, b"",
+          plan.writer.uid, plan.gid(plan.writer.group));
     entry(&mut bytes, 12, "etc", 0o040755, b"");
-    let mut last = 13usize;
+    entry(&mut bytes, 13, "launch", 0o100755, launch);
+    entry(&mut bytes, 14, "etc/localtime", 0o100644, &plan.localtime());
+    let mut last = 15usize;
     for (name, body) in plan.configuration() {
         entry(&mut bytes, last, &format!("etc/{}", name), 0o100644, body.as_bytes());
         last += 1;

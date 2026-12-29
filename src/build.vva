@@ -131,12 +131,15 @@ impl Builder {
         let editor = self.executable(plan.writer.source(), "client")?;
         let mut file = self.source.open("NOTICE").unwrap();
         let notice = store::install(&mut self.store, "NOTICE", 0o100644, &file.read_to_end().unwrap())?;
+        let mut helper = self.source.open("launch").unwrap();
+        let launch = store::install(&mut self.store, "launch", 0o100755, &helper.read_to_end().unwrap())?;
         let mut manifest = format!(
             "valvaliaos generation 2\n{}{}storage {}\ninit {}\n{} {}\n{} {}\nNOTICE {}\n",
             plan.reader.describe(), plan.writer.describe(), storage, init.id,
             plan.reader.executable, viewer.id, plan.writer.executable, editor.id, notice.id,
         );
         let mut body = Vec::new();
+        manifest.push_str(&format!("launch {}\netc/localtime {}\n", launch.id, hex_digest(&plan.localtime())));
         for (name, text) in plan.configuration() {
             manifest.push_str(&format!("etc/{} {}\n", name, hex_digest(text.as_bytes())));
         }
@@ -147,7 +150,7 @@ impl Builder {
         }
         let generation = store::generation(&mut self.store, &manifest)?;
         self.log.write(format!("generation {}\n", generation).as_bytes());
-        Ok(pack::archive(plan, &init.body, &viewer.body, &editor.body, &notice.body, &body))
+        Ok(pack::archive(plan, &init.body, &viewer.body, &editor.body, &notice.body, &body, &launch.body))
     }
 
     fn generation(&mut self) -> Result<Vec<u8>, String> {

@@ -16,21 +16,40 @@ struct Client {
     child: Child,
     requests: File,
     replies: File,
+    initial_read: bool,
 }
 
-fn start(world: &mut World, service: Service) -> Client {
-    let exe = world.open_executable(&format!("/{}", service.executable)).unwrap();
+fn launch(world: &mut World, service: Service) -> Client {
+    let exe = world.open_executable("/launch").unwrap();
     let (stdin, replies) = world.pipe().unwrap();
     let (requests, stdout) = world.pipe().unwrap();
     let sink = world.temporary_file().unwrap();
-    let args: Vec<Vec<u8>> = Vec::new();
+    let args = system::system().arguments(service.executable, Some(&service));
     let mut process = world.process();
     let child = process.spawn_file(&exe, &args, &stdin, &stdout, &sink, &sink).unwrap();
-    Client { service, child, requests, replies }
+    Client { service, child, requests, replies, initial_read: false }
+}
+
+// Only the child holds the write end now. A failed /launch closes
+// the pipe before the first read request.
+fn start(world: &mut World, service: Service, console: &mut Stdout) -> Client {
+    let mut client = launch(world, service);
+    let mut first = [0u8; 1];
+    if client.requests.read(&mut first).unwrap_or(0) != 1 || first[0] != b'?' {
+        console.write(format!("valvalia: {} could not start as {}\n",
+            client.service.executable, client.service.user).as_bytes());
+        panic!("service start failed");
+    }
+    client.initial_read = true;
+    client
 }
 
 impl Client {
     fn receive(&mut self) -> u8 {
+        if self.initial_read {
+            self.initial_read = false;
+            return b'?';
+        }
         let mut byte = [0u8; 1];
         assert_eq!(self.requests.read(&mut byte).unwrap(), 1usize);
         byte[0]
@@ -129,18 +148,28 @@ fn exchange(world: &mut World, port: u16, byte: u8) -> Result<u8, i64> {
     Ok(b'?')
 }
 
+fn matches_file(etc: &mut Directory, name: &str, wanted: &[u8]) -> Result<bool, i64> {
+    let mut file = etc.open(name)?;
+    Ok(file.read_to_end()?.as_slice() == wanted)
+}
+
 fn probes(world: &mut World, console: &mut Stdout) -> bool {
     let plan = system::system();
     let mut etc = world.directory("/etc").unwrap();
+    let mut zone = etc.open("localtime").unwrap();
+    assert!(zone.read_to_end().unwrap() == plan.localtime());
     for (name, body) in plan.configuration() {
-        let mut file = etc.open(name).unwrap();
-        assert!(file.read_to_end().unwrap().as_slice() == body.as_bytes());
+        let matches = matches_file(&mut etc, name, body.as_bytes()).unwrap_or(false);
+        if !matches && (name == "passwd" || name == "group") {
+            console.write(b"valvalia: users or groups in /etc do not match the declaration\n");
+        }
+        assert!(matches);
     }
     let mut data = world.directory("/data").unwrap();
     let reader_name = plan.reader.executable;
     let writer_name = plan.writer.executable;
-    let mut reader = start(world, plan.reader);
-    let mut writer = start(world, plan.writer);
+    let mut reader = start(world, plan.reader, console);
+    let mut writer = start(world, plan.writer, console);
 
     // Schedule the probes so both clients read the original value before
     // the first successful replacement. Each client also checks every reply.
@@ -161,7 +190,7 @@ fn probes(world: &mut World, console: &mut Stdout) -> bool {
     assert_eq!(writer.serve(&mut data), b'0');
     let service = writer.interrupt();
     assert!(reader.child.try_wait().unwrap().is_none());
-    let mut writer = start(world, service);
+    let mut writer = start(world, service, console);
     assert_eq!(writer.serve(&mut data), b'0');
     assert!(reader.child.try_wait().unwrap().is_none());
     console.write(format!("valvalia: reaped {0} 137, restarted {0}, {1} still running\n",

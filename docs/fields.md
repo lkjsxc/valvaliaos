@@ -18,6 +18,8 @@ Set these in `select`, for example `defaults.hostname = "workstation";`.
 |---|---|
 | `hostname` | The Linux host name, 1 to 63 lowercase letters, digits or dashes. It cannot begin or end with a dash. The default is `valvaliaos`. |
 | `etc` | Up to 32 files directly in `/etc`, 16 KiB in total. None by default. |
+| `timezone` | `UTC` or a fixed offset from `UTC-12:00` to `UTC+14:00` in steps of 15 minutes. The default is `UTC`. |
+| `locale` | `C` or `C.UTF-8`. The default is `C`. |
 
 [Host name and `/etc` files](host.html#rules) has the rules for names and contents.
 
@@ -28,11 +30,25 @@ Set these in `select`, for example `defaults.reader.user = "visitor";`.
 | Field | Value |
 |---|---|
 | `reader.executable`, `writer.executable` | Program name in the guest. The two must differ. |
-| `reader.user`, `writer.user` | User name within the supervisor. The two must differ. The writer's user owns the home. |
+| `reader.user`, `writer.user` | The Linux user that runs the service. See [Users and groups](#users-and-groups). |
 | `allow_viewer_to_replace_notes()` | Lets the reader replace `notes` as well as read it. Call it on `defaults`. |
 
-Names have 1 to 63 letters, digits, dots, dashes or underscores. The program names
-`dev`, `data`, `home`, `etc`, `init`, `NOTICE` and `TRAILER!!!` are reserved.
+Program names have 1 to 63 letters, digits, dots, dashes or underscores. The names
+`dev`, `data`, `home`, `etc`, `init`, `launch`, `NOTICE` and `TRAILER!!!` are reserved.
+
+## Users and groups
+
+Set these in `select`. [Users, groups, time zone and locale](accounts.html) has an example.
+
+| Field | Value |
+|---|---|
+| `reader.user`, `writer.user` | The defaults are `guest` and `author`. The two must differ. The writer's user owns the home. |
+| `reader.uid`, `writer.uid` | User numbers. The defaults are 1001 and 1000. |
+| `reader.group`, `writer.group` | Main groups. The default for both is `users`. |
+| `users` | Up to 14 more users, each an `Account { name, uid, group }`. None by default. |
+| `groups` | 1 to 16 groups, each a `Group { name, gid, members }`. The default is `users` with the number 100 and no additional members. |
+
+[The rules](accounts.html#rules) for names, numbers and members are the same for all users and groups.
 
 ## Home
 

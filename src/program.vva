@@ -53,7 +53,8 @@ impl Stream {
 }
 
 fn start(world: &mut World, name: &str, data: &[u8]) -> Result<(Child, File, File), i64> {
-    let program = world.open_executable(&format!("/{}", name))?;
+    let program = world.open_executable("/launch")?;
+    let args = system::system().arguments(name, None);
     let mut input = world.temporary_file()?;
     input.write_all(data)?;
     input.rewind()?;
@@ -61,7 +62,7 @@ fn start(world: &mut World, name: &str, data: &[u8]) -> Result<(Child, File, Fil
     let (stderr, error) = world.pipe()?;
     let extra = world.temporary_file()?;
     let mut process = world.process();
-    let child = process.spawn_file(&program, &[], &input, &output, &error, &extra)?;
+    let child = process.spawn_file(&program, &args, &input, &output, &error, &extra)?;
     Ok((child, stdout, stderr))
 }
 

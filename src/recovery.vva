@@ -117,7 +117,7 @@ impl Disk {
             assert!(self.sector(index) == [0u8; 512]);
         }
         self.save(LIVE, b"0a0Z");
-        let mut editor = crate::start(world, service);
+        let mut editor = crate::start(world, service, out);
         let value = editor.request_edit(self.records(LIVE, 1)[0]);
         self.write(LIVE, encode(1, 0, value));
         self.state(b'1');
@@ -148,7 +148,7 @@ impl Disk {
 
         // Accept exactly one new write. Commit the V1 replay record and
         // V2 data before marking the update durable and replying.
-        let mut editor = crate::start(world, service);
+        let mut editor = crate::start(world, service, out);
         let index = 2usize;
         let value = editor.request_edit(old[index]);
         self.write(REDO, encode(1, index, value));

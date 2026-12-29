@@ -55,14 +55,20 @@ valvaliaos> etc
 hostname     1 line   generated
 hosts        2 lines  generated
 resolv.conf  1 line   generated
+passwd       3 lines  generated
+group        2 lines  generated
+timezone     1 line   generated
+locale.conf  1 line   generated
 app.conf     2 lines  declared
 valvaliaos> etc app.conf
 color=off
 retries=3
 ```
 
-ValvaliaOS generates the first three files from the declared host name and
-[network](network.html). The preview shows those values instead of the generated files.
+ValvaliaOS generates the first seven files from the declared host name,
+[network](network.html), and [users, time zone and locale](accounts.html). The preview shows
+those values instead of the generated files. A further generated file, `localtime`, holds the time zone
+in binary form, so the list leaves it out.
 
 ## Rules
 

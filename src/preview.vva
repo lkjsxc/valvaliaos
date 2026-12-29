@@ -68,7 +68,6 @@ fn messages(media: &Installation) -> &'static str {
 
 fn check_service(report: &mut Report, field: &str, service: &Service, source: &str) {
     let name = format!("{}.executable", field);
-    let owner = format!("{}.user", field);
     let rule = "Use 1 to 63 letters, digits, dots, dashes or underscores.";
     if service.source() != source {
         report.add(&[field, &format!("This service must run the {} package.", source)]);
@@ -78,7 +77,6 @@ fn check_service(report: &mut Report, field: &str, service: &Service, source: &s
     } else if system::reserved(service.executable) {
         report.add(&[&name, &format!("The name {} is reserved.", service.executable)]);
     }
-    if !profile::valid(service.user) { report.add(&[&owner, rule]); }
     if service.file != "notes" {
         report.add(&[&format!("{}.file", field), "The only shared file is notes."]);
     }
@@ -137,6 +135,12 @@ fn check_host(report: &mut Report, plan: &System) {
         match issue {
             HostIssue::Label => report.add(&["hostname",
                 "Use 1 to 63 lowercase letters, digits or dashes. Do not begin or end with a dash."]),
+            HostIssue::Zone => {
+                let reason = if plan.timezone == "UTC+00:00" || plan.timezone == "UTC-00:00" { "Use UTC for no offset." }
+                    else { "Use UTC or an offset such as UTC+09:00, from UTC-12:00 to UTC+14:00 in steps of 15 minutes." };
+                report.add(&["timezone", reason]);
+            }
+            HostIssue::Locale => report.add(&["locale", "Use C or C.UTF-8."]),
             HostIssue::Count => report.add(&["etc", &format!("There are {} files. The limit is 32.", plan.etc.len())]),
             HostIssue::Bytes => {
                 let mut n = 0usize;
@@ -147,9 +151,16 @@ fn check_host(report: &mut Report, plan: &System) {
                 "A file name has 1 to 63 letters, digits, dots, dashes or underscores."]),
             HostIssue::Reserved(i) => {
                 let name = plan.etc[i].name;
-                let reason = if name == "hostname" {
-                    "ValvaliaOS generates /etc/hostname. Set defaults.hostname instead.".to_string()
-                } else { format!("The name {} is reserved.", name) };
+                let field = match name {
+                    "hostname" => "hostname",
+                    "group" => "groups",
+                    "passwd" => "users",
+                    "timezone" | "localtime" => "timezone",
+                    "locale.conf" => "locale",
+                    _ => "",
+                };
+                let reason = if field.is_empty() { format!("The name {} is reserved.", name) }
+                    else { format!("ValvaliaOS generates /etc/{}. Set defaults.{} instead.", name, field) };
                 report.add(&[&format!("etc, entry {}", i + 1), &reason]);
             }
             HostIssue::Duplicate(i) => report.add(&[&format!("etc, entry {}", i + 1),
@@ -168,10 +179,7 @@ fn check(plan: &System, media: &Installation, shipped: &Installation) -> Report 
         report.add(&["writer.executable",
                      &format!("Both services use {}. Choose two names.", plan.reader.executable)]);
     }
-    if plan.reader.user == plan.writer.user {
-        report.add(&["writer.user",
-                     &format!("Both services use {}. Choose two users.", plan.reader.user)]);
-    }
+    for (field, reason) in plan.account_issues() { report.add(&[&field, &reason]); }
     check_host(&mut report, plan);
     check_home(&mut report, plan);
     if let Some(program) = &plan.program {
@@ -230,12 +238,46 @@ fn file_changes(prefix: &str, files: &[Seed], defaults: &[Seed], rows: &mut Vec<
     }
 }
 
+fn account_changes(plan: &System, base: &System, rows: &mut Vec<String>) {
+    for old in &base.groups {
+        if !plan.groups.iter().any(|g| g.name == old.name) {
+            rows.push(format!("  group {} removed\n", old.name));
+        }
+    }
+    for group in &plan.groups {
+        let action = if let Some(old) = base.groups.iter().find(|g| g.name == group.name) {
+            if group.gid == old.gid && group.members.len() == old.members.len() &&
+               group.members.iter().all(|member| old.members.contains(member)) { continue; }
+            "changed"
+        } else { "added" };
+        let extra = if group.members.is_empty() { "no members".to_string() }
+                    else { format!("members {}", group.members.join(", ")) };
+        rows.push(format!("  group {} {}, GID {}, {}\n", group.name, action, group.gid, extra));
+    }
+    for old in &base.users {
+        if !plan.users.iter().any(|u| u.name == old.name) {
+            rows.push(format!("  user {} removed\n", old.name));
+        }
+    }
+    for user in &plan.users {
+        let action = if let Some(old) = base.users.iter().find(|u| u.name == user.name) {
+            if old.uid == user.uid && old.group == user.group { continue; }
+            "changed"
+        } else { "added" };
+        rows.push(format!("  user {} {}, UID {}, group {}\n", user.name, action, user.uid, user.group));
+    }
+}
+
 fn changes(out: &mut Stdout, plan: &System, media: &Installation, base: &System, shipped: &Installation, previous: bool) {
     let mut report = Report::new();
     compare(&mut report, "host name", base.hostname, plan.hostname);
+    compare(&mut report, "time zone", base.timezone, plan.timezone);
+    compare(&mut report, "locale", base.locale, plan.locale);
     for (name, old, new) in [("reader", &base.reader, &plan.reader), ("writer", &base.writer, &plan.writer)] {
         compare(&mut report, &format!("{} program", name), old.executable, new.executable);
         compare(&mut report, &format!("{} user", name), old.user, new.user);
+        compare(&mut report, &format!("{} user ID", name), &old.uid.to_string(), &new.uid.to_string());
+        compare(&mut report, &format!("{} group", name), old.group, new.group);
         compare(&mut report, &format!("{} access", name), &access(old), &access(new));
     }
     compare(&mut report, "kernel messages", messages(shipped), messages(media));
@@ -269,6 +311,7 @@ fn changes(out: &mut Stdout, plan: &System, media: &Installation, base: &System,
             _ => rows.push(format!("  program {} added\n", new.name)),
         }
     }
+    account_changes(plan, base, &mut rows);
     file_changes("/etc/", &plan.etc, &base.etc, &mut rows);
     file_changes("", &plan.home.files(), &base.home.files(), &mut rows);
     if report.rows.is_empty() && rows.is_empty() {
@@ -282,10 +325,41 @@ fn changes(out: &mut Stdout, plan: &System, media: &Installation, base: &System,
     for row in rows { out.write(row.as_bytes()); }
 }
 
+fn accounts(out: &mut Stdout, plan: &System) {
+    let accounts = plan.accounts();
+    let mut users = Report::new();
+    users.add(&["root", "UID 0", "group root", "built in"]);
+    for (i, user) in accounts.iter().enumerate() {
+        let role = match i {
+            0 => format!("runs {}", plan.reader.executable),
+            1 => format!("runs {}, owns the home", plan.writer.executable),
+            _ => "not used by a service".to_string(),
+        };
+        users.add(&[user.name, &format!("UID {}", user.uid), &format!("group {}", user.group), &role]);
+    }
+    out.write(b"\nUsers\n");
+    users.print(out);
+    let mut groups = Report::new();
+    groups.add(&["root", "GID 0", "root"]);
+    for group in &plan.groups {
+        let mut members = Vec::new();
+        for user in &accounts {
+            if user.group == group.name { members.push(user.name); }
+        }
+        for name in &group.members { members.push(*name); }
+        let list = if members.is_empty() { "no users".to_string() } else { members.join(", ") };
+        groups.add(&[group.name, &format!("GID {}", group.gid), &list]);
+    }
+    out.write(b"\nGroups\n");
+    groups.print(out);
+}
+
 fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System) {
     out.write(format!("\nSystem\n  host name   {}\n", plan.hostname).as_bytes());
-    if plan.etc.is_empty() { out.write(b"  /etc files  3, none declared\n"); }
+    out.write(format!("  time zone   {}\n  locale      {}\n", plan.timezone, plan.locale).as_bytes());
+    if plan.etc.is_empty() { out.write(b"  /etc files  7, none declared\n"); }
     else { out.write(format!("  /etc files  {}, with {} declared\n", plan.configuration().len(), plan.etc.len()).as_bytes()); }
+    accounts(out, plan);
     out.write(b"\nServices\n");
     let mut services = Report::new();
     for service in [&plan.reader, &plan.writer] {

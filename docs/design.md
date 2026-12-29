@@ -18,8 +18,8 @@ pairs each executable with a user and a request for access to the same note.
 pub fn defaults() -> System {
     let viewer = package("viewer");
     let editor = package("editor");
-    let guest = user("guest");
-    let author = user("author");
+    let guest = user("guest", 1001);
+    let author = user("author", 1000);
     let change = keep_grants();
 
     System {
@@ -37,6 +37,10 @@ pub fn defaults() -> System {
         }),
         program: None,
         keep_builds: 3,
+        users: Vec::new(),
+        groups: vec![Group { name: "users", gid: 100, members: Vec::new() }],
+        timezone: "UTC",
+        locale: "C",
     }
 }
 ```
@@ -108,7 +112,8 @@ for BIOS. The other parts, including the
 [Init](https://github.com/lkjsxc/valvaliaos/blob/main/src/init.vva) is the first
 process. It starts both services and connects each one through its own pair of pipes.
 Init owns the shared note. It knows a service by its pipes, so a service cannot claim
-another name. User names exist only within init and are not Linux accounts.
+another name. A short helper, `/launch`, sets the Linux user and groups that you
+[declare](accounts.html) and checks them before the program of the service starts.
 
 1. The viewer reads `0`. Init denies its write and the value stays `0`.
 2. Init stops the editor after its first read and starts another one. The viewer

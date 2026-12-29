@@ -21,6 +21,7 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Home | Edits, restored defaults and the reset of a damaged home are checked after restarts. |
 | Previous system | A disk with a changed selection starts the previous system and [returns to the current one](rollback.html). Each keeps its own home. |
 | Saved builds | Old builds are removed without harming the others, and a [restored ISO](storage.html) is identical to the original. Damaged or missing data stops the cleanup. |
+| Users and groups | Both services run with their declared user and group numbers, and Linux reports the same numbers back. |
 | Echo test | One service exchanges a message with an [isolated test server](echo.html). Init refuses the other service. |
 | Linux program | One unmodified program, jq 1.8.1, [runs from the console](program.html) with a declared input. |
 | Graphical session | A [separate image](desktop.html) with borrowed packages starts a terminal window and receives typed keys. |
@@ -40,8 +41,10 @@ The host compares the whole disk with an independent expectation after each boot
   current system that stops earlier cannot be left that way.
 - **Failure at the start of an upgrade.** A stop before version 2 resets the version
   selector is untested.
-- **Isolation of services.** Init decides about requests on its own pipes. The services do not run
-  under separate Linux accounts, so the test does not show that Linux would stop a hostile program.
+- **Isolation of services.** Init decides about requests on its own pipes. The services run as separate Linux
+  users, but the test does not show that Linux would stop a hostile program.
+- **Time zone and locale in programs.** The test compares the generated files. Whether a program follows them
+  depends on the program.
 - **Isolation of the Linux program.** It runs with full privileges in the guest. The declaration chooses its input
   and does not limit what it can do.
 - **Internet access.** The check keeps its guests off the internet. A name lookup and a download from one
@@ -59,4 +62,6 @@ The host compares the whole disk with an independent expectation after each boot
 - Applying a new selection to an installed system
 - Return to a system older than the previous one
 - Data migrations other than the tested one
+- Passwords, logins and home directories for more users
+- Daylight saving time, and locales for languages
 - A graphical interface in the installed system. A separate [test image](desktop.html) starts one.

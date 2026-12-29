@@ -6,8 +6,8 @@ description: Change the host name, files, services and boot settings, preview th
 # Declare a ValvaliaOS system
 
 One valvalia description covers the host name, the files in `/etc`, the
-services with their users and file access, the author's home files, the
-kernel options and the disk layout. The builder, installer and init all compile the same
+users and groups, the time zone and locale, the services with their file
+access, the author's home files, the kernel options and the disk layout. The builder, installer and init all compile the same
 description. ValvaliaOS runs in QEMU only for now.
 
 - [System defaults](https://github.com/lkjsxc/valvaliaos/blob/main/src/system.vva)
@@ -100,6 +100,8 @@ apply it to an installed system yet.
 | Subject | What you set |
 |---|---|
 | [Host name and `/etc`](host.html) | The Linux host name and up to 32 configuration files |
+| [Users and groups](accounts.html) | Names, numbers and groups of the Linux users |
+| [Time zone and locale](accounts.html#time-zone) | A fixed offset from UTC, and `C` or `C.UTF-8` |
 | [Services](fields.html#services) | Program names, users and access of the two services |
 | [Home](fields.html#home) | Console settings and your own files |
 | [Boot](fields.html#boot) | Kernel messages and the restart after a kernel panic |

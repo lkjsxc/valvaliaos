@@ -25,6 +25,9 @@ pub struct Program {
 }
 
 pub struct Selection {
+    pub uid: usize,
+    pub gid: usize,
+    pub localtime: Vec<u8>,
     pub keep: usize,
     pub hostname: String,
     pub etc: Vec<(String, String)>,
@@ -105,10 +108,10 @@ impl Records {
             assert!(fields.next().is_none());
             assert!(!name.contains('/') && name != "." && name != ".." && name.len() <= 63);
             assert!(!etc.iter().any(|(key, _)| key == name));
-            if etc.len() >= 3 { total += len; }
+            if etc.len() >= 7 { total += len; }
             etc.push((name.to_string(), self.take(len)));
         }
-        assert!(etc.len() <= 35 && total <= 16384);
+        assert!(etc.len() <= 39 && total <= 16384);
         assert_eq!(etc[0].0.as_str(), "hostname");
         assert_eq!(etc[0].1, format!("{}\n", hostname));
         let network = self.line();
@@ -162,8 +165,39 @@ impl Records {
         assert_eq!(etc[2].1, resolvers);
         let test = if self.bytes[self.pos..].starts_with("echo ") { Some(self.line()) } else { None };
         assert_eq!(self.line(), "storage v1 -> v2 replay-v1".to_string());
-        let (reader, _, first) = self.service("viewer");
+        let (reader, guest, first) = self.service("viewer");
         let (writer, author, second) = self.service("editor");
+        assert_eq!(etc[3].0.as_str(), "passwd");
+        assert_eq!(etc[4].0.as_str(), "group");
+        assert_eq!(etc[5].0.as_str(), "timezone");
+        assert_eq!(etc[6].0.as_str(), "locale.conf");
+        assert!(etc[6].1 == "LANG=C\n" || etc[6].1 == "LANG=C.UTF-8\n");
+        let mut accounts = etc[3].1.lines();
+        assert_eq!(accounts.next().unwrap(), "root:x:0:0:root:/:");
+        assert!(accounts.next().unwrap().starts_with(&format!("{}:x:", guest)));
+        let writer_info = accounts.next().unwrap();
+        let mut fields = writer_info.split(':');
+        assert_eq!(fields.next().unwrap(), author.as_str());
+        assert_eq!(fields.next().unwrap(), "x");
+        let uid = fields.next().unwrap().parse::<usize>().unwrap();
+        let gid = fields.next().unwrap().parse::<usize>().unwrap();
+        assert!(uid > 0 && uid <= 65533 && gid > 0 && gid <= 65533);
+        assert_eq!(writer_info, format!("{}:x:{}:{}::/home/{}:/sbin/nologin", author, uid, gid, author));
+        assert!(etc[4].1.starts_with("root:x:0:\n"));
+        assert!(etc[4].1.lines().any(|row| row.contains(&format!(":x:{}:", gid))));
+        let zone = etc[5].1.trim();
+        let seconds = if zone == "UTC" { 0i32 } else {
+            let (hours, minutes) = zone.strip_prefix("UTC").unwrap().split_once(':').unwrap();
+            let sign = if hours.starts_with('-') { -1i32 } else { 1i32 };
+            sign * (hours[1..].parse::<i32>().unwrap() * 3600 + minutes.parse::<i32>().unwrap() * 60)
+        };
+        let mut localtime = vec![0u8; 50];
+        localtime[..4].copy_from_slice(b"TZif");
+        localtime[39] = 1;
+        localtime[43] = (zone.len() + 1) as u8;
+        localtime[44..48].copy_from_slice(&seconds.to_be_bytes());
+        localtime.extend_from_slice(zone.as_bytes());
+        localtime.push(0);
         let echo = if let Some(line) = test {
             assert!(base.is_some());
             let mut fields = line.split_whitespace();
@@ -247,7 +281,7 @@ impl Records {
             assert_eq!(prompt.as_str(), "valvaliaos> ");
             true
         };
-        Selection { keep, hostname, etc, program, echo, settings, interface, prompt, assembly, installer, command, reader, writer, author, grants, serial, files, standard }
+        Selection { uid, gid, localtime, keep, hostname, etc, program, echo, settings, interface, prompt, assembly, installer, command, reader, writer, author, grants, serial, files, standard }
     }
 }
 
@@ -268,6 +302,9 @@ fn preview(rig: &mut Rig, program: &str, engine: &str, expected: i64) -> Vec<u8>
 
 fn declarations(rig: &mut Rig, actual_preview: &[u8]) -> (Selection, Selection) {
     rig.source("candidate");
+    let cases = read(&mut rig.root, "tests/accounts.vva");
+    write(&mut rig.work, "candidate/accounts.vva", &cases);
+    rig.compiler(&["run", "candidate/accounts.vva", "--engine", "interpreter"]);
     let good = string(read(&mut rig.work, "src/system.vva"));
     rig.compiler(&["check", "src/plan.vva"]);
     let wider = change(&good, "read(Notes)", "read_write(Notes)");

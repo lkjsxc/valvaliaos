@@ -4,7 +4,7 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 6,549 lines of valvalia, 180 of x86 assembly, 252 of Bash and
+The source contains 6,942 lines of valvalia, 270 of x86 assembly, 252 of Bash and
 30 of shell script for the guest. The assembly and scripts are left out of GitHub's
 language chart, because the chart does not yet recognize valvalia.
 
@@ -22,8 +22,8 @@ setting, the design and [what is not proven](https://lkjsxc.github.io/valvaliaos
 ## Declare a system
 
 Edit [one file](src/selection.vva) to change the host name, files in `/etc`,
-the services with their users and access, the home files, the network and the
-boot settings. The rest comes from the [system](src/system.vva) and
+users and groups, the time zone and locale, the services with their users and
+access, the home files, the network and the boot settings. The rest comes from the [system](src/system.vva) and
 [home](src/profile.vva) defaults. The [example](examples/selection.vva)
 changes a service, the home and a boot setting.
 
@@ -127,8 +127,9 @@ Init owns the data directory and identifies callers by their pipes.
    reaps them before starting the storage test.
 
 This tests the supervisor's grant decisions for these two programs.
-User names identify services within the supervisor. The test uses
-neither Linux login accounts nor a read-only mount. The store assumes a
+Each service runs under its declared Linux user and groups. The test uses
+neither passwords nor a read-only mount, and it does not show that Linux
+would stop a hostile program. The store assumes a
 single writer and trusted local inputs. Its checks detect damage. Anyone
 with write access can replace both objects and checksums. The test removes
 its temporary stores on exit.

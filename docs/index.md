@@ -7,8 +7,8 @@ description: A small Linux system described in one language, with its own init, 
 
 ValvaliaOS builds a small Linux system from one description written in
 [valvalia](https://github.com/lkjsxc/valvalia). The description covers the
-host name, the files in `/etc`, the services, the user's home, the network, the
-boot settings and the disk. A preview shows every change before you build, and
+host name, the files in `/etc`, the users and groups, the time zone, the services, the
+user's home, the network, the boot settings and the disk. A preview shows every change before you build, and
 the installed disk keeps your previous system. Like NixOS, it describes the whole
 system in one language. It contains no Nix, NixOS or systemd.
 

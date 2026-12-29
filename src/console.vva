@@ -134,13 +134,19 @@ fn configuration(world: &mut World, out: &mut Stdout, words: &[&str]) {
     if words.len() == 1 {
         let mut rows = Vec::new();
         for (name, text) in &files {
-            let kind = if *name == "hostname" || *name == "hosts" || *name == "resolv.conf" { "generated" } else { "declared" };
+            let kind = if ["hostname", "hosts", "resolv.conf", "passwd", "group", "timezone", "locale.conf"].contains(name) {
+                "generated"
+            } else { "declared" };
             rows.push((name.to_string(), lines::count(text.lines().count()), kind.to_string()));
         }
         table(out, &rows);
         return;
     }
     let name = words[1];
+    if name == "localtime" {
+        out.write(b"localtime is a binary file. Type etc timezone to see the time zone.\n");
+        return;
+    }
     for (key, text) in files {
         if key != name { continue; }
         let mut bytes = match contents(world, name) {

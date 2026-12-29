@@ -4,3 +4,4 @@
 /desktop/check-* linguist-detectable=false
 /desktop/run linguist-detectable=false
 /desktop/*.sh linguist-detectable=false
+/src/launch.s linguist-detectable=false

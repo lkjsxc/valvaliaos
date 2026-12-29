@@ -99,6 +99,13 @@ impl Rig {
         }
     }
 
+    fn launcher(&mut self) {
+        let assembler = self.args[5].clone();
+        let linker = self.args[6].clone();
+        self.run(&assembler, &["--64", "-o", "launch.o", "src/launch.s"], 0);
+        self.run(&linker, &["-m", "elf_x86_64", "-s", "-o", "launch", "launch.o"], 0);
+    }
+
     fn prepare(&mut self) {
         self.source("src");
         write(&mut self.work, "NOTICE", &read(&mut self.root, "NOTICE"));
@@ -170,6 +177,7 @@ pub fn main(mut world: World) {
         stage(&mut rig, &mut saved, previous);
     }
     rig.serial = selection.serial.clone();
+    rig.launcher();
     let (original, upgrade, twin, other) = match verify_store::build(&mut rig, &selection) {
         Some(result) => result,
         None => { rig.world.set_exit_status(1); return; }
