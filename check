@@ -308,6 +308,8 @@ def disk_payload(loader, kernel, original, upgrade):
 
 def verify_iso(iso, program, payload):
     data = iso.read_bytes()
+    if os.fsencode(SRC) + b"/" in data:
+        raise AssertionError("ISO embeds the build checkout")
     block = 2048
     pvd = data[16 * block:17 * block]
     desc = data[17 * block:18 * block]
@@ -353,8 +355,10 @@ def build_media(compiler, work, declaration, kernel, original, upgrade):
     subprocess.run(["as", "--32", "-o", work / "bios.o", SRC / assembly], check=True, timeout=30)
     subprocess.run(["ld", "-m", "elf_i386", "-Ttext", "0x7c00", "--oformat", "binary",
                     "-o", files / "loader", work / "bios.o"], check=True, timeout=30)
-    subprocess.run([compiler, "build", SRC / installer, "-o", files / "installer"],
-                   check=True, timeout=120)
+    # Native diagnostics embed source names. A relative input keeps the
+    # checkout path out of the installer that ships on the CD.
+    subprocess.run([compiler, "build", Path("src") / installer, "-o", files / "installer"],
+                   cwd=ROOT, check=True, timeout=120)
     subprocess.run([compiler, "build", SRC / "media.vva", "--grant", f"files={files}",
                     "--grant", "out", "-o", work / "media"], check=True, timeout=120)
     iso = work / "installer.iso"
