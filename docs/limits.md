@@ -20,6 +20,7 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Upgrades | Version 1 recovers after [two interrupted upgrades](upgrades.html). It refuses a damaged replay record. |
 | Home | Edits, restored defaults and the reset of a damaged home are checked after restarts. |
 | Previous system | A disk with a changed selection starts the previous system and [returns to the current one](rollback.html). Each keeps its own home. |
+| Saved builds | Old builds are removed without harming the others, and a [restored ISO](storage.html) is identical to the original. Damaged or missing data stops the cleanup. |
 | Echo test | One service exchanges a message with an [isolated test server](echo.html). Init refuses the other service. |
 | Linux program | One unmodified program, jq 1.8.1, [runs from the console](program.html) with a declared input. |
 

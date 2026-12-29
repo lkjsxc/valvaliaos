@@ -450,18 +450,24 @@ pub fn verify(rig: &mut Rig, payload: Vec<u8>, plan: &Selection, saved: &Selecti
     };
     rollback(rig, image, plan, saved);
     if save {
-        let path = &rig.args[10];
-        let mut file = if path.starts_with('/') {
-            let (parent, name) = path.rsplit_once('/').unwrap();
-            let dir = if parent.is_empty() { "/" } else { parent };
-            rig.world.directory(dir).unwrap().create_new(name).unwrap()
-        } else {
-            rig.root.create_new(path).unwrap()
-        };
-        file.write_all(&iso).unwrap();
-        file.sync().unwrap();
-        rig.out.write(format!("saved {}\n", path).as_bytes());
+        assert!(iso == read(&mut rig.work, "installer.iso"));
+        rig.compiler(&["build", "src/history.vva", "-o", "history"]);
+        let root = rig.args[0].clone();
+        let path = rig.args[10].clone();
+        let (status, result) = rig.execute("./history", &[&root, "--record", &path]);
+        if status != 0 {
+            summary(rig, plan);
+            rig.out.write(&result.output);
+            rig.out.write(result.log.as_bytes());
+            rig.world.set_exit_status(2);
+            return;
+        }
+        rig.out.write(&result.output);
     }
+    summary(rig, plan);
+}
+
+fn summary(rig: &mut Rig, plan: &Selection) {
     if !plan.standard {
         rig.out.write(b"Selected system check complete, 4/4 declaration refusals, 2/2 plan engines, 2/2 clean builds, 2/2 identical ISOs and installations, 1/1 return to the previous system, 5/5 disk boots\n");
         return;

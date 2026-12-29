@@ -10,6 +10,7 @@
     - { url: /declaration.html, name: Declare a system }
     - { url: /host.html, name: Host name and /etc files }
     - { url: /rollback.html, name: Return to the previous system }
+    - { url: /storage.html, name: Control disk use }
     - { url: /console.html, name: Use the console }
     - { url: /network.html, name: Set up the network }
     - { url: /program.html, name: Run a Linux program }

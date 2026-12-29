@@ -104,6 +104,7 @@ apply it to an installed system yet.
 | [Home](fields.html#home) | Console settings and your own files |
 | [Boot](fields.html#boot) | Kernel messages and the restart after a kernel panic |
 | [Network](network.html) | Interface, address, gateway and name servers, or DHCP |
+| [Saved builds](storage.html) | How many builds to keep before the oldest are removed |
 | [Program](program.html) | One static Linux program with its digest and input |
 
 [Declaration fields](fields.html) lists each field with its rules.

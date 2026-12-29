@@ -179,6 +179,7 @@ fn check(plan: &System, media: &Installation, shipped: &Installation) -> Report 
     }
     for (field, reason) in plan.network_issues() { report.add(&[&field, &reason]); }
     if media.boot.panic_seconds > 600 { report.add(&["boot.panic_seconds", "Use 0 to 600."]); }
+    if plan.keep_builds == 0 || plan.keep_builds > 100 { report.add(&["keep_builds", "Use 1 to 100."]); }
     let fixed = "Only the default is supported in this version.";
     if media.bootloader != shipped.bootloader { report.add(&["bootloader", fixed]); }
     if media.installer != shipped.installer { report.add(&["installer", fixed]); }
@@ -239,6 +240,10 @@ fn changes(out: &mut Stdout, plan: &System, media: &Installation, base: &System,
     }
     compare(&mut report, "kernel messages", messages(shipped), messages(media));
     compare(&mut report, "restart on panic", &restart(shipped), &restart(media));
+    if !previous {
+        compare(&mut report, "saved builds", &format!("newest {}", base.keep_builds),
+                &format!("newest {}", plan.keep_builds));
+    }
     if let (Some(old), Some(new)) = (&base.network, &plan.network) {
         compare(&mut report, "network interface", old.interface, new.interface);
         compare(&mut report, "network address", old.address(), new.address());
@@ -312,6 +317,7 @@ fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System
     install.add(&["generations", "version 1, then version 2 on request"]);
     install.add(&["kernel messages", messages(media)]);
     install.add(&["restart on panic", &restart(media)]);
+    install.add(&["saved builds", &format!("newest {}", plan.keep_builds)]);
     install.add(&["kernel options", &plan.command(&media.boot)]);
     install.print(out);
 }

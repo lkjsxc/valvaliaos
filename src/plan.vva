@@ -13,6 +13,7 @@ fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System
     out.write(format!("media {} {} {} {} {} {}\n",
         media.bootloader, media.installer, disk.device, disk.sectors, disk.data, disk.home).as_bytes());
     out.write(format!("boot {}\n", plan.command(&media.boot)).as_bytes());
+    out.write(format!("keep {}\n", plan.keep_builds).as_bytes());
     for (name, body) in plan.configuration() {
         out.write(format!("etc {} {}\n", name, body.len()).as_bytes());
         out.write(body.as_bytes());

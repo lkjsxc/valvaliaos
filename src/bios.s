@@ -68,6 +68,12 @@ loaded:
     movl first, %eax
     cmpb $1, slot
     je selected
+    # A zero third length means both v1 selections share the same bytes.
+    cmpb $3, slot
+    jne separate
+    cmpl $0, third
+    je selected
+separate:
     call skip
     movl second, %eax
     cmpb $2, slot

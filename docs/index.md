@@ -41,6 +41,8 @@ You need x86-64 Linux with QEMU. Use a disposable virtual disk only.
 
 - [Host name and `/etc` files](host.html) shows how to set the host name and add
   configuration files.
+- [Control disk use](storage.html) shows which builds are kept, the space they need and
+  how to restore one.
 - [Set up the network](network.html) connects the system and changes its address.
 - [Return to the previous system](rollback.html) keeps an earlier selection on the
   same disk.

@@ -22,6 +22,7 @@ pub fn defaults() -> System {
             test: None,
         }),
         program: None,
+        keep_builds: 3,
     }
 }
 
@@ -99,6 +100,7 @@ pub struct System {
     pub storage: Storage,
     pub network: Option<Network>,
     pub program: Option<Program>,
+    pub keep_builds: usize,
 }
 
 pub struct Program {
@@ -431,6 +433,7 @@ fn service<M: Access>(out: Output, owner: User, request: Grant<M>, _approved: M)
 
 impl System {
     pub fn validate(&self) -> Result<(), &'static str> {
+        if self.keep_builds == 0 || self.keep_builds > 100 { return Err("keep_builds"); }
         self.home.validate()?;
         for issue in self.host_issues() {
             match issue {

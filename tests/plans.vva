@@ -25,6 +25,7 @@ pub struct Program {
 }
 
 pub struct Selection {
+    pub keep: usize,
     pub hostname: String,
     pub etc: Vec<(String, String)>,
     pub program: Option<Program>,
@@ -86,6 +87,9 @@ impl Records {
         let assembly = format!("src/{}", fields.next().unwrap());
         let installer = format!("src/{}", fields.next().unwrap());
         let command = self.line().strip_prefix("boot ").unwrap().to_string();
+        let keep = self.line().strip_prefix("keep ").unwrap().parse::<usize>().unwrap();
+        assert!(keep >= 1 && keep <= 100);
+        if base.is_none() { assert_eq!(keep, 3usize); }
         assert!(command.len() < 288 && !command.contains('\0'));
         let hostname = command.split_once(" hostname=").unwrap().1.split_whitespace().next().unwrap().to_string();
         assert!(!hostname.is_empty() && hostname.len() <= 63 && !hostname.starts_with('-') && !hostname.ends_with('-'));
@@ -243,7 +247,7 @@ impl Records {
             assert_eq!(prompt.as_str(), "valvaliaos> ");
             true
         };
-        Selection { hostname, etc, program, echo, settings, interface, prompt, assembly, installer, command, reader, writer, author, grants, serial, files, standard }
+        Selection { keep, hostname, etc, program, echo, settings, interface, prompt, assembly, installer, command, reader, writer, author, grants, serial, files, standard }
     }
 }
 
@@ -326,7 +330,7 @@ fn declarations(rig: &mut Rig, actual_preview: &[u8]) -> (Selection, Selection) 
     rig.out.write(b"both engines matched grants, boot settings and individual file changes\n");
     let actual = output.pop().unwrap();
     let (selection, saved) = parse(actual);
-    if selection.standard && selection.files[0].1 == "valvaliaos>\n" && selection.command == BOOT {
+    if selection.standard && selection.keep == 3 && selection.files[0].1 == "valvaliaos>\n" && selection.command == BOOT {
         assert!(actual_preview.starts_with(b"No changes from the defaults.\n"));
     }
     (selection, saved)

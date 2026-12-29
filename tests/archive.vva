@@ -91,6 +91,7 @@ pub fn fits(rig: &mut Rig, name: &str, first: usize, second: usize, third: usize
 }
 
 fn payload(mut loader: Vec<u8>, kernel: &[u8], original: &[u8], upgrade: &[u8], saved: &[u8]) -> Vec<u8> {
+    let saved = if original == saved { &saved[..0] } else { saved };
     let split = if kernel[497] == 0 { 2560usize } else { (kernel[497] as usize + 1) * 512 };
     let chunks = (kernel.len() - split + 32767) / 32768;
     assert_eq!(loader.len(), 2048usize);

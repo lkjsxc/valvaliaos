@@ -86,6 +86,7 @@ still there when you switch back.
 ## Limits
 
 - The disk keeps one previous system. Both must fit on 32 MiB with the kernel.
+  Older ISOs can be [restored from the saved builds](storage.html#restore-an-iso) and installed on another disk.
 - You choose the system in the console. If the current system does not reach its
   console, you cannot switch.
 - A new pair of selections needs a new installation on a blank disk.

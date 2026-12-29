@@ -7,20 +7,59 @@ if [[ $(sha256sum < "$compiler" | cut -d' ' -f1) != 35610f67629d45ddb4c287f54d87
     echo 'Unexpected valvalia compiler' >&2
     exit 1
 fi
-kernel=$(realpath -e -- "${VALVALIA_KERNEL:?Set VALVALIA_KERNEL}")
-qemu=$(realpath -e -- "$(command -v "${VALVALIA_QEMU:-qemu-system-x86_64}")")
+checking=no
+output=
+if [[ $# == 0 ]]; then
+    checking=yes
+elif [[ $# == 2 && $1 == --iso && -n $2 ]]; then
+    checking=yes
+    output=$2
+elif [[ $# == 3 && $1 == --restore && $2 =~ ^[0-9]{1,3}$ && -n $3 ]]; then
+    output=$3
+elif [[ $# != 1 || ( $1 != --space && $1 != --clean ) ]]; then
+    printf '%s\n' 'Usage: ./check [--iso NEW_FILE]' '       ./check --space' \
+        '       ./check --clean' '       ./check --restore NUMBER NEW_FILE' >&2
+    exit 1
+fi
+if [[ -n $output ]]; then
+    if [[ -e $output || -L $output ]]; then
+        echo "$output already exists. Choose a new file name." >&2
+        exit 1
+    fi
+    if [[ $(realpath -m -- "$output") == "$(realpath -m -- target/store)"/* ]]; then
+        echo "$output could not be created." >&2
+        exit 1
+    fi
+fi
 mkdir -p target
 root=$PWD
 work=$(mktemp -d "$root/target/check.XXXXXXXX")
 cleanup() {
     result=$?
     rm -rf -- "$work"
-    if (( result != 0 )); then
+    if [[ $checking == yes && $result != 0 ]]; then
         echo "System check failed, 0/1 complete runs, exit $result" >&2
     fi
 }
 trap cleanup EXIT
+if [[ $checking == no ]]; then
+    if [[ $1 != --restore ]] && ! "$compiler" run src/preview.vva --engine interpreter \
+            --grant out --grant status > "$work/preview"; then
+        cat "$work/preview"
+        echo 'No saved build was changed.'
+        exit 1
+    fi
+    "$compiler" build src/history.vva -o "$work/history"
+    "$work/history" "$root" "$@"
+    exit 0
+fi
+kernel=$(realpath -e -- "${VALVALIA_KERNEL:?Set VALVALIA_KERNEL}")
+qemu=$(realpath -e -- "$(command -v "${VALVALIA_QEMU:-qemu-system-x86_64}")")
 "$compiler" build tests/check.vva -o "$work/check"
 cd "$work"
 ./check "$root" "$compiler" "$kernel" "$qemu" "${VALVALIA_BOOT_TIMEOUT:-180}" \
-    "$(command -v as)" "$(command -v ld)" "$BASH" "$work" "$@"
+    "$(command -v as)" "$(command -v ld)" "$BASH" "$work" "$@" || {
+        result=$?
+        if [[ $result == 2 ]]; then checking=no; exit 1; fi
+        exit "$result"
+    }

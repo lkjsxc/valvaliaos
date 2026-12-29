@@ -4,8 +4,8 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 5,611 lines of valvalia, 174 of x86 assembly and
-26 of Bash, and we exclude the BIOS loader and test launcher from
+The source contains 6,248 lines of valvalia, 180 of x86 assembly and
+65 of Bash, and we exclude the BIOS loader and test launcher from
 GitHub’s chart because it does not yet recognize valvalia.
 
 [The declaration](src/system.vva) names two packages, two users and the
@@ -46,6 +46,11 @@ The disk also holds the [previous selection](src/previous.vva). Type
 The installed system has a [network](https://lkjsxc.github.io/valvaliaos/network.html)
 by default if your kernel supports it and QEMU provides one. The console can look up a
 host and save a small text page over HTTP.
+
+`./check --iso` keeps the newest three builds in `target/store` and stores
+files that they share only once. `./check --space` shows their size and
+`./check --restore` writes an older ISO again. See
+[Control disk use](https://lkjsxc.github.io/valvaliaos/storage.html).
 
 ## Work on the console
 
@@ -95,7 +100,7 @@ archive with the compiler's execute permission removed. It also checks
 that a damaged executable, a damaged recipe reference and a missing
 executable each stop the build before any archive is written.
 
-The [media builder](src/media.vva) packs the Linux kernel and all three
+The [media builder](src/media.vva) packs the Linux kernel and all
 archives into a disk image. It puts that image and the
 [installer](src/install.vva) in a new initramfs and writes an
 [ISO 9660 CD](src/iso.vva). The CD and disk share a small
@@ -191,7 +196,7 @@ override alone still runs the full default test.
 
 ## Not yet
 
-- Recipes for external packages or a shared store
+- Recipes for external packages
 - Return to more than one previous system, and arbitrary data migrations
 - UEFI or real hardware
 - A graphical interface

@@ -36,6 +36,7 @@ pub fn defaults() -> System {
             test: None,
         }),
         program: None,
+        keep_builds: 3,
     }
 }
 ```
@@ -54,13 +55,15 @@ The [builder](https://github.com/lkjsxc/valvaliaos/blob/main/src/build.vva) comp
 init, the viewer and the editor in separate directories. It keeps each result in a
 [local store](https://github.com/lkjsxc/valvaliaos/blob/main/src/store.vva) under a
 digest of its name, mode and bytes. If only the editor changes, init and the viewer
-are reused. A damaged or missing file in the store stops the build.
+are reused. A damaged or missing file in the store stops the build. This store is temporary. Finished
+ISOs go to a second one, `target/store`, which [keeps your newest builds](storage.html).
 
 The [packer](https://github.com/lkjsxc/valvaliaos/blob/main/src/pack.vva) writes the
 programs and the declared `/etc` files to an initramfs. There is one for each version of the
-current system and one for the [previous system](rollback.html). The
+current system and one for the [previous system](rollback.html). A previous system that is identical
+to the current one is not packed again. The
 [media builder](https://github.com/lkjsxc/valvaliaos/blob/main/src/media.vva) joins the
-kernel and the three archives in a disk image, adds the installer and writes a bootable ISO.
+kernel and the archives in a disk image, adds the installer and writes a bootable ISO.
 
 ## The disk
 
@@ -84,7 +87,7 @@ The disk has 65,536 sectors of 512 bytes, which is 32 MiB.
 | Sectors | Contents |
 |---|---|
 | 0 to 3 | Boot loader. Sector 1 selects the system to start. |
-| From 4 | Linux kernel, then the three initramfs archives |
+| From 4 | Linux kernel, then the initramfs archives |
 | 63488 to 63498 | Records of the storage test in the current system, with their snapshot and replay entry |
 | 63504 to 63535 | Saved home edits of the current system |
 | 63552 to 63562 | Records of the previous system |

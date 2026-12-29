@@ -3,6 +3,7 @@
 mod guest;
 mod recovery;
 mod verify_store;
+mod verify_history;
 mod archive;
 mod plans;
 
@@ -162,7 +163,8 @@ pub fn main(mut world: World) {
     if !program.is_empty() {
         let current = size(&mut rig, &selection);
         let previous = size(&mut rig, &saved);
-        if !archive::fits(&mut rig, &program, current, current, previous) { return; }
+        let same = read(&mut rig.work, "src/selection.vva") == read(&mut rig.work, "src/previous.vva");
+        if !archive::fits(&mut rig, &program, current, current, if same { 0 } else { previous }) { return; }
         rig.work.create_directory("target").unwrap();
         stage(&mut rig, &mut selection, current);
         stage(&mut rig, &mut saved, previous);
@@ -176,7 +178,8 @@ pub fn main(mut world: World) {
         Some(result) => result,
         None => { rig.world.set_exit_status(1); return; }
     };
-    if !archive::fits(&mut rig, &program, original.len(), upgrade.len(), first.len()) { return; }
+    let extra = if first == original { 0 } else { first.len() };
+    if !archive::fits(&mut rig, &program, original.len(), upgrade.len(), extra) { return; }
     let payload = archive::build(&mut rig, &selection, &saved, &original, &upgrade, &first);
     rig.work.rename("inputs", "first-inputs").unwrap();
     rig.work.rename("installer.iso", "first.iso").unwrap();
@@ -184,5 +187,6 @@ pub fn main(mut world: World) {
     assert!(payload == repeat);
     assert!(read(&mut rig.work, "first.iso") == read(&mut rig.work, "installer.iso"));
     rig.out.write(b"two independent ISO builds matched byte for byte\n");
+    verify_history::verify(&mut rig);
     recovery::verify(&mut rig, payload, &selection, &saved);
 }

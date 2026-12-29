@@ -67,7 +67,10 @@ editor on purpose and starts another. Status 137 records that stop.
 
 | Setting | Effect |
 |---|---|
-| `./check --iso FILE` | Keeps the tested ISO in a new file |
+| `./check --iso FILE` | Writes the tested ISO to a new file and [keeps the build](storage.html) |
+| `./check --space` | Shows the saved builds and their size |
+| `./check --clean` | Removes builds over the declared number now |
+| `./check --restore NUMBER FILE` | Writes a saved ISO to a new file |
 | `VALVALIA_QEMU` | Path of another QEMU program |
 | `VALVALIA_BOOT_TIMEOUT` | Seconds allowed for each boot. The default is 180. |
 
@@ -81,4 +84,5 @@ the step that failed.
 | `Unexpected valvalia compiler` | Build the compiler with the commands on this page. |
 | `Set VALVALIA_COMPILER` or `Set VALVALIA_KERNEL` | Set the paths again in this shell. |
 | `missing guest output` | The guest stopped or was too slow. Check the kernel options, then allow more time. |
+| `Another ./check is using target/store` | Wait until the other run has finished. |
 | `Selection refused` | Correct the listed fields in [your selection](declaration.html#when-a-selection-is-refused). |

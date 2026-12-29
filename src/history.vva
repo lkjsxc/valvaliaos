@@ -1,0 +1,427 @@
+// A build is an ordered list of slices, including the spaces between files.
+// An exclusive lock covers the entire read, publish and collect sequence.
+// Install all content before publishing a new list. Publish the shortened
+// list before removing any content. A stopped cleanup can leave extra files.
+mod profile;
+mod system;
+mod selection;
+mod parts;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sha256::hex_digest;
+
+const LIMIT: usize = 128 * 1024 * 1024;
+const INDEX: &str = "builds";
+const LOCK: &str = "lock";
+const READ: &str = "target/store could not be read.\n";
+const WRITE: &str = "target/store could not be written.\n";
+const EMPTY: &str = "No builds are saved. Run ./check --iso NEW_FILE to keep one.\n";
+const INVALID: &str = "target/store has damaged or missing data. Nothing was removed.\n  the list of builds is not valid\nTo start again, delete target/store.\n";
+
+struct Build {
+    digest: String,
+    bytes: usize,
+    files: Vec<String>,
+    damaged: bool,
+}
+
+struct Store {
+    dir: Directory,
+    lock: File,
+    builds: Vec<Build>,
+    sizes: BTreeMap<String, usize>,
+    problems: Vec<String>,
+}
+
+fn valid(id: &str) -> bool {
+    id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+fn encode(builds: &[Build]) -> String {
+    let mut body = String::new();
+    for build in builds {
+        body.push_str(&format!("{} {} {}\n", build.digest, build.bytes, build.files.join(" ")));
+    }
+    format!("valvaliaos builds 1 {}\n{}", hex_digest(body.as_bytes()), body)
+}
+
+fn decode(text: &str) -> Option<Vec<Build>> {
+    let (header, rows) = text.split_once('\n')?;
+    if header.strip_prefix("valvaliaos builds 1 ")? != hex_digest(rows.as_bytes()) { return None; }
+    let mut builds = Vec::new();
+    let mut seen = BTreeSet::new();
+    for row in rows.lines() {
+        let mut fields = row.split(' ');
+        let digest = fields.next()?.to_string();
+        let bytes = fields.next()?.parse::<usize>().ok()?;
+        if !valid(&digest) || !seen.insert(digest.clone()) || bytes == 0 || bytes > LIMIT { return None; }
+        let mut files = Vec::new();
+        for id in fields {
+            if !valid(id) || files.len() >= 1024 { return None; }
+            files.push(id.to_string());
+        }
+        // A new build can be published before the old hundred are trimmed.
+        if files.is_empty() || builds.len() >= 101 { return None; }
+        builds.push(Build { digest, bytes, files, damaged: false });
+    }
+    if encode(&builds) != text { return None; }
+    Some(builds)
+}
+
+fn read(dir: &mut Directory, name: &str, limit: usize) -> Result<Vec<u8>, i64> {
+    let mut file = dir.open_regular(name)?;
+    if file.seek(0, 2)? > limit { return Err(27); }
+    file.rewind()?;
+    file.read_to_end()
+}
+
+fn publish(dir: &mut Directory, name: &str, body: &[u8]) -> Result<(), &'static str> {
+    let mut temp = dir.create_private("pending").map_err(|_| WRITE)?;
+    if temp.write_all(body).is_err() || temp.sync().is_err() {
+        let _ = dir.remove("pending");
+        return Err(WRITE);
+    }
+    drop(temp);
+    let result = if name == INDEX { dir.rename("pending", name) } else { dir.rename_new("pending", name) };
+    if result.is_err() {
+        let _ = dir.remove("pending");
+        return Err(WRITE);
+    }
+    dir.sync().map_err(|_| WRITE)
+}
+
+fn open(root: &mut Directory, create: bool) -> Result<Option<Store>, &'static str> {
+    let mut target = root.open_directory("target").map_err(|_| READ)?;
+    if create {
+        match target.create_directory("store") {
+            Ok(()) => target.sync().map_err(|_| WRITE)?,
+            Err(17) => {}
+            Err(_) => return Err(WRITE),
+        }
+    }
+    let mut dir = match target.open_directory("store") {
+        Err(2) => return Ok(None),
+        Err(_) => return Err(READ),
+        Ok(dir) => dir,
+    };
+    let mut lock = match dir.open_regular(LOCK) {
+        Err(2) if create => match dir.create_private(LOCK) {
+            Err(17) => dir.open_regular(LOCK).map_err(|_| READ)?,
+            Err(_) => return Err(WRITE),
+            Ok(file) => file,
+        },
+        Err(_) => return Err(READ),
+        Ok(file) => file,
+    };
+    lock.lock_exclusive().map_err(|_| "Another ./check is using target/store. Try again when it has finished.\n")?;
+    if lock.seek(0, 2).map_err(|_| READ)? != 0 { return Err(INVALID); }
+    let names = dir.list().map_err(|_| READ)?;
+    let builds = match read(&mut dir, INDEX, 8 * 1024 * 1024) {
+        Err(2) if create && names.len() == 1 => {
+            publish(&mut dir, INDEX, encode(&[]).as_bytes())?;
+            Vec::new()
+        }
+        Err(_) => return Err(INVALID),
+        Ok(bytes) => decode(&String::from_utf8(bytes).map_err(|_| INVALID)?).ok_or(INVALID)?,
+    };
+    let mut store = Store { dir, lock, builds, sizes: BTreeMap::new(), problems: Vec::new() };
+    let mut bad = BTreeMap::new();
+    for name in names {
+        let id = String::from_utf8(name).map_err(|_| INVALID)?;
+        if id == INDEX || id == LOCK { continue; }
+        if !valid(&id) && id != "pending" { return Err(INVALID); }
+        match read(&mut store.dir, &id, LIMIT) {
+            Ok(body) => {
+                store.sizes.insert(id.clone(), body.len());
+                if id != "pending" && hex_digest(&body) != id {
+                    bad.insert(id, "does not match its digest");
+                }
+            }
+            Err(_) => { bad.insert(id, "could not be read"); }
+        }
+    }
+    let mut affected = BTreeSet::new();
+    for (i, build) in store.builds.iter_mut().enumerate() {
+        let mut bytes = 0usize;
+        let mut reported = BTreeSet::new();
+        for id in &build.files {
+            let reason = if let Some(reason) = bad.get(id) { *reason }
+                else if let Some(n) = store.sizes.get(id) { bytes += *n; continue; }
+                else { "is missing" };
+            if reported.insert(id.clone()) {
+                store.problems.push(format!("  build {}  file {} {}\n", i + 1, id, reason));
+            }
+            affected.insert(id.clone());
+            build.damaged = true;
+        }
+        if !build.damaged && bytes != build.bytes { return Err(INVALID); }
+    }
+    for (id, reason) in bad {
+        if !affected.contains(&id) { store.problems.push(format!("  file {} {}\n", id, reason)); }
+    }
+    Ok(Some(store))
+}
+
+fn contents(builds: &[Build]) -> BTreeSet<String> {
+    let mut used = BTreeSet::new();
+    for build in builds {
+        for file in &build.files { used.insert(file.clone()); }
+    }
+    used
+}
+
+impl Store {
+    fn damage(&self) -> String {
+        let mut report = "target/store has damaged or missing data. Nothing was removed.\n".to_string();
+        for line in self.problems.iter().take(10) { report.push_str(line); }
+        if self.problems.len() > 10 { report.push_str(&format!("  and {} more\n", self.problems.len() - 10)); }
+        report.push_str("Undamaged builds can still be restored. To start again, delete target/store.\n");
+        report
+    }
+
+    fn discard_pending(&mut self) -> Result<(), &'static str> {
+        if self.sizes.remove("pending").is_some() {
+            self.dir.remove("pending").map_err(|_| WRITE)?;
+        }
+        Ok(())
+    }
+
+    fn add(&mut self, iso: &[u8]) -> Result<bool, &'static str> {
+        let ends = parts::split(iso).ok_or(WRITE)?;
+        if iso.len() > LIMIT { return Err(WRITE); }
+        self.discard_pending()?;
+        let digest = hex_digest(iso);
+        let mut files = Vec::new();
+        for pair in ends.windows(2) {
+            let part = &iso[pair[0]..pair[1]];
+            let id = hex_digest(part);
+            if !self.sizes.contains_key(&id) {
+                publish(&mut self.dir, &id, part)?;
+                self.sizes.insert(id.clone(), part.len());
+            }
+            files.push(id);
+        }
+        let mut repeated = false;
+        if let Some(i) = self.builds.iter().position(|b| b.digest == digest) {
+            self.builds.remove(i);
+            repeated = true;
+        }
+        if self.builds.len() >= 101 { return Err(WRITE); }
+        self.builds.insert(0, Build { digest, bytes: iso.len(), files, damaged: false });
+        publish(&mut self.dir, INDEX, encode(&self.builds).as_bytes())?;
+        Ok(repeated)
+    }
+
+    fn restore(&mut self, i: usize) -> Option<Vec<u8>> {
+        let build = self.builds.get(i)?;
+        if build.damaged { return None; }
+        let mut iso = Vec::new();
+        for id in &build.files {
+            let bytes = read(&mut self.dir, id, LIMIT).ok()?;
+            if iso.len() + bytes.len() > build.bytes { return None; }
+            iso.extend_from_slice(&bytes);
+        }
+        if iso.len() != build.bytes || hex_digest(&iso) != build.digest { return None; }
+        Some(iso)
+    }
+
+    fn freed(&self, keep: usize) -> usize {
+        let kept = &self.builds[..keep.min(self.builds.len())];
+        let used = contents(kept);
+        let mut bytes = encode(&self.builds).len() - encode(kept).len();
+        for (name, size) in &self.sizes {
+            if !used.contains(name) { bytes += *size; }
+        }
+        bytes
+    }
+
+    fn collect(&mut self, keep: usize) -> Result<(), &'static str> {
+        if !self.problems.is_empty() { return Err(INVALID); }
+        self.discard_pending()?;
+        if keep < self.builds.len() {
+            self.builds.truncate(keep);
+            publish(&mut self.dir, INDEX, encode(&self.builds).as_bytes())?;
+        }
+        let used = contents(&self.builds);
+        for name in self.sizes.keys() {
+            if !used.contains(name) { self.dir.remove(name).map_err(|_| WRITE)?; }
+        }
+        self.dir.sync().map_err(|_| WRITE)
+    }
+}
+
+fn mib(size: usize) -> String {
+    let tenths = size * 10 / 1048576;
+    format!("{}.{} MiB", tenths / 10, tenths % 10)
+}
+
+fn pad(text: &str, width: usize, right: bool) -> String {
+    let mut spaces = String::new();
+    for _ in text.len()..width { spaces.push(' '); }
+    if right { format!("{}{}", spaces, text) } else { format!("{}{}", text, spaces) }
+}
+
+fn amount(bytes: usize, largest: usize) -> String {
+    format!("{}  {} bytes", pad(&mib(bytes), mib(largest).len(), true),
+            pad(&bytes.to_string(), largest.to_string().len(), true))
+}
+
+fn builds(n: usize) -> String {
+    if n == 1 { "1 build".to_string() } else { format!("{} builds", n) }
+}
+
+fn space(store: &Store, limit: usize) -> Result<String, String> {
+    let count = store.builds.len();
+    let over = count.saturating_sub(limit);
+    let extra = if over > 0 { format!(", with {} over the limit", over) } else { String::new() };
+    let mut text = format!("Saved builds in target/store\n  limit  {}, from keep_builds in src/selection.vva\n  saved  {}{}\n\n",
+                           limit, count, extra);
+    let max = store.builds.iter().map(|b| b.bytes).max().unwrap_or(0);
+    let width = count.to_string().len();
+    let mut total = 0usize;
+    for (i, build) in store.builds.iter().enumerate() {
+        let state = if build.damaged { "damaged" } else if i >= limit { "over the limit" } else { "stays" };
+        let number = pad(&(i + 1).to_string(), width, true);
+        text.push_str(&format!("  {}  {}  {}\n    {}sha256 {}\n", number, amount(build.bytes, max),
+                               state, pad("", width, false), build.digest));
+        total += build.bytes;
+    }
+    let mut files = 0usize;
+    for bytes in store.sizes.values() { files += *bytes; }
+    let records = encode(&store.builds).len();
+    let used = files + records;
+    let freed = if store.problems.is_empty() { store.freed(limit) } else { 0 };
+    let largest = total.max(used);
+    let saved = if total < used { "none".to_string() } else { amount(total - used, largest) };
+    let label = if count == 1 { "1 separate ISO file".to_string() } else { format!("{} separate ISO files", count) };
+    let columns = label.len().max(20) + 2;
+    text.push_str("\nSpace\n");
+    for (key, value) in [(label.as_str(), amount(total, largest)), ("this store", amount(used, largest)),
+                         ("saved by sharing", saved), ("file contents", amount(files, largest)),
+                         ("records", amount(records, largest)), ("freed by --clean", amount(freed, largest))] {
+        text.push_str(&format!("  {}{}\n", pad(key, columns, false), value));
+    }
+    text.push('\n');
+    if !store.problems.is_empty() {
+        text.push_str("Some stored data is damaged or missing. --clean will remove nothing.\n");
+        return Err(text);
+    }
+    if over > 0 {
+        text.push_str(&format!("Run ./check --clean to remove {} and free {}.\n", builds(over), mib(freed)));
+    } else if freed > 0 {
+        text.push_str(&format!("Run ./check --clean to free {} of unused data.\n", mib(freed)));
+    } else { text.push_str("Nothing to clean up.\n"); }
+    Ok(text)
+}
+
+fn clean(store: &mut Store, limit: usize, saved: Option<bool>) -> Result<String, String> {
+    let keep = store.builds.len().min(limit);
+    let over = store.builds.len() - keep;
+    let bytes = store.freed(limit);
+    let mut text = String::new();
+    if let Some(repeated) = saved {
+        let action = if repeated { "moved this build to the first place in" } else { "kept this build in" };
+        text.push_str(&format!("{} target/store, {} of {}\n", action, keep, limit));
+    }
+    for build in &store.builds[keep..] { text.push_str(&format!("removed build {}\n", build.digest)); }
+    if let Err(reason) = store.collect(limit) {
+        if saved.is_some() {
+            return Err(format!("The build was kept, but older builds were not removed.\n{}", reason));
+        }
+        return Err(reason.to_string());
+    }
+    if saved.is_some() {
+        if over > 0 {
+            text.push_str(&format!("removed {} over the limit and freed {}\n", builds(over), mib(bytes)));
+        }
+    } else {
+        let remain = if keep == 1 { "1 build remains".to_string() } else { format!("{} builds remain", keep) };
+        if over > 0 {
+            text.push_str(&format!("Removed {} and freed {}. {}.\n", builds(over), mib(bytes), remain));
+        } else if bytes > 0 {
+            text.push_str(&format!("Freed {} of unused data. {}.\n", mib(bytes), remain));
+        } else {
+            let verb = if keep == 1 { "is" } else { "are" };
+            text.push_str(&format!("Nothing to clean up. {} {} saved and the limit is {}.\n", builds(keep), verb, limit));
+        }
+    }
+    Ok(text)
+}
+
+fn write_iso(world: &mut World, root: &mut Directory, path: &str, data: &[u8]) -> Result<(), String> {
+    if !path.starts_with('/') { return write_new(root, path, path, data); }
+    let (parent, name) = path.rsplit_once('/').unwrap();
+    let mut dir = world.directory(if parent.is_empty() { "/" } else { parent })
+        .map_err(|_| format!("{} could not be created.\n", path))?;
+    write_new(&mut dir, name, path, data)
+}
+
+fn write_new(dir: &mut Directory, name: &str, path: &str, data: &[u8]) -> Result<(), String> {
+    let mut file = match dir.create_private(name) {
+        Ok(file) => file,
+        Err(17) => return Err(format!("{} already exists. Choose a new file name.\n", path)),
+        Err(_) => return Err(format!("{} could not be created.\n", path)),
+    };
+    if file.write_all(data).is_err() || file.sync().is_err() {
+        dir.remove(name).map_err(|_| format!("{} could not be written completely.\n", path))?;
+        return Err(format!("{} could not be written completely. The incomplete file was removed.\n", path));
+    }
+    Ok(())
+}
+
+fn report(world: &mut World, args: &[String], out: &mut Stdout) -> Result<String, String> {
+    let mut root = world.directory(&args[0]).map_err(|_| READ.to_string())?;
+    let action = args[1].as_str();
+    let limit = if action == "--restore" { 1usize } else { system::system().keep_builds };
+    if limit == 0 || limit > 100 { return Err(INVALID.to_string()); }
+    if action == "--record" {
+        let mut work = world.directory(".").map_err(|_| READ.to_string())?;
+        let iso = read(&mut work, "installer.iso", LIMIT).map_err(|_| READ.to_string())?;
+        write_iso(world, &mut root, &args[2], &iso)?;
+        out.write(format!("saved {}\n", args[2]).as_bytes());
+        let failure = "The check passed and the ISO was written, but the build was not kept in target/store.\n";
+        let mut store = open(&mut root, true).map_err(|s| format!("{}{}", failure, s))?.unwrap();
+        if !store.problems.is_empty() { return Err(format!("{}{}", failure, store.damage())); }
+        let repeated = store.add(&iso).map_err(|s| format!("{}{}", failure, s))?;
+        return clean(&mut store, limit, Some(repeated));
+    }
+    let empty = if action == "--restore" { Err(EMPTY.to_string()) } else { Ok(EMPTY.to_string()) };
+    let mut store = match open(&mut root, false).map_err(|s| s.to_string())? {
+        None => return empty,
+        Some(value) => value,
+    };
+    if store.builds.is_empty() && store.sizes.is_empty() && store.problems.is_empty() { return empty; }
+    if action == "--space" { return space(&store, limit); }
+    if action == "--restore" {
+        let number = args[2].parse::<usize>().unwrap();
+        if number == 0 || number > store.builds.len() {
+            return Err(format!("There is no saved build {}. Run ./check --space for the list.\n", number));
+        }
+        let iso = store.restore(number - 1).ok_or(format!(
+            "Build {} cannot be restored because stored data is damaged or missing. No file was written.\n", number))?;
+        write_iso(world, &mut root, &args[3], &iso)?;
+        return Ok(format!("Restored build {} to {}, {}.\nsha256 {}\n", number, args[3],
+                          mib(iso.len()), store.builds[number - 1].digest));
+    }
+    if !store.problems.is_empty() { return Err(store.damage()); }
+    clean(&mut store, limit, None)
+}
+
+pub fn main(mut world: World) {
+    let mut args = Vec::new();
+    for word in world.args() { args.push(String::from_utf8(word).unwrap()); }
+    let mut out = world.stdout();
+    let valid = args.len() == 2 && (args[1] == "--space" || args[1] == "--clean") ||
+        args.len() == 3 && args[1] == "--record" ||
+        args.len() == 4 && args[1] == "--restore" && !args[2].is_empty() &&
+            args[2].len() <= 3 && args[2].bytes().all(|b| b.is_ascii_digit());
+    if !valid {
+        out.write(b"Usage: ./check [--iso NEW_FILE]\n       ./check --space\n       ./check --clean\n       ./check --restore NUMBER NEW_FILE\n");
+        world.set_exit_status(1);
+        return;
+    }
+    match report(&mut world, &args, &mut out) {
+        Ok(text) => out.write(text.as_bytes()),
+        Err(text) => { out.write(text.as_bytes()); world.set_exit_status(1); }
+    }
+}

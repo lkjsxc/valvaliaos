@@ -1,0 +1,89 @@
+// Exercise the actual store commands against a separate empty checkout.
+// The three ISO inputs differ in a reserved byte outside the boot catalog.
+use crate::{plans, read, string, write, Rig};
+use std::sha256::hex_digest;
+
+fn command(rig: &mut Rig, args: &[&str], status: i64) -> String {
+    let mut words = vec!["sample"];
+    for arg in args { words.push(*arg); }
+    string(rig.run("./sample-history", &words, status).output)
+}
+
+fn snapshot(store: &mut Directory) -> Vec<(String, String)> {
+    let mut result = Vec::new();
+    for raw in store.list().unwrap() {
+        let name = string(raw);
+        let digest = hex_digest(&read(store, &name));
+        result.push((name, digest));
+    }
+    result.sort();
+    result
+}
+
+pub fn verify(rig: &mut Rig) {
+    rig.source("sample-src");
+    let choice = string(read(&mut rig.root, "examples/selection.vva"));
+    let choice = plans::change(&choice, "defaults.allow_viewer_to_replace_notes();", "defaults.keep_builds = 2;");
+    write(&mut rig.work, "sample-src/selection.vva", choice.as_bytes());
+    rig.compiler(&["build", "sample-src/history.vva", "-o", "sample-history"]);
+    rig.work.create_directory("sample").unwrap();
+    let mut sample = rig.work.open_directory("sample").unwrap();
+    sample.create_directory("target").unwrap();
+    assert!(command(rig, &["--space"], 0).starts_with("No builds are saved."));
+    let original = read(&mut rig.work, "installer.iso");
+    let before = hex_digest(&original);
+    command(rig, &["--record", "a.iso"], 0);
+    assert!(read(&mut sample, "a.iso") == original);
+    let mut store = sample.open_directory("target/store").unwrap();
+    let mut other = original.clone();
+    other[0] ^= 1;
+    write(&mut rig.work, "installer.iso", &other);
+    command(rig, &["--record", "b.iso"], 0);
+    let mut third = original.clone();
+    third[0] ^= 2;
+    write(&mut rig.work, "installer.iso", &third);
+    let log = command(rig, &["--record", "c.iso"], 0);
+    assert!(log.contains(&format!("removed build {}\n", before)));
+    let first = hex_digest(&original[..25 * 2048]);
+    let second = hex_digest(&other[..25 * 2048]);
+    let last = hex_digest(&third[..25 * 2048]);
+    assert!(store.open_regular(&first).is_err());
+    assert!(read(&mut store, &second) == other[..25 * 2048]);
+    assert!(read(&mut store, &last) == third[..25 * 2048]);
+    assert!(command(rig, &["--space"], 0).contains("  saved  2\n"));
+    assert!(command(rig, &["--clean"], 0).starts_with("Nothing to clean up."));
+    command(rig, &["--restore", "2", "copy.iso"], 0);
+    assert!(read(&mut sample, "copy.iso") == other);
+    command(rig, &["--restore", "1", "copy.iso"], 1);
+    assert!(read(&mut sample, "copy.iso") == other);
+    let lock = store.open_regular("lock").unwrap();
+    let mut lock = lock;
+    lock.lock_exclusive().unwrap();
+    assert!(command(rig, &["--clean"], 1).starts_with("Another ./check"));
+    drop(lock);
+    let unrelated = b"outside the list of saved builds";
+    let orphan = hex_digest(unrelated);
+    write(&mut store, &orphan, unrelated);
+    assert!(command(rig, &["--space"], 0).contains(&format!(" {} bytes\n\nRun ./check --clean", unrelated.len())));
+    write(&mut store, &last, b"wrong bytes");
+    let damaged = snapshot(&mut store);
+    assert!(command(rig, &["--clean"], 1).contains("does not match its digest"));
+    command(rig, &["--restore", "1", "bad.iso"], 1);
+    assert!(sample.open_regular("bad.iso").is_err());
+    command(rig, &["--restore", "2", "good.iso"], 0);
+    assert!(read(&mut sample, "good.iso") == other);
+    assert!(snapshot(&mut store) == damaged);
+    store.remove(&last).unwrap();
+    assert!(command(rig, &["--clean"], 1).contains("is missing"));
+    write(&mut store, &last, &third[..25 * 2048]);
+    command(rig, &["--clean"], 0);
+    assert!(store.open_regular(&orphan).is_err());
+    write(&mut rig.work, "installer.iso", &other);
+    let again = command(rig, &["--record", "again.iso"], 0);
+    assert!(again.starts_with("saved again.iso\nmoved this build to the first place"));
+    command(rig, &["--restore", "1", "newest.iso"], 0);
+    assert!(read(&mut sample, "newest.iso") == other);
+    command(rig, &["--restore", "3", "missing.iso"], 1);
+    assert!(read(&mut sample, "a.iso") == original);
+    write(&mut rig.work, "installer.iso", &original);
+}

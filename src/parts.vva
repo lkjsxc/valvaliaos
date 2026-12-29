@@ -1,0 +1,95 @@
+// Split a verified ISO into consecutive slices. Keep every padding byte.
+// Header, path and mode stay outside each file so two names share the
+// same contents. Both copies of the padded kernel use one slice.
+const BOOT: usize = 24 * 2048;
+
+fn little(data: &[u8], offset: usize) -> Option<usize> {
+    let bytes = data.get(offset..offset + 4)?;
+    Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize)
+}
+
+fn field(header: &[u8], start: usize) -> Option<usize> {
+    let mut n = 0usize;
+    for &byte in &header[start..start + 8] {
+        let d = match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            _ => return None,
+        };
+        n = 16 * n + d as usize;
+    }
+    Some(n)
+}
+
+struct Cuts {
+    ends: Vec<usize>,
+}
+
+impl Cuts {
+    fn mark(&mut self, end: usize) -> Option<()> {
+        let last = *self.ends.last().unwrap();
+        if end < last || self.ends.len() > 1024 { return None; }
+        if end > last { self.ends.push(end); }
+        Some(())
+    }
+
+    fn disk(&mut self, data: &[u8], offset: usize) -> Option<()> {
+        if little(data, 1024)? != 4 { return None; }
+        let mut pos = 2048 + (little(data, 1028)? + 1) * 32768;
+        if pos > data.len() { return None; }
+        self.mark(offset + 2048)?;
+        self.mark(offset + pos)?;
+        for i in 0usize..3 {
+            let size = little(data, 1032 + i * 4)?;
+            if size == 0 && i == 2 { break; }
+            let bytes = data.get(pos..pos + size)?;
+            self.archive(bytes, offset + pos, false)?;
+            pos += (size + 32767) / 32768 * 32768;
+            self.mark(offset + pos)?;
+        }
+        if pos != data.len() { return None; }
+        Some(())
+    }
+
+    fn archive(&mut self, data: &[u8], offset: usize, installer: bool) -> Option<()> {
+        let mut pos = 0usize;
+        let mut disk = false;
+        loop {
+            let header = data.get(pos..pos + 110)?;
+            if !header.starts_with(b"070701") { return None; }
+            let size = field(header, 54)?;
+            let len = field(header, 94)?;
+            let name = data.get(pos + 110..pos + 110 + len)?;
+            pos = (pos + 110 + len + 3) / 4 * 4;
+            if name == b"TRAILER!!!\0" {
+                if size != 0 || pos != data.len() || installer != disk { return None; }
+                return self.mark(offset + pos);
+            }
+            if size != 0 {
+                let contents = data.get(pos..pos + size)?;
+                self.mark(offset + pos)?;
+                if installer && name == b"image\0" {
+                    if disk { return None; }
+                    disk = true;
+                    self.disk(contents, offset + pos)?;
+                }
+                self.mark(offset + pos + size)?;
+            }
+            pos = (pos + size + 3) / 4 * 4;
+        }
+    }
+}
+
+pub fn split(iso: &[u8]) -> Option<Vec<usize>> {
+    let mut cuts = Cuts { ends: vec![0usize] };
+    let start = little(iso, BOOT + 1024)? * 2048;
+    if start != BOOT + 2048 { return None; }
+    let pos = start + (little(iso, BOOT + 1028)? + 1) * 32768;
+    let size = little(iso, BOOT + 1032)?;
+    let archive = iso.get(pos..pos + size)?;
+    cuts.mark(start)?;
+    cuts.mark(pos)?;
+    cuts.archive(archive, pos, true)?;
+    cuts.mark(iso.len())?;
+    Some(cuts.ends)
+}

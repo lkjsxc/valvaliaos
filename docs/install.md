@@ -22,6 +22,7 @@ The output path must be new. The check builds both generations,
 installs them twice on empty disks and checks that the disks match.
 It removes the virtual CD before booting. The default selection runs 13
 disk boots, including recovery checks on copies and a return to the previous system. The ISO you keep contains the Linux kernel you supplied.
+The check also [saves the build](storage.html), so that you can restore this ISO later.
 
 ## Install on a fresh disk
 
@@ -45,7 +46,7 @@ boot_valvalia -nic none \
 
 At the serial prompt, type `install` and press Enter. The installer
 checks the size and scans the entire disk for nonzero bytes before
-opening it for writing. It syncs the kernel, all three archives and the data
+opening it for writing. It syncs the kernel, all archives and the data
 marker, then writes and syncs the boot sector. Wait for this line.
 
 ```text

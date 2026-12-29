@@ -73,6 +73,12 @@ Set these in `install`.
 A static address has a prefix from `/1` to `/30`. The gateway must be another address in the
 same network. Write IPv4 addresses as four numbers without leading zeros.
 
+## Saved builds
+
+| Field | Value |
+|---|---|
+| `keep_builds` | How many different builds [the store keeps](storage.html), 1 to 100. The default is 3. |
+
 ## Program
 
 | Field | Value |
