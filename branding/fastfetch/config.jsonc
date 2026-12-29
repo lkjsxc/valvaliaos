@@ -1,0 +1,18 @@
+// fastfetch with the ValvaliaOS logo. Run it in this folder:
+//   fastfetch --config ./config.jsonc
+// Replace normal.txt with small.txt (16 columns) or ascii.txt (ASCII only).
+{
+  "logo": {
+    "type": "file",
+    "source": "normal.txt",
+    "color": {
+      "1": "38;2;18;138;114",
+      "2": "38;2;31;157;122",
+      "3": "38;2;37;166;127",
+      "4": "38;2;79;192;140",
+      "5": "38;2;143;220;159"
+    }
+  },
+  "display": { "color": "38;2;79;192;140" },
+  "modules": ["title", "separator", "os", "kernel", "uptime", "shell", "memory"]
+}
