@@ -19,8 +19,8 @@ Follow the [setup instructions](./#boot-a-test-guest) through the two
 ```
 
 The output path must be new. The check builds both generations,
-installs them, removes the virtual CD and boots the disk seven times.
-The ISO you keep contains the Linux kernel you supplied.
+installs them, removes the virtual CD and runs ten disk boots,
+including recovery checks on copies. The ISO you keep contains the Linux kernel you supplied.
 
 ## Install on a fresh disk
 
@@ -70,6 +70,37 @@ valvalia: v1 editor acknowledged and stopped
 valvalia: v1 records 1a0Z
 ```
 
+## Use the console
+
+After the service checks, version 1 opens a console on the serial port. Type `help` for the commands. The home has
+three settings files named `prompt`, `greeting` and `aliases`. Use `edit` to change one and `remove` to restore its default.
+Your edits are saved on the virtual disk and remain after a restart. Wait for the `Saved`, `Removed` or `Restored` line
+before you stop the virtual machine. An interrupted change can make all saved edits unreadable.
+
+```text
+valvaliaos> todo
+New file todo.
+Type text to add a line, .save to finish or .help for more.
+edit> Review the service list
+edit>   indented detail
+edit> .change 1 Review the declared services
+Line 1 changed.
+edit> .save
+Saved todo, 2 lines.
+valvaliaos> cat todo
+Review the declared services
+  indented detail
+```
+
+To change a default for new installations, edit the profile in the declaration, build a new ISO and install it on a
+blank disk. Existing installations do not change. Replace `home: profile(),` in
+[the declaration](https://github.com/lkjsxc/valvaliaos/blob/main/src/system.vva)
+with this line to select a different prompt.
+
+```rust
+home: Profile { prompt: "author>\n", ..profile() },
+```
+
 Press **Ctrl+A**, then **X** to stop the VM. The file named by `$disk`
 is your installed test disk. For a guided recovery test, see the
 [two interrupted upgrades](./#follow-the-two-interrupted-upgrades).
@@ -84,7 +115,7 @@ pub fn installation() -> Installation {
     Installation {
         bootloader: "bios.s",
         installer: "install.vva",
-        disk: DiskLayout { device: "sda", sectors: 65536, data: 63488 },
+        disk: DiskLayout { device: "sda", sectors: 65536, data: 63488, home: 63504 },
         previous: Storage::V1,
         upgrade: Storage::V2(Some(Replay::V1)),
     }
@@ -94,7 +125,8 @@ pub fn installation() -> Installation {
 The disk uses 512-byte sectors. The loader occupies the first four,
 including the generation selector in sector 1. The shared kernel and
 two initramfs archives follow. The final MiB starts at sector 63488
-and holds the records, snapshot and replay entry.
+and holds the records, snapshot and replay entry. The 16 KiB home record
+occupies sectors 63504 through 63535.
 
 The [installer](https://github.com/lkjsxc/valvaliaos/blob/main/src/install.vva)
 and [ISO writer](https://github.com/lkjsxc/valvaliaos/blob/main/src/iso.vva)

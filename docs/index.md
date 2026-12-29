@@ -5,13 +5,14 @@ title: Run ValvaliaOS in QEMU
 # Run ValvaliaOS in QEMU
 
 [ValvaliaOS](https://github.com/lkjsxc/valvaliaos) uses the Linux kernel.
-The declaration, builder, local store, initramfs packer, init process and
-two services are written in valvalia. The system boots from a temporary
-disk after installation from an ISO. No guest has network access, Nix
-or a shell.
+The declaration, builder, local store, initramfs packer, init process,
+services, console and editor are written in valvalia. The system boots
+from a temporary disk after installation from an ISO. No guest has
+network access or Nix.
 
 [Install ValvaliaOS in QEMU](install.html) to keep the ISO and try
-the installer yourself. The check below runs the whole sequence for you.
+the installer and [serial console](install.html#use-the-console) yourself.
+The check below runs the whole sequence for you.
 
 ## Read the declaration
 
@@ -28,6 +29,7 @@ pub fn system() -> System {
 
     System {
         reader: service(viewer.out, guest, read(Notes), change.reader),
+        home: profile(),
         writer: service(editor.out, author, read_write(Notes), change.writer),
         storage: installation().previous,
     }
@@ -36,6 +38,8 @@ pub fn system() -> System {
 
 The viewer can read. The editor can read and write. Init identifies them
 by their pipes and owns the file. These user names are local to init.
+The [profile](https://github.com/lkjsxc/valvaliaos/blob/main/src/profile.vva)
+supplies the console settings for the author.
 
 ## Boot a test guest
 
@@ -83,7 +87,7 @@ original viewer both exit successfully. The test stops QEMU automatically.
 
 ## Follow the two interrupted upgrades
 
-The check runs seven disk boots with one CPU and 512 MiB of memory
+The check runs ten disk boots with one CPU and 512 MiB of memory
 per guest. It removes the temporary disks when the test ends. The BIOS
 loader uses the selector on the installed disk to choose a generation.
 The host supplies no kernel or archive at boot.
@@ -93,7 +97,8 @@ has no replay path. With `Storage::V2(Some(Replay::V1))`, the builder
 keeps the original generation and produces a new initramfs.
 
 1. The original editor writes to the disk, reads back its change and
-   exits. The four single-byte records now read `1a0Z`. Init receives
+   exits. The four single-byte records now read `1a0Z`. The test saves
+   a to-do list, an alias and a prompt on the serial console. Init receives
    `upgrade` on the serial console and selects version 2 for the next boot.
 2. Version 2 resets the selector to version 1, saves a snapshot and
    converts two of the four records in place. The host kills QEMU at
@@ -114,10 +119,16 @@ valvalia: v1 restored snapshot and replayed write
 valvalia: v1 records 1a1Z
 ```
 
-7. One more boot reads `1a1Z` again. The host compares all disk bytes
-   against an independent expectation after every boot.
+7. The next boot reads `1a1Z`, the saved settings and the to-do list.
+   Cancelling an edit preserves the list.
+8. On a copy with a damaged home, declining a reset leaves the disk
+   unchanged.
+9. Confirming the reset on that copy clears only the saved home edits.
+10. On the original disk the test removes the list and restores both
+    settings. The host compares all disk bytes against an independent
+    expectation after every boot.
 
-A successful check ends with `2/2 interruptions, 7/7 disk boots`.
+A successful check ends with `2/2 interruptions, 10/10 disk boots`.
 These two QEMU process interruptions cover a single writer and one
 replay record. Host power loss, torn sectors and failure before version 2
 resets the selector remain untested.
@@ -127,8 +138,10 @@ resets the selector remain untested.
 Make a temporary copy in which only the viewer's request changes.
 
 ```sh
-sed 's/read(Notes)/read_write(Notes)/' src/system.vva > target/request.vva
-"$VALVALIA_COMPILER" check target/request.vva
+mkdir -p target/request
+cp src/plan.vva src/profile.vva target/request/
+sed 's/read(Notes)/read_write(Notes)/' src/system.vva > target/request/system.vva
+"$VALVALIA_COMPILER" check target/request/plan.vva
 ```
 
 The check fails at the reader declaration. The viewer requested
@@ -136,11 +149,11 @@ The check fails at the reader declaration. The viewer requested
 the same change in the copy and check it again.
 
 ```sh
-sed 's/let change = keep_grants();/let change = allow_reader_write();/' target/request.vva > target/approved.vva
-"$VALVALIA_COMPILER" check target/approved.vva
+sed 's/let change = keep_grants();/let change = allow_reader_write();/' target/request/system.vva > target/approved.vva
+cp target/approved.vva target/request/system.vva
+"$VALVALIA_COMPILER" check target/request/plan.vva
 ```
 
 The second check passes. Neither command boots the edited system.
 The test covers the declared pair of services. A general rollback
-mechanism, hardware installation, a ready-made environment and a
-graphical interface are still future work.
+mechanism, hardware installation and a graphical interface are still future work.

@@ -56,22 +56,30 @@ def check_plan(compiler, work):
         if bad.returncode != 1 or f"system.vva:{expected}" not in bad.stderr + bad.stdout:
             raise AssertionError((bad.returncode, bad.stdout, bad.stderr))
         print(f"refused at system.vva:{expected}", flush=True)
-    approved = replace(wider, "keep_grants();", "allow_reader_write();")
-    edit.write_text(replace(approved, "home: profile(),",
-                            r'home: Profile { prompt: "author>\n", ..profile() },'))
+    edit.write_text(replace(wider, "keep_grants();", "allow_reader_write();"))
+    candidate.write_text(replace(source.read_text(), "let plan = system();",
+                                 'let mut plan = system();\n'
+                                 r'    plan.home = profile::Profile { prompt: "author>\n", ..profile::profile() };'))
     subprocess.run([compiler, "check", candidate], check=True, timeout=45)
-    declaration = None
+    selected = None
     for engine in ENGINES:
-        for program, expected in [(source, PLAN + b"valvaliaos>\n"),
-                                  (candidate, PLAN.replace(b" ro\n", b" rw\n") + b"author>\n")]:
+        for program, expected in [(source, PLAN), (candidate, PLAN.replace(b" ro\n", b" rw\n"))]:
             result = subprocess.check_output(
                 [compiler, "run", program, "--engine", engine, "--grant", "out"], timeout=90)
-            if result != expected + MEDIA:
+            if not result.startswith(expected) or not result.endswith(MEDIA):
                 raise AssertionError((engine, result))
+            prompt = result[len(expected):-len(MEDIA)].removesuffix(b"\n")
+            if not 1 <= len(prompt) <= 40 or b"\n" in prompt or result != expected + prompt + b"\n" + MEDIA:
+                raise AssertionError((engine, prompt))
             if program == source:
-                declaration = result.splitlines()[-1].decode("ascii").split()
+                if selected is not None and selected != prompt:
+                    raise AssertionError("plan engines disagree")
+                selected = prompt
+                media = result.splitlines()[-1].decode("ascii").split()
+            elif prompt != b"author>":
+                raise AssertionError((engine, prompt))
         print(f"{engine} matched original, declared expansion and prompt override", flush=True)
-    return declaration
+    return media, selected + b" "
 
 
 def check_home(compiler, work):
@@ -511,7 +519,6 @@ def home_record(edits):
     return content + hashlib.sha256(content).digest()
 
 
-PROMPT = b"valvaliaos> "
 GREETING = b"ValvaliaOS console. Type help for the commands.\n"
 AUTHOR = b"author> "
 TODO = b"Review the declared services\n  indented detail\n"
@@ -529,7 +536,7 @@ NEXT = (b"valvalia: next boot v2\nThe console is closed. To stop QEMU, press Ctr
         b"The start after that returns to version 1.\n")
 
 
-def check_recovery(qemu, work, disk, installed):
+def check_recovery(qemu, work, disk, installed, prompt):
     edits = home_record([(b"todo", TODO), (b"aliases", ALIASES), (b"prompt", b"author>\n")])
     initial = b"1a0Z"
     updated = b"1a1Z"
@@ -551,24 +558,24 @@ def check_recovery(qemu, work, disk, installed):
     start = b"valvalia: v1 editor acknowledged and stopped\nvalvalia: v1 records 1a0Z\n"
     edit = b"edit> "
     boot(qemu, disk, NEXT, requests=[
-        (start + UPGRADE + GREETING + PROMPT, b"\x04"),
-        (b"Ctrl+D does not close the console. Type help for the commands.\n" + PROMPT,
+        (start + UPGRADE + GREETING + prompt, b"\x04"),
+        (b"Ctrl+D does not close the console. Type help for the commands.\n" + prompt,
          b"upgrade\x15servicex\x7fs\n"),
-        (SERVICES + PROMPT, b"upgrade now\n"),
-        (b"Usage: upgrade\n" + PROMPT, b"show a/b\n"),
-        (b"Invalid name. Use 1 to 63 letters, digits, dots, dashes or underscores.\n" + PROMPT,
+        (SERVICES + prompt, b"upgrade now\n"),
+        (b"Usage: upgrade\n" + prompt, b"show a/b\n"),
+        (b"Invalid name. Use 1 to 63 letters, digits, dots, dashes or underscores.\n" + prompt,
          b"todo\n"),
         (b"New file todo.\nType text to add a line, .save to finish or .help for more.\n" + edit,
          b"Review the service list\n"),
         (edit, b"  indented detail\n"),
         (edit, b".change 1 Review the declared services\n"),
         (b"Line 1 changed.\n" + edit, b".save\n"),
-        (b"Saved todo, 2 lines.\n" + PROMPT, b"cat todo\n"),
-        (TODO + PROMPT, b"edit aliases\n"),
+        (b"Saved todo, 2 lines.\n" + prompt, b"cat todo\n"),
+        (TODO + prompt, b"edit aliases\n"),
         (edit, b".insert 2 ll = files\n"),
         (b"Line 2 inserted.\n" + edit, b"files = show\n"),
         (edit, b".save\n"),
-        (b"Saved aliases, 10 lines.\n" + WARNING + PROMPT, b"edit prompt\n"),
+        (b"Saved aliases, 10 lines.\n" + WARNING + prompt, b"edit prompt\n"),
         (edit, b".change 1 author>\n"),
         (b"Line 1 changed.\n" + edit, b".save\n"),
         (b"Saved prompt, 1 line.\n" + AUTHOR, b"ll\n"),
@@ -620,25 +627,26 @@ def check_recovery(qemu, work, disk, installed):
                b"The disk was not changed. The commands help, services, history and upgrade still work.\n"
                b"Type reset home to delete all saved edits and use the defaults.\n")
     confirm = b"Delete all saved edits? Type yes: "
-    boot(qemu, broken, b"Nothing was changed.\n" + PROMPT, requests=[
-        (damaged + PROMPT, b"files\n"),
-        (b"Home is not available. Nothing was changed.\n" + PROMPT, b"reset home\n"),
+    fallback = b"valvaliaos> "
+    boot(qemu, broken, b"Nothing was changed.\n" + fallback, requests=[
+        (damaged + fallback, b"files\n"),
+        (b"Home is not available. Nothing was changed.\n" + fallback, b"reset home\n"),
         (confirm, b"no\n"),
     ])
     compare_disk(broken, data)
-    boot(qemu, broken, b"No file named todo. Type files for the list.\n" + PROMPT, requests=[
-        (damaged + PROMPT, b"reset home\n"),
+    boot(qemu, broken, b"No file named todo. Type files for the list.\n" + fallback, requests=[
+        (damaged + fallback, b"reset home\n"),
         (confirm, b"yes\n"),
-        (b"Home reset. The defaults are in use.\n" + PROMPT, b"cat todo\n"),
+        (b"Home reset. The defaults are in use.\n" + prompt, b"cat todo\n"),
     ])
     data[HOME * 512:HOME * 512 + len(edits)] = bytes(len(edits))
     compare_disk(broken, data)
-    boot(qemu, disk, b"No file named todo. Type files for the list.\n" + PROMPT, requests=[
+    boot(qemu, disk, b"No file named todo. Type files for the list.\n" + prompt, requests=[
         (final + returning, b"rm prompt\n"),
-        (b"Restored the default prompt.\n" + PROMPT, b"rm prompt\n"),
-        (b"prompt is already the default.\n" + PROMPT, b"rm todo\n"),
-        (b"Removed todo.\n" + PROMPT, b"rm aliases\n"),
-        (b"Restored the default aliases.\n" + PROMPT, b"cat todo\n"),
+        (b"Restored the default prompt.\n" + prompt, b"rm prompt\n"),
+        (b"prompt is already the default.\n" + prompt, b"rm todo\n"),
+        (b"Removed todo.\n" + prompt, b"rm aliases\n"),
+        (b"Restored the default aliases.\n" + prompt, b"cat todo\n"),
     ])
     compare_disk(disk, data)
 
@@ -656,7 +664,7 @@ def main():
     target.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target) as tmp:
         work = Path(tmp)
-        declaration = check_plan(compiler, work)
+        declaration, prompt = check_plan(compiler, work)
         check_home(compiler, work)
         archive = check_store(compiler, work)
         print(f"initramfs {digest(archive.read_bytes())}", flush=True)
@@ -664,7 +672,7 @@ def main():
         iso, payload = build_media(compiler, work, declaration, kernel, archive, upgrade)
         disc = iso.read_bytes() if args.iso else None
         disk, installed = check_install(qemu, work, iso, payload)
-        check_recovery(qemu, work, disk, installed)
+        check_recovery(qemu, work, disk, installed, prompt)
         if args.iso:
             with args.iso.open("xb") as output:
                 output.write(disc)

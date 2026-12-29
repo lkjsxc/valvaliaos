@@ -2,19 +2,43 @@
 
 ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
-NixOS, shell or systemd.
+NixOS or systemd. A serial console provides a small shell and line editor.
 
-GitHub does not yet recognize valvalia, so its language chart omits the
-1,041 lines of valvalia alongside 157 lines of x86 assembly and a 554-line
-Python test driver excluded from the chart.
+The source has 1,853 lines of valvalia, 157 of x86 assembly and 696 of
+Python test code, but GitHub only charts the assembly because it does
+not yet recognize valvalia and the test driver is excluded.
 
 [The declaration](src/system.vva) names two packages, two users and the
 access each service requests to a shared note. The viewer can read the
 note. The editor can also replace it. The same declaration specifies the
-installer, BIOS loader, disk layout and two generations.
+installer, BIOS loader, disk layout, two generations and an imported
+[home profile](src/profile.vva).
 
 [Install in QEMU](https://lkjsxc.github.io/valvaliaos/install.html)
 to try the bootable ISO with a disposable 32 MiB virtual disk.
+
+## Work on the console
+
+[Try the console](https://lkjsxc.github.io/valvaliaos/install.html#use-the-console)
+on the installed disk. The version 1 supervisor runs the [shell](src/console.vva)
+and [line editor](src/lines.vva) after the service checks. The console
+operates on text files under `/home/author`. It runs built-in commands only.
+The [home store](src/home.vva) saves new and changed files in a checksummed
+16 KiB area on the virtual disk and reapplies them over defaults at boot.
+It supports up to 32 files including the settings. Names are single ASCII
+basenames. Contents may include printable ASCII, tabs and line feeds.
+
+The three settings files are original to ValvaliaOS and covered by its
+[Apache 2.0 license](LICENSE). The separate local changes, aliases and
+in-memory history draw on ideas from [thoughtbot/dotfiles](https://github.com/thoughtbot/dotfiles)
+and [Oh My Zsh](https://github.com/ohmyzsh/ohmyzsh). History holds up to
+50 commands, drops duplicate entries and skips commands beginning with
+a space or tab. The editor does not add text to history.
+
+Wait for each change to finish before stopping QEMU. An interrupted
+change can make all saved edits unreadable. On a copy with damaged edits
+the check verifies that declining a reset preserves every disk byte and
+confirming one clears only the home record.
 
 ## What the check covers
 
@@ -22,7 +46,10 @@ The compiler rejects a missing package output, a string in a grant slot
 and a request for write access that exceeds the viewer's grant. The same
 request passes when the change explicitly allows it. Both the interpreter
 and the native engine must produce the expected plans for the original
-and the approved change.
+and the approved change. Both engines also check a prompt override.
+A native test fills all 32 home slots, checks limits and reloads every
+file in a fresh directory. The guest edits two settings and a new file,
+then checks them again after recovery and a restart.
 
 The [builder](src/build.vva) compiles init, the viewer and the editor
 in separate directories. It records each result in a [local store](src/store.vva)
@@ -124,11 +151,11 @@ export VALVALIA_KERNEL="/boot/vmlinuz-$(uname -r)"
 Use `./check --iso target/installer.iso` to keep the tested ISO in a new
 file. Set `VALVALIA_QEMU` to select another QEMU executable. The per-boot timeout
 defaults to 180 seconds. Set `VALVALIA_BOOT_TIMEOUT` to allow more time.
-A successful check ends with `2/2 interruptions, 7/7 disk boots`.
+A successful check ends with `2/2 interruptions, 10/10 disk boots`.
 
 ## Not yet
 
 - Recipes for external packages or a shared store
 - General rollback across multiple writes or arbitrary migrations
 - UEFI or real hardware
-- A graphical interface and a ready-made user environment
+- A graphical interface
