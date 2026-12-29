@@ -1,0 +1,64 @@
+mod system;
+mod selection;
+mod store;
+
+use std::sha256::hex_digest;
+
+// The APK bytes, not just a directory populated by a package manager, are
+// immutable inputs to the generation. Store them like other ValvaliaOS objects.
+fn run(world: &mut World) -> Result<(), &'static str> {
+    let args = world.args();
+    let listing = args[0].as_slice() == b"list";
+    assert!(listing || args[0].as_slice() == b"import");
+    let plan = selection::desktop();
+    let issues = plan.issues();
+    if !issues.is_empty() {
+        for field in issues { world.stderr().write(format!("{}\n", field).as_bytes()); }
+        return Err("invalid declaration");
+    }
+    let mut out = world.stdout();
+    let mut inputs = world.directory("inputs").unwrap();
+    let mut objects = world.directory("store").unwrap();
+    let mut manifest = "valvaliaos desktop 1\n".to_string();
+    let lock = String::from_utf8(include_bytes!("packages.tsv").to_vec()).unwrap();
+    for row in lock.lines() {
+        let fields: Vec<&str> = row.split('\t').collect();
+        assert_eq!(fields.len(), 6usize);
+        if !plan.includes(fields[0]) { continue; }
+        let name = format!("{}-{}.apk", fields[1], fields[2]);
+        assert!(fields[5].ends_with(&name));
+        if listing {
+            out.write(format!("{}\t{}\t{}\n", name, fields[3], fields[5]).as_bytes());
+            continue;
+        }
+        let mut file = inputs.open_regular(&name).map_err(|_| "missing package")?;
+        let bytes = file.read_to_end().unwrap();
+        if hex_digest(&bytes) != fields[3] {
+            world.stderr().write(format!("{}\n", name).as_bytes());
+            return Err("package digest mismatch");
+        }
+        let object = store::install(&mut objects, &name, 0o100644, &bytes)?;
+        manifest.push_str(&format!("{}\t{}\n", object.id, row));
+        out.write(format!("object-{}\t{}\n", object.id, name).as_bytes());
+    }
+    if !listing {
+        let mut work = world.directory(".").unwrap();
+        for name in ["init", "NOTICE"] {
+            let mut file = work.open_regular(name).unwrap();
+            let mode = if name == "init" { 0o100755usize } else { 0o100644usize };
+            let object = store::install(&mut objects, name, mode, &file.read_to_end().unwrap())?;
+            manifest.push_str(&format!("{}\t{}\n", object.id, name));
+            out.write(format!("object-{}\t{}\n", object.id, name).as_bytes());
+        }
+        let id = store::generation(&mut objects, &manifest)?;
+        world.stderr().write(format!("generation {}\n", id).as_bytes());
+    }
+    Ok(())
+}
+
+pub fn main(mut world: World) {
+    if let Err(reason) = run(&mut world) {
+        world.stderr().write(format!("refused {}\n", reason).as_bytes());
+        world.set_exit_status(1);
+    }
+}

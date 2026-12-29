@@ -1,0 +1,67 @@
+// Keep the graphical session optional on a serial installation.
+pub enum Session { Shell, Cage }
+pub enum Seat { None, Seatd }
+pub enum Program { Jq }
+
+pub struct Desktop {
+    pub session: Session,
+    pub seat: Seat,
+    pub user: &'static str,
+    pub programs: Vec<Program>,
+}
+
+pub fn defaults() -> Desktop {
+    Desktop { session: Session::Shell, seat: Seat::None, user: "author", programs: Vec::new() }
+}
+
+
+fn valid_login(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes.len() > 31 || !bytes[0].is_ascii_lowercase() { return false; }
+    for c in bytes {
+        if !(c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_' || *c == b'-') { return false; }
+    }
+    !matches!(name, "root" | "tty" | "video" | "input" | "render" | "messagebus" | "nobody")
+}
+
+impl Desktop {
+    pub fn issues(&self) -> Vec<String> {
+        let mut issues = Vec::new();
+        if !valid_login(self.user) { issues.push("desktop.user".to_string()); }
+        let valid = match self.session {
+            Session::Shell => matches!(self.seat, Seat::None),
+            Session::Cage => matches!(self.seat, Seat::Seatd),
+        };
+        if !valid { issues.push("desktop.seat".to_string()); }
+        if self.programs.len() > 1 { issues.push("desktop.programs".to_string()); }
+        issues
+    }
+
+    pub fn session_name(&self) -> &'static str {
+        match self.session {
+            Session::Shell => "off",
+            Session::Cage => "cage",
+        }
+    }
+
+    pub fn seat_name(&self) -> &'static str {
+        match self.seat {
+            Seat::None => "off",
+            Seat::Seatd => "seatd",
+        }
+    }
+
+    pub fn includes(&self, group: &str) -> bool {
+        match group {
+            "shell" | "kernel" => true,
+            "jq" => self.programs.iter().any(|p| matches!(p, Program::Jq)),
+            "cage" => !matches!(self.session, Session::Shell),
+            _ => panic!("unknown package set"),
+        }
+    }
+
+    pub fn describe(&self) -> String {
+        let programs = if self.includes("jq") { "jq" } else { "-" };
+        format!("desktop={} seat={} user={} programs={}", self.session_name(), self.seat_name(), self.user, programs)
+    }
+}

@@ -1,0 +1,30 @@
+#!/bin/bash
+# Exercise the shell selection on a direct kernel boot.
+set -euo pipefail
+image=$(realpath -e -- "${1:?image directory}")
+qemu=${VALVALIA_QEMU:-qemu-system-x86_64}
+log="$image/serial.log"
+n=0
+trap 'code=$?; if (( code == 0 && n == 6 )); then result=complete; else result="failed exit=$code"; fi; echo "$n/6 shell checks, $n results $result"' EXIT
+# Delay the input until the serial driver has been initialized.
+: > "$log"
+{
+    for ((attempt=0; attempt<600; attempt++)); do
+        if grep -qF -e '/usr/lib/libjq.so.' -e 'valvalia: session exit' "$log" 2>/dev/null; then break; fi
+        sleep 0.1
+    done
+    printf 'jq -Mne "21 * 4"\nexit\n'
+    for ((attempt=0; attempt<120; attempt++)); do
+        if grep -qF "valvalia: session exit" "$log"; then break; fi
+        sleep 0.1
+    done
+    printf "\001x"
+} | timeout 90 "$qemu" -accel tcg -cpu max -m 768 -nodefaults -display none \
+    -serial mon:stdio -no-reboot -nic none -kernel "$image/kernel" \
+    -initrd "$image/initramfs" -append 'console=ttyS0,115200 rdinit=/init quiet panic=1' \
+    > "$log" 2>&1
+tr -d '\r' < "$log" > "$image/serial.txt"
+for pattern in '^valvalia: desktop init pid 1$' '^jq-1\.8\.2$' '^42$' '/usr/lib/libjq\.so\.' '^84$' 'valvalia: session exit 0$'; do
+    grep -E -m1 "$pattern" "$image/serial.txt"
+    (( n+=1 ))
+done

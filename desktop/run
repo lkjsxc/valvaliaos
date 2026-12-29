@@ -1,0 +1,18 @@
+#!/bin/bash
+# Direct, disposable QEMU boot. The monitor harness uses the same devices.
+set -euo pipefail
+image=$(realpath -e -- "${1:?image directory}")
+qemu=${VALVALIA_QEMU:-qemu-system-x86_64}
+cmdline='console=ttyS0,115200 rdinit=/init quiet panic=1'
+case ${2:-} in
+    '') console=(-serial stdio -monitor none) ;;
+    --monitor)
+        console=(-display none -serial "file:$image/serial.log" -monitor stdio)
+        cmdline+=' valvalia.trace=1'
+        ;;
+    *) exit 2 ;;
+esac
+exec "$qemu" -accel tcg -cpu max -m 2048 -nodefaults -no-reboot -nic none \
+    "${console[@]}" -device virtio-gpu-pci,xres=1024,yres=768 \
+    -device virtio-keyboard-pci -device virtio-tablet-pci -device virtio-rng-pci \
+    -kernel "$image/kernel" -initrd "$image/initramfs" -append "$cmdline"

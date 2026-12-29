@@ -23,6 +23,7 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Saved builds | Old builds are removed without harming the others, and a [restored ISO](storage.html) is identical to the original. Damaged or missing data stops the cleanup. |
 | Echo test | One service exchanges a message with an [isolated test server](echo.html). Init refuses the other service. |
 | Linux program | One unmodified program, jq 1.8.1, [runs from the console](program.html) with a declared input. |
+| Graphical session | A [separate image](desktop.html) with borrowed packages starts a terminal window and receives typed keys. |
 
 For a selection with other services or home files, the check boots two installations and
 reads back every declared file. The upgrade tests run only with the default services and home files. The prompt and boot settings may differ.
@@ -58,4 +59,4 @@ The host compares the whole disk with an independent expectation after each boot
 - Applying a new selection to an installed system
 - Return to a system older than the previous one
 - Data migrations other than the tested one
-- A graphical interface
+- A graphical interface in the installed system. A separate [test image](desktop.html) starts one.

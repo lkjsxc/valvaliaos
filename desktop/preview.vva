@@ -1,0 +1,23 @@
+// Machine-readable delta. The compiler needs only output and exit status.
+mod system;
+mod selection;
+
+pub fn main(mut out: Stdout, mut status: ExitStatus) {
+    let before = system::defaults();
+    let after = selection::desktop();
+    let issues = after.issues();
+    if !issues.is_empty() {
+        for field in issues { out.write(format!("invalid\t{}\n", field).as_bytes()); }
+        status.set_status(1);
+        return;
+    }
+    out.write(format!("default\t{}\nselected\t{}\n", before.describe(), after.describe()).as_bytes());
+    let lock = String::from_utf8(include_bytes!("packages.tsv").to_vec()).unwrap();
+    for row in lock.lines() {
+        let fields: Vec<&str> = row.split('\t').collect();
+        assert_eq!(fields.len(), 6usize);
+        if after.includes(fields[0]) && !before.includes(fields[0]) {
+            out.write(format!("+\t{}\t{}\t{}\n", fields[1], fields[2], fields[3]).as_bytes());
+        }
+    }
+}

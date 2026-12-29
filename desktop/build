@@ -1,0 +1,51 @@
+#!/bin/bash
+# Usage: VALVALIA_COMPILER=... desktop/build NEW_OUTPUT_DIRECTORY
+set -euo pipefail
+umask 022
+export LC_ALL=C
+out=$(realpath -m -- "${1:?new output directory}")
+compiler=$(realpath -e -- "${VALVALIA_COMPILER:?set VALVALIA_COMPILER}")
+[[ $(sha256sum < "$compiler" | cut -d' ' -f1) == 35610f67629d45ddb4c287f54d872ad4c7d62f2318a055357ce6028e2a0570f8 ]]
+cd -- "$(dirname -- "$0")/.."
+cache=$(realpath -m -- "${VALVALIA_DESKTOP:-target/desktop}")
+mkdir -p "$cache"/{inputs,store}
+mkdir -- "$out"
+work=$(mktemp -d "$cache/build.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+mkdir "$work/src"
+cp desktop/*.vva desktop/*.sh desktop/packages.tsv src/store.vva NOTICE "$work/src/"
+cp NOTICE "$work/"
+cd "$work"
+ln -s "$cache/inputs" "$cache/store" .
+for exe in init import pack; do
+    "$compiler" build "src/$exe.vva" -o "$exe"
+done
+./import list > packages
+while IFS=$'\t' read -r name digest url; do
+    if [[ ! -f inputs/$name ]]; then
+        curl --fail --location --silent --show-error --retry 2 --proto '=https' "$url" -o incoming
+        echo "$digest  incoming" | sha256sum --check --status
+        mv incoming "inputs/$name"
+    fi
+done < packages
+./import import > objects
+mkdir -p root/{dev,proc,sys,run,tmp,etc,home,root,var,usr/sbin}
+while IFS=$'\t' read -r object name; do
+    case $name in
+        *.apk)
+            # APK v2 is concatenated gzip/tar. Only unpack pinned data,
+            # never run distribution install scripts on the build machine.
+            tar --extract --gzip --ignore-zeros --no-same-owner --no-same-permissions \
+                --warning=no-unknown-keyword --anchored --exclude='.*' \
+                --directory=root --file="store/$object"
+            ;;
+        init) install -m 0755 "store/$object" root/init ;;
+        NOTICE) install -m 0644 "store/$object" root/NOTICE ;;
+        *) exit 1 ;;
+    esac
+done < objects
+mv root/boot/vmlinuz-virt kernel
+rm -r root/boot
+find root -mindepth 1 -printf '%P\t%y\t%m\t%l\n' | sort > files.tsv
+./pack > initramfs
+mv kernel initramfs files.tsv objects packages "$out/"

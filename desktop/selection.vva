@@ -1,0 +1,10 @@
+use crate::system::{Desktop, Session, Seat, Program};
+
+pub fn desktop() -> Desktop {
+    Desktop {
+        session: Session::Cage,
+        seat: Seat::Seatd,
+        user: "author",
+        programs: vec![Program::Jq],
+    }
+}

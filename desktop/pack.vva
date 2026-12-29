@@ -1,0 +1,76 @@
+// Streaming newc. The shell supplies a sorted inventory of the unpacked
+// packages (path, kind, mode, symlink target). Never follow guest links.
+fn hex(bytes: &mut Vec<u8>, value: usize) {
+    let digits = b"0123456789abcdef";
+    assert!(value <= 0xffffffffusize);
+    for n in 0usize..8 {
+        let shift = ((7usize - n) * 4usize) as u64;
+        bytes.push(digits[(value >> shift) & 15usize]);
+    }
+}
+
+fn entry(out: &mut Stdout, inode: usize, name: &str, mode: usize, body: &[u8]) {
+    let mut bytes = b"070701".to_vec();
+    let console = name == "dev/console";
+    let major = if console { 5usize } else { 0usize };
+    let minor = if console { 1usize } else { 0usize };
+    for field in [inode, mode, 0, 0, 1, 0, body.len(), 0, 0, major, minor, name.len() + 1, 0] {
+        hex(&mut bytes, field);
+    }
+    bytes.extend_from_slice(name.as_bytes());
+    bytes.push(0u8);
+    while bytes.len() % 4 != 0 { bytes.push(0u8); }
+    out.write(&bytes);
+    out.write(body);
+    out.write(&b"\0\0\0"[..(4 - body.len() % 4) % 4]);
+}
+
+fn permissions(text: &str) -> usize {
+    let mut value = 0usize;
+    for c in text.as_bytes() {
+        assert!(*c >= b'0' && *c <= b'7');
+        value = value * 8 + (*c - b'0') as usize;
+    }
+    assert!(value <= 0o7777);
+    value
+}
+
+pub fn main(mut world: World) {
+    let mut root = world.directory("root").unwrap();
+    let mut list = world.directory(".").unwrap().open_regular("files.tsv").unwrap();
+    let files = String::from_utf8(list.read_to_end().unwrap()).unwrap();
+    let mut out = world.stdout();
+    let mut inode = 1usize;
+    let mut init = false;
+    let mut notice = false;
+    for line in files.lines() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        assert_eq!(fields.len(), 4usize);
+        let name = fields[0];
+        assert!(!name.is_empty() && !name.starts_with('/') && name != "TRAILER!!!");
+        assert!(!name.split('/').any(|part| part == ".."));
+        let mode = permissions(fields[2]);
+        match fields[1] {
+            "d" => entry(&mut out, inode, name, 0o040000 + mode, b""),
+            "l" => entry(&mut out, inode, name, 0o120000 + mode, fields[3].as_bytes()),
+            "f" => {
+                let mut file = match root.open(name) {
+                    Ok(value) => value,
+                    Err(errno) => {
+                        world.stderr().write(format!("open {} errno {}\n", name, errno).as_bytes());
+                        panic!("package file unavailable");
+                    }
+                };
+                let body = file.read_to_end().unwrap();
+                if name == "init" { init = mode == 0o755 && !body.is_empty(); }
+                if name == "NOTICE" { notice = body.as_slice() == include_bytes!("NOTICE"); }
+                entry(&mut out, inode, name, 0o100000 + mode, &body);
+            }
+            _ => panic!("unsupported archive entry"),
+        }
+        inode += 1;
+    }
+    assert!(init && notice);
+    entry(&mut out, inode, "dev/console", 0o020600, b"");
+    entry(&mut out, inode + 1, "TRAILER!!!", 0, b"");
+}

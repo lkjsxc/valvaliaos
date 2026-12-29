@@ -1,0 +1,46 @@
+#!/bin/bash
+# Compare both engines to independent package inventories for four selections.
+set -euo pipefail
+compiler=$(realpath -e -- "${VALVALIA_COMPILER:?set VALVALIA_COMPILER}")
+cd -- "$(dirname -- "$0")/.."
+mkdir -p target
+work=$(mktemp -d target/preview.XXXXXXXX)
+n=0
+finish() {
+    local code=$?
+    rm -rf -- "$work"
+    if (( code == 0 && n == 8 )); then result=complete; else result="failed exit=$code"; fi
+    echo "$n/8 desktop previews, $n results $result"
+}
+trap finish EXIT
+cp desktop/{system.vva,preview.vva,packages.tsv} "$work"
+for selection in off program cage invalid; do
+    user=author session=Shell seat=None programs='Vec::new()' status=0
+    case $selection in
+        off) expected='desktop=off seat=off user=author programs=-' ;;
+        program) programs='vec![Program::Jq]'; expected='desktop=off seat=off user=author programs=jq' ;;
+        cage) user=second session=Cage seat=Seatd; expected='desktop=cage seat=seatd user=second programs=-' ;;
+        invalid) user=root session=Cage status=1 ;;
+    esac
+    cat > "$work/selection.vva" <<DECLARATION
+use crate::system::{Desktop, Session, Seat, Program};
+pub fn desktop() -> Desktop {
+    Desktop { session: Session::$session, seat: Seat::$seat, user: "$user", programs: $programs }
+}
+DECLARATION
+    if (( status )); then
+        printf 'invalid\tdesktop.user\ninvalid\tdesktop.seat\n' > "$work/expected"
+    else
+        printf 'default\tdesktop=off seat=off user=author programs=-\nselected\t%s\n' "$expected" > "$work/expected"
+        awk -F '\t' -v task="$selection" '($1=="jq" && task=="program") || ($1=="cage" && task=="cage") {
+            print "+\t" $2 "\t" $3 "\t" $4
+        }' "$work/packages.tsv" >> "$work/expected"
+    fi
+    for engine in interpreter native; do
+        actual=0
+        "$compiler" run "$work/preview.vva" --engine "$engine" --grant out --grant status > "$work/observed" || actual=$?
+        [[ $actual == "$status" ]]
+        diff -u "$work/expected" "$work/observed"
+        (( n+=1 ))
+    done
+done

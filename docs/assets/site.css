@@ -102,3 +102,5 @@ footer { padding-top: 1rem; padding-bottom: 2rem; color: var(--soft); font-size:
 @media print {
   .side, .phone-menu, .toc, .turn, .anchor, header a:last-child { display: none; }
 }
+
+main img { display: block; max-width: 100%; height: auto; border: 1px solid; }

@@ -4,9 +4,9 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 6,248 lines of valvalia, 180 of x86 assembly and
-65 of Bash, and we exclude the BIOS loader and test launcher from
-GitHub’s chart because it does not yet recognize valvalia.
+The source contains 6,549 lines of valvalia, 180 of x86 assembly, 252 of Bash and
+30 of shell script for the guest. The assembly and scripts are left out of GitHub's
+language chart, because the chart does not yet recognize valvalia.
 
 [The declaration](src/system.vva) names two packages, two users and the
 access each service requests to a shared note. The viewer can read the
@@ -199,4 +199,4 @@ override alone still runs the full default test.
 - Recipes for external packages
 - Return to more than one previous system, and arbitrary data migrations
 - UEFI or real hardware
-- A graphical interface
+- A graphical interface in the installed system. A separate [test image](https://lkjsxc.github.io/valvaliaos/desktop.html) starts one with packages borrowed from Alpine Linux.

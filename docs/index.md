@@ -60,5 +60,5 @@ You need x86-64 Linux with QEMU. Use a disposable virtual disk only.
 
 ValvaliaOS is a test system. It has not been run on real hardware, with UEFI or
 through a power loss. It keeps one previous system and has no package system for other
-projects and no graphical interface. [What is not proven](limits.html) lists what the tests show
+projects and no graphical interface in the installed system. [What is not proven](limits.html) lists what the tests show
 and where they stop.

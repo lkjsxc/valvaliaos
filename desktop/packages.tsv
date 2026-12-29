@@ -1,0 +1,83 @@
+cage	brotli-libs	1.2.1-r0	cf3dc08928958bb42fe71c07a179ca33adb9e2c341daa29d88777061956d84f5	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/brotli-libs-1.2.1-r0.apk
+cage	busybox-binsh	1.37.0-r34	c05e9ff1e83dcaafa69e8b2cddd20d14333efd261b21942cd25eae91b73c6ec4	GPL-2.0-only	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/busybox-binsh-1.37.0-r34.apk
+cage	cage	0.2.1-r0	5712bae6a6bd6b5f912627fab8e79bd23322c6d66e5af4f59e4db826a894c230	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/cage-0.2.1-r0.apk
+cage	encodings	1.1.0-r0	401e3b7eec9ffa0de8725cdbd4072b237f08a0d016e80b315dc65163a77093df	Public Domain	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/encodings-1.1.0-r0.apk
+cage	eudev	3.2.14-r6	6cbe4a6409073a0bbdddfa83dfd4b62f44e9e99cf0331478d513cae0c2c3efc1	GPL-2.0-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/eudev-3.2.14-r6.apk
+cage	eudev-libs	3.2.14-r6	24bd3fe5ec985b0b8412f1df3685cfb145968b336f00949c44060ffdea2ce0c4	GPL-2.0-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/eudev-libs-3.2.14-r6.apk
+cage	fcft	3.3.2-r0	53f874738a289729968b543284c8fb3362f0e13243bc322475ecff2ff89fa879	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/fcft-3.3.2-r0.apk
+cage	font-dejavu	2.37-r6	6bcc5d6c5ff903a220ba10218ceaf7df97609676c8b0362749e0937f59044f1c	Bitstream-Vera	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/font-dejavu-2.37-r6.apk
+cage	fontconfig	2.17.1-r0	f44cea53076f18428dad0c27c75ca717ebfc3d2f0f4c8d4428ce70b62e25adf1	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/fontconfig-2.17.1-r0.apk
+cage	foot	1.25.0-r0	fa82d8cea510fb6bf3aff07c0d65c2d7a59bb2b13c1f2e0e7bcd266869295e3f	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/foot-1.25.0-r0.apk
+cage	freetype	2.14.3-r0	670c9922ab4eb9df65c0e4ad7839bbe3f486016fc1fb637c46d657b74d99a24f	FTL OR GPL-2.0-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/freetype-2.14.3-r0.apk
+cage	glib	2.86.5-r0	9e9fa35d0e7f7e543155720e22e54c60e726722d02e00181e698ce8f8d803b3b	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/glib-2.86.5-r0.apk
+cage	graphite2	1.3.14-r6	026c5bc18bfa9d41155838b4f2b60c82553d65ad10af652ec5135818ba825c25	LGPL-2.1-or-later OR MPL-1.1	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/graphite2-1.3.14-r6.apk
+cage	harfbuzz	12.2.0-r0	41cf5b63874df71de5434e11844ba59b9c2145c86d16788669f2c4d4822f2986	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/harfbuzz-12.2.0-r0.apk
+cage	hwdata-pci	0.401-r0	fe96c2e53bb36b39b3956fa57bccacd575316c7479815a3958a94b180ddd03e4	GPL-2.0-or-later OR XFree86-1.1	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/hwdata-pci-0.401-r0.apk
+cage	kmod	34.2-r1	2f36911b05c7ee3ea07ed10caf232dd90a2ed194a763f1cc1dbad44f7a13f7e8	GPL-2.0-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/kmod-34.2-r1.apk
+cage	kmod-libs	34.2-r1	48fe5822a43e18b7f85ae125e049431f9feb93588ec0df27b4ea07270421f994	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/kmod-libs-34.2-r1.apk
+cage	lcms2	2.19-r0	30e81bbfe580677d9d8f56301dab0dcc64da5d91b71031d340fb72092f77699c	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/lcms2-2.19-r0.apk
+cage	libblkid	2.41.6-r1	e8c829016f4b82f34500b05023060d5f1eb8f06e5affadb0a4427cc26dbb58df	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libblkid-2.41.6-r1.apk
+cage	libbsd	0.12.2-r0	1252092dea853063252bbdaf9fa604819055b004ba3114b88b842fbfe44659e9	BSD-3-Clause	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libbsd-0.12.2-r0.apk
+cage	libbz2	1.0.8-r6	9995840a76ac97ec006259391b7a81b73b73c5cf2f462bf12bb2250afbf665b9	bzip2-1.0.6	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libbz2-1.0.8-r6.apk
+cage	libcap2	2.78-r0	d81631e1a710f3851246516e37aeeaa875b3c921a130c1210e3643a7e24e3b2d	BSD-3-Clause OR GPL-2.0-only	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcap2-2.78-r0.apk
+cage	libcrypto3	3.5.10-r0	e36330f81a5177dcb9d77d14ea8a19563269a45d5bf7e8f8b6f4d54d4a51f86f	Apache-2.0	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcrypto3-3.5.10-r0.apk
+cage	libdisplay-info	0.3.0-r0	a8796066ec54f870927657948264b318b27cdbd0451469a7d9d46c73254d06df	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libdisplay-info-0.3.0-r0.apk
+cage	libdrm	2.4.131-r0	cbea643e98433761927a85854645eafb951c3d245dc0441d341566702a1daa73	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libdrm-2.4.131-r0.apk
+cage	libeconf	0.8.3-r0	9a6c216b9c2bf4077bfc1ffe6986e3e69df301594b23764ed55f8003b89d2784	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libeconf-0.8.3-r0.apk
+cage	libelf	0.194-r0	5dffa764cff5a2858ec3279174e467fba2b2011dc3550e934a15e72e5ee01d19	GPL-3.0-or-later AND ( GPL-2.0-or-later OR LGPL-3.0-or-later )	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libelf-0.194-r0.apk
+cage	libelogind	255.22-r2	afe9bbc22db33c248af45af47a5bc87cea71e837fe1df61d4a07d6a042b2f380	GPL-2.0-or-later LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/libelogind-255.22-r2.apk
+cage	libevdev	1.13.6-r0	14c33361b177d1bf51389bb8bdf73e577aaa655bf0ab7c61a85effa9130d75d9	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/libevdev-1.13.6-r0.apk
+cage	libexpat	2.11.0-r0	53dd39ba2dff70c2252ea81ee727289341ea28735e8e2d4f3664f9e5e5c21763	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libexpat-2.11.0-r0.apk
+cage	libffi	3.8.3-r0	c988223d8d3c998f9e2e802f589dc4ee88f1f3288c4681780bfd4ae9175fe1c1	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libffi-3.8.3-r0.apk
+cage	libfontenc	1.1.10-r0	8804583c2d4e6726796e67beac9db0bf886376a5e39b61c05ca97e91bf07affb	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libfontenc-1.1.10-r0.apk
+cage	libgcc	15.2.0-r2	4279d14cbf43311312d3a7d43619f4c15ede2e46d5608ba421ed157ded57c700	GPL-2.0-or-later AND LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libgcc-15.2.0-r2.apk
+cage	libinput-libs	1.30.3-r0	b2a0f07d09d0abd5c379734b57268a6085ca4788122ca10512f92017856595fe	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/libinput-libs-1.30.3-r0.apk
+cage	libinput-udev	1.30.3-r0	a77695812f21ad727e20c216b46a17b1656f671923bc5b5597e2ff743337a92e	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/libinput-udev-1.30.3-r0.apk
+cage	libintl	0.24.1-r1	03ca057fee8d344f55ff739b9f12beef8986f84a6dae36c08d7789c4f3a3b3e2	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libintl-0.24.1-r1.apk
+cage	libliftoff	0.5.0-r0	621385ca3947e7149455a7877f91178037a9d962730e741d9cd4d1d306e851ee	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/libliftoff-0.5.0-r0.apk
+cage	libmd	1.1.0-r0	704446100fb39f2699d848d97f09463dd6fdd35f3a1acb038483712e1e37f766	BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libmd-1.1.0-r0.apk
+cage	libmount	2.41.6-r1	0f498b874fd1ce3a0a54c39829a4f33081358a7e6fed4c3710ebbcc4da0a5d62	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libmount-2.41.6-r1.apk
+cage	libpciaccess	0.18.1-r1	2a3c8bd394ed45bf0f54909be534f4a01a87c3d3892969e776368373543d1208	X11	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libpciaccess-0.18.1-r1.apk
+cage	libpng	1.6.59-r0	148a10e3d6419f787b16edbc2d0bb19d12a2a078225baaa416c895c14f47fc1e	Libpng	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libpng-1.6.59-r0.apk
+cage	libseat	0.9.1-r0	73b2c141632bd49e942bfa6423cd8210e06314f616c36bff0bb60ecabbb33541	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/libseat-0.9.1-r0.apk
+cage	libstdc++	15.2.0-r2	d4be2967a06d78b499f5e136323f4ebe51ad367b381933b3369539499c4f5752	GPL-2.0-or-later AND LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libstdc++-15.2.0-r2.apk
+cage	libx11	1.8.12-r1	cbc478a642226812ab13688bfe9ec69c86cf0e8e037dba7cfd055e8d7741f30c	X11	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libx11-1.8.12-r1.apk
+cage	libxau	1.0.12-r0	61ee983ec9d47821cae9b3e1c8245a5b0b228361839be9b596a42c817b691a9f	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libxau-1.0.12-r0.apk
+cage	libxcb	1.17.0-r1	f73934506edfdcb6895f04e313481ca48592ac4cec59cdb8fc073a7681bfbd31	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libxcb-1.17.0-r1.apk
+cage	libxdmcp	1.1.5-r1	f134d28babb070834066aa716c303768ed0ede32ac086f3dfbd8cbbac62380ee	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libxdmcp-1.1.5-r1.apk
+cage	libxkbcommon	1.12.2-r0	787a1f64c5c1337f3ec6320ef322f550c12566bf0c1ed8055c7acdcfba4a8eb2	MIT AND MIT-open-group AND HPND AND HPND-sell-variant AND LicenseRef-digital-equipment-corporation	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libxkbcommon-1.12.2-r0.apk
+cage	libxml2	2.13.9-r2	53cd72242e178e4887431abaf6c04f21307f406d578781f290f691569e8c7f0a	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libxml2-2.13.9-r2.apk
+cage	libxshmfence	1.3.3-r0	d34f962e03df0b8a5abb0d853a26ce83da6b8bac83a89bc5e84da9672453253e	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libxshmfence-1.3.3-r0.apk
+cage	llvm21-libs	21.1.2-r1	a77fe85f4deb73621739a04918badeeee85b1b6e4963186a9bdacde4a46e7db8	Apache-2.0	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/llvm21-libs-21.1.2-r1.apk
+cage	mesa	25.2.7-r1	4a69cfeaa15d9a2f7c4646a8dc4a9b0e6d6b72d87a4ab7fb5e41be51e6d71ed6	MIT AND SGI-B-2.0 AND BSL-1.0	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/mesa-25.2.7-r1.apk
+cage	mesa-egl	25.2.7-r1	5c3afa0c1ee03c53022160d39ec2c699070e8ff3685084eaba63ef250fbb267c	MIT AND SGI-B-2.0 AND BSL-1.0	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/mesa-egl-25.2.7-r1.apk
+cage	mesa-gbm	25.2.7-r1	4ab9115ea7d19cc4bc7fa4556533c8e52297731a1b4b2ddef9df080bd0ae60c5	MIT AND SGI-B-2.0 AND BSL-1.0	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/mesa-gbm-25.2.7-r1.apk
+cage	mesa-gles	25.2.7-r1	2a54c9c50997bf091d2b796b14b0b411ccdb24d686ecb9ea9457a32a982cc744	MIT AND SGI-B-2.0 AND BSL-1.0	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/mesa-gles-25.2.7-r1.apk
+cage	mkfontscale	1.2.3-r1	405cd1d6277fdfe62b57076d9c82e0e582732076bd54d59aa30e10112a4db5b9	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/mkfontscale-1.2.3-r1.apk
+cage	mtdev	1.1.7-r0	60f9740548c92e8e516e14aeb869e26f433e7837002a8b5040cefd1cf8d4244f	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/mtdev-1.1.7-r0.apk
+cage	ncurses-terminfo	6.5_p20251123-r0	01648af4fee71be0608302234ce581f380b85201dfafe44a864d14f8c86d569f	X11	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/ncurses-terminfo-6.5_p20251123-r0.apk
+cage	ncurses-terminfo-base	6.5_p20251123-r0	9392f4d87fd9446c7c35dd1a29abe8e3566174e03bd75c848028e46829403f1f	X11	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/ncurses-terminfo-base-6.5_p20251123-r0.apk
+cage	pcre2	10.49-r0	d8057917531ed5eead1d4ccc8dd3ef630e4d90c0587e9b9feafe56c4f954265f	BSD-3-Clause	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/pcre2-10.49-r0.apk
+cage	pixman	0.46.4-r0	6108e456e5b7f7ca3f6eb528f9372de3c1ecbdff738282135ee2aa616b07d9ad	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/pixman-0.46.4-r0.apk
+cage	seatd	0.9.1-r0	5d59051d251c4915f4d66a40f40f3d3f019503697024724d61b8ca4ce6cb0ec1	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/seatd-0.9.1-r0.apk
+cage	spirv-tools	1.4.321.0-r1	e94576860fe49a9f7b45d10e02885713dc7bafa958cdd24b462990e703c6b00b	Apache-2.0	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/spirv-tools-1.4.321.0-r1.apk
+cage	udev-init-scripts	35-r1	53277e19e63ead41fa5751a48d4408b1b5386e22077dc1e2041eec27449d7b17	GPL-2.0-only	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/udev-init-scripts-35-r1.apk
+cage	utf8proc	2.10.0-r0	afdfa70809963567660a2fecd03ee3a12dc8d1ee1db8a3a9b332d546c8b95211	MIT custom	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/utf8proc-2.10.0-r0.apk
+cage	vulkan-loader	1.4.321.0-r0	2e8b4656df44062b61b890fdfdd49f86fb0f990306b486fa335ac3a874c30039	Apache-2.0	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/vulkan-loader-1.4.321.0-r0.apk
+cage	wayland-libs-client	1.24.0-r0	020313c601f85a9e91d1ae0d01e9f1e9905d1127b78dce9c278a75cfd52416d2	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/wayland-libs-client-1.24.0-r0.apk
+cage	wayland-libs-cursor	1.24.0-r0	e87fb03656132b550182b019b7f3218f336ff9637dc574ef0f22a0ad148f8577	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/wayland-libs-cursor-1.24.0-r0.apk
+cage	wayland-libs-server	1.24.0-r0	c30fd5c6f081732670e7dd69316df73cb3939b8c53237314ca1ec3f991b2a1f7	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/wayland-libs-server-1.24.0-r0.apk
+cage	wayland-utils	1.3.0-r0	cf3a260195b62b16fdfed613a06ee74609af9e92a01e7962712621af88dd8790	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/wayland-utils-1.3.0-r0.apk
+cage	wlroots	0.19.2-r0	63449bd77d9c14fe3231004f652c4b1af0e792249f8ca516a64efa4ae9d75aed	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/wlroots-0.19.2-r0.apk
+cage	xcb-util-renderutil	0.3.10-r0	ca6e36557ddd5cf9d5a1df6ca99aaa2533f7b3625c1ba438a1977345cadcda59	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/xcb-util-renderutil-0.3.10-r0.apk
+cage	xcb-util-wm	0.4.2-r0	d70e2d30aa6ea215b8af253070639584c935f0d812eded2e8feeaf2555607ab1	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/xcb-util-wm-0.4.2-r0.apk
+cage	xkeyboard-config	2.46-r0	f4a9c0c83826fa2019ab6c175a81c7276b474a2ef447d8c1fb0bf5a5bbc6bd81	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/xkeyboard-config-2.46-r0.apk
+cage	xz-libs	5.8.5-r0	c3787b5f5704a95f5915731013eaf295683b3d0673d15e6252f6c1470d17431a	GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/xz-libs-5.8.5-r0.apk
+cage	zlib	1.4-r0	22ff5ae6b704ac1786d6565dcb3f5dde489e44a5038297a565382b76f656ee08	Zlib	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zlib-1.4-r0.apk
+cage	zstd-libs	1.6.0-r1	6b4ba996d4d41a361bd7d1fd2cd0fedd2436d3cec5fc944d7b489ad7f5621960	BSD-3-Clause OR GPL-2.0-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zstd-libs-1.6.0-r1.apk
+jq	jq	1.8.2-r0	883276f981e9e90325105b9cca756c038ab93a318ec7843f995274bc80d9b58f	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/jq-1.8.2-r0.apk
+jq	oniguruma	6.9.10-r0	1738ccfd121036cee7edb2f7820cd8aa61badff5bc9e85c59d930a5cfc5b662f	BSD-2-Clause	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/oniguruma-6.9.10-r0.apk
+kernel	linux-virt	6.18.71-r0	56811235f60d1f3716fc1de2cce6b746c50c747b950bdbec8d7b106a1f80544e	GPL-2.0-only	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/linux-virt-6.18.71-r0.apk
+shell	busybox	1.37.0-r34	fa7fad070289ba79cc3c776f0f4155213a9dc004832ffea9bb8a780ca37ed163	GPL-2.0-only	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/busybox-1.37.0-r34.apk
+shell	dash	0.5.13.1-r2	19efd2b6bc7cda203cfbdf3efa2fbbdd027430fcb5f2a63e9ee9a83cd93771f0	BSD-3-Clause AND GPL-2.0-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/dash-0.5.13.1-r2.apk
+shell	musl	1.2.5-r24	d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-1.2.5-r24.apk

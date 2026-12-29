@@ -1,0 +1,42 @@
+#!/bin/bash
+# TCG only. Capture the GPU after typing "uname -sr" into the guest.
+set -euo pipefail
+image=$(realpath -e -- "${1:?image directory}")
+log="$image/serial.log"
+: > "$log"
+rm -f -- "$image/screen.ppm"
+n=0
+trap 'code=$?; if (( code == 0 && n == 9 )); then result=complete; else result="failed exit=$code"; fi; echo "$n/9 Wayland checks, $n results $result"' EXIT
+{
+    for ((i=0; i<600; i++)); do
+        if grep -qF 'valvalia: session exit' "$log"; then break; fi
+        if grep -Eq 'wl_surface[#@][0-9]+\.attach\(wl_buffer' "$log"; then
+            sleep 3
+            for key in u n a m e spc minus s r ret; do
+                printf 'sendkey %s 60\n' "$key"
+                sleep .2
+            done
+            sleep 2
+            break
+        fi
+        sleep .2
+    done
+    printf 'screendump "%s"\n' "$image/screen.ppm"
+    sleep 1
+    printf 'quit\n'
+} | timeout 150 "$(dirname -- "$0")/run" "$image" --monitor > "$image/monitor.log" 2>&1
+for pattern in 'valvalia: desktop init pid 1' 'Initializing DRM backend for /dev/dri/card[0-9]+ \(virtio_gpu\)' \
+    'uid=1000' "Seat opened with backend 'seatd'" 'xdg_toplevel.*set_title\("foot"\)' \
+    'create_buffer\(new id wl_buffer.* 1024, 768,' 'wl_surface[#@][0-9]+\.attach\(wl_buffer'; do
+    grep -E -m1 "$pattern" "$log"
+    (( n+=1 ))
+done
+# Linux input keycodes, including Space, minus and Enter, in order.
+codes=$(sed -En 's/.*wl_keyboard[#@][0-9]+\.key\([^,]+, [0-9]+, ([0-9]+), 1\).*/\1/p' "$log" | paste -sd ' ')
+[[ $codes == '22 49 30 50 18 57 12 31 19 28' ]]
+(( n+=1 ))
+! grep -qF 'valvalia: session exit' "$log" || exit 1
+[[ $(head -n1 "$image/screen.ppm") == P6 ]]
+[[ $(stat -c %s "$image/screen.ppm") -gt 100000 ]]
+sha256sum "$image/screen.ppm"
+(( n+=1 ))

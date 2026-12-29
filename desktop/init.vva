@@ -1,0 +1,61 @@
+mod system;
+mod selection;
+
+fn launch(world: &mut World, command: &str, name: &str) -> Child {
+    let shell = world.open_executable("/usr/bin/dash").unwrap();
+    let mut script = "exec </dev/console >/dev/console 2>&1\nset -e\nexport PATH=/usr/bin:/bin:/usr/sbin:/sbin\n".to_string();
+    script.push_str(command);
+    let args = vec![b"-c".to_vec(), script.as_bytes().to_vec(), b"session".to_vec(), name.as_bytes().to_vec()];
+    let sink = world.temporary_file().unwrap();
+    world.process().spawn_file(&shell, &args, &sink, &sink, &sink, &sink).unwrap()
+}
+
+fn session(world: &mut World, plan: &system::Desktop) -> i64 {
+    let mut startup = "busybox mount -t proc proc /proc\n/bin/busybox --install -s\n".to_string();
+    if plan.includes("jq") {
+        startup.push_str("jq --version\njq -Mne '6 * 7'\njq -Rr 'select(test(\"ld-musl|libjq|libonig\"))' /proc/self/maps\n");
+    }
+    match plan.session {
+        system::Session::Shell => {
+            startup.push_str("exec /usr/bin/dash -i\n");
+            let mut child = launch(world, &startup, plan.user);
+            child.wait().unwrap()
+        }
+        system::Session::Cage => {
+            startup.push_str(include_str!("devices.sh"));
+            let mut devices = launch(world, &startup, plan.user);
+            let code = devices.wait().unwrap();
+            if code != 0 { return code; }
+            let mut seat = match plan.seat {
+                system::Seat::Seatd => launch(world, "exec seatd -g video", plan.user),
+                system::Seat::None => panic!("missing seat"),
+            };
+            let mut client = launch(world, include_str!("cage.sh"), plan.user);
+            let result = client.wait().unwrap();
+            if seat.try_wait().unwrap().is_none() {
+                seat.terminate().unwrap();
+                seat.wait().unwrap();
+            }
+            result
+        }
+    }
+}
+
+pub fn main(mut world: World) {
+    let mut stop = world.stop().unwrap();
+    assert_eq!(stop.target().unwrap(), 1u32);
+    let mut serial = world.stdout();
+    serial.write(b"valvalia: desktop init pid 1\n");
+    let plan = selection::desktop();
+    assert!(plan.issues().is_empty());
+    let code = session(&mut world, &plan);
+    serial.write(format!("valvalia: session exit {}\n", code).as_bytes());
+    let mut clock = world.clock();
+    let mut events = world.readiness().unwrap();
+    events.watch_stop(&mut stop, 1).unwrap();
+    loop {
+        let deadline = clock.nanoseconds().unwrap() + 60000000000;
+        events.wait(&mut clock, deadline).unwrap();
+        stop.requested().unwrap();
+    }
+}
