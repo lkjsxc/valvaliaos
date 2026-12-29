@@ -1,0 +1,90 @@
+#!/bin/bash
+# Check the running session in the guest, including the session bus and Wayland.
+set -euo pipefail
+image=$(realpath -e -- "${1:?image directory}")
+log="$image/serial.log"
+: > "$log"
+rm -f -- "$image"/{screen,launcher,search,before,kcalc}.ppm
+n=0
+trap 'code=$?; if (( code == 0 && n == 26 )); then result=complete; else result="failed exit=$code"; fi; echo "$n/26 Plasma checks, $n results $result"' EXIT
+
+# QEMU can return a blank frame during a transition. Do not send the
+# next keys until the display has a non-uniform frame again.
+capture_frame() {
+    local file="$image/$1.ppm" attempt
+    for ((attempt=1; attempt<=15; attempt++)); do
+        printf 'screendump "%s"\n' "$file"
+        sleep 1
+        if "$(dirname -- "$0")/check-frame" "$file" >/dev/null; then
+            echo "$1 capture at ${SECONDS}s on attempt $attempt" >&2
+            return 0
+        fi
+    done
+    echo "missing or blank frame: $1" >&2
+    printf 'quit\n'
+    return 1
+}
+{
+    for ((i=0; i<470; i++)); do
+        if grep -qF 'valvalia: session exit' "$log"; then break; fi
+        if grep -Eq 'session probe (complete|failed)' "$log"; then break; fi
+        sleep 1
+    done
+    sleep 35
+    capture_frame screen
+    printf 'sendkey meta_l 100\n'
+    sleep 18
+    capture_frame launcher
+    for key in k c a l c; do
+        printf 'sendkey %s 100\n' "$key"
+        sleep 1
+    done
+    sleep 15
+    capture_frame search
+    printf 'sendkey ret 100\n'
+    for ((i=0; i<55; i++)); do
+        if grep -qF 'session process kcalc ' "$log"; then break; fi
+        sleep 1
+    done
+    sleep 18
+    capture_frame before
+    for key in 6 shift-8 7 ret; do
+        printf 'sendkey %s 100\n' "$key"
+        sleep .5
+    done
+    sleep 6
+    capture_frame kcalc
+    # Require fresh samples after the last screenshot, not just at login.
+    samples=$(grep -c '^session sample plasmashell ' "$log" || true)
+    for ((i=0; i<15; i++)); do
+        sleep 1
+        latest=$(grep -c '^session sample plasmashell ' "$log" || true)
+        if (( latest >= samples + 2 )); then break; fi
+        if grep -qF 'KCrash:' "$log"; then break; fi
+    done
+    printf 'quit\n'
+    (( latest >= samples + 2 )) || { echo "missing final plasmashell samples" >&2; exit 1; }
+} | timeout 740 "$(dirname -- "$0")/run" "$image" --monitor > "$image/monitor.log" 2>&1
+"$(dirname -- "$0")/check-plasma-session" "$log"
+(( n+=1 ))
+for pattern in 'valvalia: desktop init pid 1' 'uid=1000' 'seat0 tty1 active' 'runtime=/run/user/1000 type=wayland' \
+    '^Type=wayland' '^Active=yes' 'session process kwin_wayland .* uid=1000' 'session process plasmashell .* uid=1000' \
+    'session process ksmserver .* uid=1000' 'string "org\.kde\.plasmashell"' 'string "org\.kde\.KWin"' \
+    'string "org\.kde\.ksmserver"' 'string "panels=1"' '^session probe complete' 'interface: .*wl_output' 'interface: .*xdg_wm_base'; do
+    grep -E -m1 "$pattern" "$log"
+    (( n+=1 ))
+done
+! grep -qF 'valvalia: session exit' "$log" || exit 1
+for capture in screen launcher search before kcalc; do
+    "$(dirname -- "$0")/check-frame" "$image/$capture.ppm"
+    (( n+=1 ))
+done
+for pair in 'screen launcher' 'launcher search' 'before kcalc'; do
+    read -r first second <<< "$pair"
+    status=0
+    cmp -s "$image/$first.ppm" "$image/$second.ppm" || status=$?
+    [[ $status == 1 ]]
+    (( n+=1 ))
+done
+grep -E -m1 'session process kcalc .* uid=1000' "$log"
+(( n+=1 ))

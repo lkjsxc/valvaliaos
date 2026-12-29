@@ -209,7 +209,7 @@ pub fn build(rig: &mut Rig, plan: &Selection, fallback: &Selection, original: &[
     let root = rig.args[0].as_bytes();
     assert!(!result.output.windows(root.len()).any(|part| part == root));
     write(&mut rig.work, "installer.iso", &result.output);
-    rig.out.write(format!("verified ISO {}, installer and all three disk archives\n",
+    rig.out.write(format!("verified ISO {}, installer and all disk archives\n",
                           hex_digest(&result.output)).as_bytes());
     expected
 }

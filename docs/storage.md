@@ -48,6 +48,29 @@ the store needs.
 ./check --space
 ```
 
+```text
+Saved builds in target/store
+  limit  3, from keep_builds in src/selection.vva
+  saved  3
+
+  1   8.6 MiB   9029632 bytes  stays
+     sha256 3905bfc7e0504002a9a64689fdbdc0f491adc33205ae856ad39ba6640407e5a3
+  2  37.9 MiB  39766016 bytes  stays
+     sha256 322c27032a8a87979d73ef770d7770de58ebe801fadb27ac2b0b4f843d8d2f58
+  3  33.6 MiB  35244032 bytes  stays
+     sha256 0f799ad4c8b4c70a4d7baa192d69fa2f6e461993093b9c9d459a3846ac25038e
+
+Space
+  3 separate ISO files  80.1 MiB  84039680 bytes
+  this store            25.4 MiB  26730141 bytes
+  saved by sharing      54.6 MiB  57309539 bytes
+  file contents         25.4 MiB  26710790 bytes
+  records                0.0 MiB     19351 bytes
+  freed by --clean       0.0 MiB         0 bytes
+
+Nothing to clean up.
+```
+
 `saved by sharing` compares the store with the same ISOs kept as separate files. The sizes
 count the bytes in files. The space on your disk can differ a little, because file systems
 use whole blocks.

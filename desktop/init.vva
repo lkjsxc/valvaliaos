@@ -11,7 +11,12 @@ fn launch(world: &mut World, command: &str, name: &str) -> Child {
 }
 
 fn session(world: &mut World, plan: &system::Desktop) -> i64 {
-    let mut startup = "busybox mount -t proc proc /proc\n/bin/busybox --install -s\n".to_string();
+    let mut startup = "busybox mount -t proc proc /proc\n".to_string();
+    if plan.includes("kwin") {
+        startup.push_str(include_str!("early.sh"));
+    } else {
+        startup.push_str("/bin/busybox --install -s\n");
+    }
     if plan.includes("jq") {
         startup.push_str("jq --version\njq -Mne '6 * 7'\njq -Rr 'select(test(\"ld-musl|libjq|libonig\"))' /proc/self/maps\n");
     }
@@ -21,16 +26,26 @@ fn session(world: &mut World, plan: &system::Desktop) -> i64 {
             let mut child = launch(world, &startup, plan.user);
             child.wait().unwrap()
         }
-        system::Session::Cage => {
+        _ => {
+            if matches!(plan.session, system::Session::Cage) {
+                startup.push_str("mount -t sysfs sysfs /sys\nmount -t devtmpfs devtmpfs /dev\n");
+            }
             startup.push_str(include_str!("devices.sh"));
+            if matches!(plan.seat, system::Seat::Elogind) { startup.push_str(include_str!("logind.sh")); }
             let mut devices = launch(world, &startup, plan.user);
             let code = devices.wait().unwrap();
             if code != 0 { return code; }
             let mut seat = match plan.seat {
                 system::Seat::Seatd => launch(world, "exec seatd -g video", plan.user),
                 system::Seat::None => panic!("missing seat"),
+                system::Seat::Elogind => launch(world, "exec /usr/libexec/elogind/elogind", plan.user),
             };
-            let mut client = launch(world, include_str!("cage.sh"), plan.user);
+            let mut client = match plan.session {
+                system::Session::Cage => launch(world, include_str!("cage.sh"), plan.user),
+                system::Session::KWin => launch(world, &format!("set -- \"$1\" kwin\n{}", include_str!("login.sh")), plan.user),
+                system::Session::Plasma => launch(world, &format!("set -- \"$1\" plasma\n{}", include_str!("login.sh")), plan.user),
+                system::Session::Shell => panic!("missing session"),
+            };
             let result = client.wait().unwrap();
             if seat.try_wait().unwrap().is_none() {
                 seat.terminate().unwrap();

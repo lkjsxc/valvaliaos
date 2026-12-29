@@ -1,41 +1,63 @@
 ---
 title: Start a graphical session
-description: Build a separate test image with a Wayland session and a terminal window, and start it in QEMU
+description: Build a separate test image with a KDE Plasma desktop or a single terminal window, and start it in QEMU
 ---
 
 # Start a graphical session
 
-This experiment starts a Wayland session with one full-screen terminal. The init process and the
-image builder are written in valvalia. The Linux kernel and all graphical programs are
+This experiment starts a KDE Plasma desktop on Wayland. The init process and the image builder are
+written in valvalia. The Linux kernel, KDE Plasma and all other programs are
 **borrowed from Alpine Linux v3.23**.
 
-It is a separate image that runs from memory. It does not use your
+It is a separate image for QEMU. It does not use your
 [selection](declaration.html), cannot be installed yet and keeps no changes after it stops.
 
-![A terminal fills the screen. The command uname -sr has printed Linux 6.18.71-0-virt.](assets/desktop-cage.png)
+![The KDE Plasma desktop with a panel at the bottom and an open KCalc window that shows 42.](assets/desktop-plasma.webp)
 
-This picture is a capture of the guest's screen during the test.
+This picture and the next one are captures of the guest's screen during the test.
 
 ## What you need
 
 - The [source and compiler](setup.html#get-the-source-and-compiler), with `VALVALIA_COMPILER` set
-- `qemu-system-x86_64` with a display window, and 2 GiB of free memory for the guest
-- Bash, GNU coreutils, findutils, tar, gzip, curl, awk, grep and sed
+- `qemu-system-x86_64` with a display window, and 3 GiB of free memory for the guest
+- Bash, GNU coreutils, diffutils, findutils, tar, gzip, curl, awk, grep and sed
+- `mksquashfs` with zstd support, from the package squashfs-tools
 - An internet connection for the first build
 
 You do not need your own kernel for this image.
 
+## Build and start it
+
+The output directory must be new.
+
+```sh
+desktop/build target/plasma
+desktop/run target/plasma
+```
+
+The first build downloads 578 packages, 735 MiB in total. QEMU emulates the processor here, so the desktop needs
+time to appear. On our test computer it was ready within two minutes. It logs in as `author` without a password.
+
+Press the Meta key to open the launcher, type `kcalc` and press Enter. If your own desktop reacts to the Meta key,
+press Ctrl+Alt+G first, so that QEMU sends all keys to the guest.
+Press Ctrl+Alt+Q or close the QEMU window to stop the guest.
+
+![The open launcher with a search field. KCalc is listed under Favorites.](assets/desktop-launcher.webp)
+
+The image needs about 803 MiB in `target/plasma`. The downloaded packages stay in `target/desktop`
+for the next build. Remove both folders if you no longer need them.
+
 ## Choose the session
 
-Replace the text of `desktop/selection.vva` with this declaration.
+`desktop/selection.vva` holds the declaration of this image.
 
 ```rust
 use crate::system::{Desktop, Session, Seat, Program};
 
 pub fn desktop() -> Desktop {
     Desktop {
-        session: Session::Cage,
-        seat: Seat::Seatd,
+        session: Session::Plasma,
+        seat: Seat::Elogind,
         user: "author",
         programs: vec![Program::Jq],
     }
@@ -44,25 +66,27 @@ pub fn desktop() -> Desktop {
 
 | Field | Value |
 |---|---|
-| `session` | `Session::Cage` starts the compositor Cage with the terminal foot. |
-| `seat` | `Seat::Seatd` gives the session access to the screen and keyboard. Cage needs this value. |
+| `session` | `Session::Plasma` starts the KDE Plasma desktop. `Session::Cage` starts one full-screen terminal. |
+| `seat` | The service that gives the session access to the screen and keyboard. Plasma needs `Seat::Elogind`, and Cage needs `Seat::Seatd`. |
 | `user` | The Linux account of the session. 1 to 31 lowercase letters, digits, dashes or underscores, beginning with a letter. System names such as `root` are refused. |
 | `programs` | `Program::Jq` adds jq. Use `Vec::new()` for none. |
 
-## Build and start it
+## Start only a terminal
 
-The output directory must be new.
+The Cage session is much smaller. It needs 2 GiB of memory for the guest, 83 packages and 308 MiB.
+Set these two fields, then build into another new directory.
+
+```rust
+        session: Session::Cage,
+        seat: Seat::Seatd,
+```
 
 ```sh
 desktop/build target/cage
 desktop/run target/cage
 ```
 
-The first build downloads 83 packages. When the prompt appears, type a command such as
-`uname -sr`. Press Ctrl+Alt+Q or close the QEMU window to stop the guest.
-
-The image needs 308 MiB in `target/cage`. The downloaded packages stay in `target/desktop`
-for the next build. Remove both folders if you no longer need them.
+![A terminal fills the screen. The command uname -sr has printed Linux 6.18.71-0-virt.](assets/desktop-cage.png)
 
 ## What is borrowed
 
@@ -75,23 +99,36 @@ the packages.
 |---|---|
 | Init process, package import and image builder | ValvaliaOS |
 | Linux kernel, C library, shell and basic commands | Alpine Linux v3.23 |
-| Cage, foot, seatd, graphics libraries and fonts | Alpine Linux v3.23 |
+| KDE Plasma, KWin, KCalc and elogind | Alpine Linux v3.23 |
+| Cage, foot and seatd | Alpine Linux v3.23 |
+| Graphics libraries and fonts | Alpine Linux v3.23 |
 
 The packages keep their own licences, including several versions of the GPL. Check them before you
 share an image.
 
 ## What was tested
 
-The test starts the image in QEMU 8.2.2 without a window. It types `uname -sr` through a virtual
-keyboard, checks that the terminal receives every key and captures the screen.
+The tests start each image in QEMU 8.2.2 without a window.
+
+| Session | Test |
+|---|---|
+| Plasma | The desktop runs as `author` on Wayland. A virtual keyboard opens the launcher, starts KCalc and calculates 6 × 7. We looked at the five captures. |
+| Cage | A virtual keyboard types `uname -sr`, and the terminal receives every key. We looked at the capture. |
 
 ```sh
+desktop/check-plasma target/plasma
 desktop/check-wayland target/cage
 ```
 
-We also ran `desktop/run` once on a virtual display. The QEMU window showed the terminal, accepted
-the same command and closed with Ctrl+Alt+Q. In a separate test, one byte added to the downloaded
+The Plasma image passed this test in three starts in a row. An earlier build of the image failed in one of two starts:
+the Plasma shell, which draws the panel and the launcher, crashed around the time the launcher opened and then restarted.
+We do not know the cause, so it may happen again.
+
+We also ran `desktop/run` once with each session on a virtual display. With Plasma, the panel was visible after 114
+seconds. The Meta key opened the launcher, KCalc showed 42, and Ctrl+Alt+Q closed the window. With Cage, the window
+showed the terminal, accepted the same command and closed in the same way. In a separate test, one byte added to the downloaded
 Cage package stopped the build before it wrote an image.
 
-The tests do not cover the mouse, sound, a network, input methods for other languages or real
-hardware. This is not a KDE Plasma desktop.
+In a second Plasma run, Ctrl+Alt+G gave the QEMU window the keyboard and mouse, and the same steps worked. The virtual
+display had no desktop of its own, so we have not tested this next to a desktop that uses the Meta key itself. The tests do not cover the mouse, sound, a network, a password at login, input methods for other
+languages or real hardware. Plasma prints warnings about sound and shared documents when it starts.

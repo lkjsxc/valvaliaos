@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compare both engines to independent package inventories for four selections.
+# Compare both engines to independent package inventories for six selections.
 set -euo pipefail
 compiler=$(realpath -e -- "${VALVALIA_COMPILER:?set VALVALIA_COMPILER}")
 cd -- "$(dirname -- "$0")/.."
@@ -9,17 +9,19 @@ n=0
 finish() {
     local code=$?
     rm -rf -- "$work"
-    if (( code == 0 && n == 8 )); then result=complete; else result="failed exit=$code"; fi
-    echo "$n/8 desktop previews, $n results $result"
+    if (( code == 0 && n == 12 )); then result=complete; else result="failed exit=$code"; fi
+    echo "$n/12 desktop previews, $n results $result"
 }
 trap finish EXIT
 cp desktop/{system.vva,preview.vva,packages.tsv} "$work"
-for selection in off program cage invalid; do
+for selection in off program cage kwin plasma invalid; do
     user=author session=Shell seat=None programs='Vec::new()' status=0
     case $selection in
         off) expected='desktop=off seat=off user=author programs=-' ;;
         program) programs='vec![Program::Jq]'; expected='desktop=off seat=off user=author programs=jq' ;;
         cage) user=second session=Cage seat=Seatd; expected='desktop=cage seat=seatd user=second programs=-' ;;
+        kwin) session=KWin seat=Elogind; expected='desktop=kwin seat=elogind user=author programs=-' ;;
+        plasma) user=other session=Plasma seat=Elogind; expected='desktop=plasma seat=elogind user=other programs=-' ;;
         invalid) user=root session=Cage status=1 ;;
     esac
     cat > "$work/selection.vva" <<DECLARATION
@@ -32,7 +34,8 @@ DECLARATION
         printf 'invalid\tdesktop.user\ninvalid\tdesktop.seat\n' > "$work/expected"
     else
         printf 'default\tdesktop=off seat=off user=author programs=-\nselected\t%s\n' "$expected" > "$work/expected"
-        awk -F '\t' -v task="$selection" '($1=="jq" && task=="program") || ($1=="cage" && task=="cage") {
+        awk -F '\t' -v task="$selection" '($1=="jq" && task=="program") || ($1=="cage" && (task=="cage" || task=="kwin" || task=="plasma")) ||
+            ($1=="kwin" && (task=="kwin" || task=="plasma")) || ($1=="plasma" && task=="plasma") {
             print "+\t" $2 "\t" $3 "\t" $4
         }' "$work/packages.tsv" >> "$work/expected"
     fi

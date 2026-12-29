@@ -14,7 +14,9 @@ work=$(mktemp -d "$cache/build.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/src"
 cp desktop/*.vva desktop/*.sh desktop/packages.tsv src/store.vva NOTICE "$work/src/"
-cp NOTICE "$work/"
+cp NOTICE branding/os-release "$work/"
+cp docs/assets/logo.svg "$work/valvaliaos.svg"
+cp branding/symbolic.svg "$work/valvaliaos-symbolic.svg"
 cd "$work"
 ln -s "$cache/inputs" "$cache/store" .
 for exe in init import pack; do
@@ -41,11 +43,47 @@ while IFS=$'\t' read -r object name; do
             ;;
         init) install -m 0755 "store/$object" root/init ;;
         NOTICE) install -m 0644 "store/$object" root/NOTICE ;;
+        os-release) install -m 0644 "store/$object" root/etc/os-release ;;
+        valvaliaos.svg) install -Dm 0644 "store/$object" "root/usr/share/icons/hicolor/scalable/apps/$name" ;;
+        valvaliaos-symbolic.svg) install -Dm 0644 "store/$object" "root/usr/share/icons/hicolor/symbolic/apps/$name" ;;
         *) exit 1 ;;
     esac
 done < objects
 mv root/boot/vmlinuz-virt kernel
 rm -r root/boot
+if [[ -x root/usr/bin/kwin_wayland ]]; then
+    # /usr will be read-only, so install the BusyBox links before packing it.
+    while IFS= read -r applet; do
+        case $applet in bin/*|sbin/*|usr/bin/*|usr/sbin/*) ;; *) exit 1 ;; esac
+        if [[ ! -e root/$applet && ! -L root/$applet ]]; then
+            ln -s /bin/busybox "root/$applet"
+        fi
+    done < root/etc/busybox-paths.d/busybox
+    mkdir -p root/usr/share/icons/default
+    printf '[Icon Theme]\nInherits=breeze_cursors\n' > root/usr/share/icons/default/index.theme
+    if [[ -x root/usr/bin/plasmashell ]]; then
+        # Seed both applet lists from a desktop file present in this image.
+        test -f root/usr/share/applications/org.kde.kcalc.desktop
+        scripts=root/usr/share/plasma/look-and-feel/org.kde.breeze.desktop/contents/plasmoidsetupscripts
+        mkdir -p "$scripts"
+        cat > "$scripts/org.kde.plasma.kickoff.js" <<'EOF'
+applet.currentConfigGroup = ["General"]
+applet.writeConfig("favorites", ["org.kde.kcalc.desktop"])
+EOF
+        cat > "$scripts/org.kde.plasma.icontasks.js" <<'EOF'
+applet.currentConfigGroup = ["General"]
+applet.writeConfig("launchers", ["applications:org.kde.kcalc.desktop"])
+EOF
+    fi
+    mv root/usr usr
+    # Dash and modprobe need these before the guest mounts /usr.
+    mkdir -p root/usr/{bin,lib}
+    cp usr/bin/dash root/usr/bin/
+    cp -a usr/lib/{libzstd.so.1*,liblzma.so.5*,libz.so.1*,libcrypto.so.3} root/usr/lib/
+    mksquashfs usr "$out/usr.squashfs" -processors 1 -noappend -all-root -no-progress \
+        -mkfs-time 0 -all-time 0 -comp zstd -Xcompression-level 1
+    find usr -printf '%p\t%y\t%m\t%l\n' | sort > "$out/usr.tsv"
+fi
 find root -mindepth 1 -printf '%P\t%y\t%m\t%l\n' | sort > files.tsv
 ./pack > initramfs
 mv kernel initramfs files.tsv objects packages "$out/"

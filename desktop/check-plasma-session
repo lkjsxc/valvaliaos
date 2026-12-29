@@ -1,0 +1,20 @@
+#!/bin/bash
+# A restarted shell can still run a program via KRunner after the launcher dies.
+set -euo pipefail
+log=${1:?serial log}
+if grep -F 'KCrash:' "$log" >&2; then exit 1; fi
+awk '
+    { sub(/\r$/, "") }
+    /^session process plasmashell / {
+        if (++probes != 1 || $4 !~ /^[0-9]+$/ || $5 != "uid=1000") bad = 1
+        original = $4
+    }
+    /^session sample plasmashell/ {
+        if (probes != 1 || NF != 4 || $4 != original) bad = 1
+        ++samples
+    }
+    END {
+        if (bad || probes != 1 || samples < 2) exit 1
+        print "plasmashell pid", original, "unchanged across", samples, "samples"
+    }
+' "$log"
