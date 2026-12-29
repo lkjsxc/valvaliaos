@@ -108,10 +108,10 @@ impl Records {
             assert!(fields.next().is_none());
             assert!(!name.contains('/') && name != "." && name != ".." && name.len() <= 63);
             assert!(!etc.iter().any(|(key, _)| key == name));
-            if etc.len() >= 7 { total += len; }
+            if etc.len() >= 8 { total += len; }
             etc.push((name.to_string(), self.take(len)));
         }
-        assert!(etc.len() <= 39 && total <= 16384);
+        assert!(etc.len() <= 40 && total <= 16384);
         assert_eq!(etc[0].0.as_str(), "hostname");
         assert_eq!(etc[0].1, format!("{}\n", hostname));
         let network = self.line();
@@ -171,6 +171,7 @@ impl Records {
         assert_eq!(etc[4].0.as_str(), "group");
         assert_eq!(etc[5].0.as_str(), "timezone");
         assert_eq!(etc[6].0.as_str(), "locale.conf");
+        assert_eq!(etc[7].0.as_str(), "os-release");
         assert!(etc[6].1 == "LANG=C\n" || etc[6].1 == "LANG=C.UTF-8\n");
         let mut accounts = etc[3].1.lines();
         assert_eq!(accounts.next().unwrap(), "root:x:0:0:root:/:");

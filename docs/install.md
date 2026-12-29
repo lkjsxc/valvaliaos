@@ -63,7 +63,8 @@ Run the same function with a network option instead of the CD.
 boot_valvalia -nic user,model=virtio-net-pci
 ```
 
-To stay offline, use `-nic none`. The [network guide](network.html) lists what the kernel
+To stay offline, use `-nic none`. The console then opens about 12 seconds later, because Linux waits for a
+network card. The [network guide](network.html) lists what the kernel
 needs. Without it the system is offline.
 
 The disk supplies the loader, kernel, command line and initramfs.
