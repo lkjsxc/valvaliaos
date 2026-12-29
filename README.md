@@ -4,6 +4,10 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS, shell or systemd.
 
+GitHub does not yet recognize valvalia, so its language chart omits the
+1,041 lines of valvalia alongside 157 lines of x86 assembly and a 554-line
+Python test driver excluded from the chart.
+
 [The declaration](src/system.vva) names two packages, two users and the
 access each service requests to a shared note. The viewer can read the
 note. The editor can also replace it. The same declaration specifies the
