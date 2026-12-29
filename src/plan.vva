@@ -1,16 +1,52 @@
+// Emit deterministic records using only the stdout grant. A file header
+// gives the exact byte length, so its body may contain record delimiters.
+mod selection;
 mod profile;
 mod system;
-use system::{system, installation};
+use system::{System, Installation};
+
+fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System) {
+    plan.validate().unwrap();
+    media.disk.validate();
+    let disk = &media.disk;
+    out.write(format!("media {} {} {} {} {} {}\n",
+        media.bootloader, media.installer, disk.device, disk.sectors, disk.data, disk.home).as_bytes());
+    out.write(format!("boot {}\n", media.boot.command()).as_bytes());
+    out.write(format!("storage {} -> {}\n", media.previous.transition().unwrap(),
+                      media.upgrade.transition().unwrap()).as_bytes());
+    for service in [&plan.reader, &plan.writer] {
+        out.write(format!("package {} {}\n", service.source(), service.executable).as_bytes());
+        out.write(format!("grant {}", service.describe()).as_bytes());
+    }
+    let original = base.home.files();
+    let files = plan.home.files();
+    for seed in &files {
+        let mut action = "add";
+        if plan.writer.user == base.writer.user {
+            for old in &original {
+                if old.name == seed.name {
+                    action = if old.text == seed.text { "keep" } else { "replace" };
+                }
+            }
+        }
+        out.write(format!("file {} /home/{}/{} {}\n", action, plan.writer.user,
+                          seed.name, seed.text.len()).as_bytes());
+        out.write(seed.text.as_bytes());
+        out.write(b"\n");
+    }
+    for old in &original {
+        if plan.writer.user != base.writer.user || !files.iter().any(|new| new.name == old.name) {
+            out.write(format!("remove /home/{}/{}\n", base.writer.user, old.name).as_bytes());
+        }
+    }
+}
 
 pub fn main(mut out: Stdout) {
-    let plan = system();
-    out.write(plan.reader.describe().as_bytes());
-    out.write(plan.writer.describe().as_bytes());
-    plan.home.validate().unwrap();
-    let prompt = profile::prompt(plan.home.prompt).unwrap();
-    out.write(format!("{}\n", prompt).as_bytes());
-    let media = installation();
-    media.disk.validate();
-    out.write(format!("{} {} {} {} {} {}\n", media.bootloader, media.installer, media.disk.device,
-                      media.disk.sectors, media.disk.data, media.disk.home).as_bytes());
+    let base = system::defaults();
+    let plan = system::system();
+    plan.validate().unwrap();
+    out.write(b"defaults\n");
+    describe(&mut out, &base, &system::media_defaults(), &base);
+    out.write(b"selected\n");
+    describe(&mut out, &plan, &system::installation(), &base);
 }

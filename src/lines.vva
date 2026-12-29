@@ -1,4 +1,5 @@
-use crate::home::{Home, LIMIT};
+use crate::home::Home;
+use crate::profile::LIMIT;
 use crate::profile;
 
 // Read through LF even on a rejected line. No tail can become another command.

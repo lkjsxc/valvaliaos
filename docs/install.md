@@ -19,8 +19,9 @@ Follow the [setup instructions](./#boot-a-test-guest) through the two
 ```
 
 The output path must be new. The check builds both generations,
-installs them, removes the virtual CD and runs ten disk boots,
-including recovery checks on copies. The ISO you keep contains the Linux kernel you supplied.
+installs them twice on empty disks and checks that the disks match.
+It removes the virtual CD before booting. The default selection runs ten
+disk boots, including recovery checks on copies. The ISO you keep contains the Linux kernel you supplied.
 
 ## Install on a fresh disk
 
@@ -92,14 +93,8 @@ Review the declared services
   indented detail
 ```
 
-To change a default for new installations, edit the profile in the declaration, build a new ISO and install it on a
-blank disk. Existing installations do not change. Replace `home: profile(),` in
-[the declaration](https://github.com/lkjsxc/valvaliaos/blob/main/src/system.vva)
-with this line to select a different prompt.
-
-```rust
-home: Profile { prompt: "author>\n", ..profile() },
-```
+To change a default for new installations, [edit the selection](declaration.html),
+build a new ISO and install it on a blank disk. Existing installations do not change.
 
 Press **Ctrl+A**, then **X** to stop the VM. The file named by `$disk`
 is your installed test disk. For a guided recovery test, see the
@@ -111,8 +106,9 @@ The [installation declaration](https://github.com/lkjsxc/valvaliaos/blob/main/sr
 names the loader and installer, the target disk and the storage formats.
 
 ```rust
-pub fn installation() -> Installation {
+pub fn media_defaults() -> Installation {
     Installation {
+        boot: Boot { quiet: true, panic_seconds: 1 },
         bootloader: "bios.s",
         installer: "install.vva",
         disk: DiskLayout { device: "sda", sectors: 65536, data: 63488, home: 63504 },
@@ -121,6 +117,9 @@ pub fn installation() -> Installation {
     }
 }
 ```
+
+The builder writes the declared kernel options into both boot loaders.
+A [selection](declaration.html#what-you-can-declare) can change them.
 
 The disk uses 512-byte sectors. The loader occupies the first four,
 including the generation selector in sector 1. The shared kernel and

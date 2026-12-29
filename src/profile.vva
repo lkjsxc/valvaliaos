@@ -1,4 +1,6 @@
 // The imported defaults and local changes are ordinary valvalia data.
+pub const LIMIT: usize = 32;
+
 pub struct Seed {
     pub name: &'static str,
     pub text: &'static str,
@@ -8,10 +10,12 @@ pub struct Profile {
     pub prompt: &'static str,
     pub greeting: &'static str,
     pub aliases: &'static str,
+    pub extra: Vec<Seed>,
 }
 
 pub fn profile() -> Profile {
     Profile {
+        extra: Vec::new(),
         prompt: "valvaliaos>\n",
         greeting: "ValvaliaOS console. Type help for the commands.\n",
         aliases: "# NAME = COMMAND. Words typed after NAME are added to COMMAND.\nls = files\ncat = show\nvi = edit\nnano = edit\nrm = remove\nh = history\ntodo = edit todo\n",
@@ -89,14 +93,23 @@ pub fn text(body: &[u8]) -> bool {
 
 impl Profile {
     pub fn files(&self) -> Vec<Seed> {
-        vec![Seed { name: "prompt", text: self.prompt },
+        let mut files = vec![Seed { name: "prompt", text: self.prompt },
              Seed { name: "greeting", text: self.greeting },
-             Seed { name: "aliases", text: self.aliases }]
+             Seed { name: "aliases", text: self.aliases }];
+        for seed in &self.extra {
+            files.push(Seed { name: seed.name, text: seed.text });
+        }
+        files
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
-        for seed in self.files() {
-            if !text(seed.text.as_bytes()) { return Err("invalid home declaration"); }
+        let files = self.files();
+        if files.len() > LIMIT { return Err("home full"); }
+        for (i, seed) in files.iter().enumerate() {
+            if !valid(seed.name) || !text(seed.text.as_bytes()) ||
+               files[..i].iter().any(|previous| previous.name == seed.name) {
+                return Err("invalid home declaration");
+            }
         }
         if prompt(self.prompt).is_none() { return Err("invalid declared prompt"); }
         let (_, issues) = aliases(self.aliases);

@@ -1,5 +1,6 @@
 mod console;
 mod lines;
+mod selection;
 mod system;
 mod profile;
 mod disk;
@@ -44,7 +45,7 @@ impl Client {
             }
             b'!' => {
                 let value = self.receive();
-                if self.service.writable {
+                if self.service.writable() {
                     let mut file = data.create(self.service.file).unwrap();
                     file.write_all(&[value]).unwrap();
                     b'+'
@@ -61,7 +62,7 @@ impl Client {
     // The disk test uses the same editor protocol. Init delays the
     // success reply until the record and its recovery path are durable.
     fn request_edit(&mut self, original: u8) -> u8 {
-        assert!(self.service.writable);
+        assert!(self.service.writable());
         assert_eq!(self.receive(), b'?');
         self.replies.write_all(&[original]).unwrap();
         assert_eq!(self.receive(), b'!');
@@ -96,10 +97,17 @@ fn probes(world: &mut World, console: &mut Stdout) {
     // Schedule the probes so both clients read the original value before
     // the first successful replacement. Each client also checks every reply.
     assert_eq!(reader.serve(&mut data), b'0');
-    assert_eq!(reader.serve(&mut data), b'-');
-    assert_eq!(reader.serve(&mut data), b'0');
     console.write(reader.service.describe().as_bytes());
-    console.write(b"valvalia: read 0, write denied, still 0\n");
+    if reader.service.writable() {
+        assert_eq!(reader.serve(&mut data), b'+');
+        assert_eq!(reader.serve(&mut data), b'1');
+        assert_eq!(reader.serve(&mut data), b'+');
+        console.write(b"valvalia: read 0, write accepted, now 1\n");
+    } else {
+        assert_eq!(reader.serve(&mut data), b'-');
+        assert_eq!(reader.serve(&mut data), b'0');
+        console.write(b"valvalia: read 0, write denied, still 0\n");
+    }
     // Interrupt the editor between reading and replacing the note. Its
     // replacement gets fresh pipes. The viewer keeps its original pair.
     assert_eq!(writer.serve(&mut data), b'0');
@@ -108,7 +116,8 @@ fn probes(world: &mut World, console: &mut Stdout) {
     let mut writer = start(world, service);
     assert_eq!(writer.serve(&mut data), b'0');
     assert!(reader.child.try_wait().unwrap().is_none());
-    console.write(b"valvalia: reaped editor 137, restarted editor, viewer still running\n");
+    console.write(format!("valvalia: reaped {0} 137, restarted {0}, {1} still running\n",
+                          writer.service.executable, reader.service.executable).as_bytes());
     assert_eq!(writer.serve(&mut data), b'+');
     assert_eq!(writer.serve(&mut data), b'1');
     console.write(writer.service.describe().as_bytes());

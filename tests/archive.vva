@@ -1,6 +1,6 @@
 // Decode newc, the boot catalog, the disk payload and the installer
 // independently of the valvalia programs which assemble them.
-use crate::{read, write, Rig};
+use crate::{plans::Selection, read, write, Rig};
 use std::sha256::hex_digest;
 
 fn field(data: &[u8], index: usize) -> usize {
@@ -16,7 +16,8 @@ fn field(data: &[u8], index: usize) -> usize {
     number
 }
 
-pub fn verify(data: &[u8], init: &[u8], notice: &[u8], viewer: &[u8], editor: &[u8], image: Option<&[u8]>) {
+pub fn verify(plan: &Selection, data: &[u8], init: &[u8], notice: &[u8], viewer: &[u8], editor: &[u8], image: Option<&[u8]>) {
+    let home = format!("home/{}", plan.author);
     let mut expected: Vec<(&str, usize, &[u8])> = Vec::new();
     expected.push(("dev", 0o40755, &b""[..]));
     expected.push(("dev/console", 0o20600, &b""[..]));
@@ -29,12 +30,12 @@ pub fn verify(data: &[u8], init: &[u8], notice: &[u8], viewer: &[u8], editor: &[
         expected.push(("data", 0o40700, &b""[..]));
         expected.push(("data/notes", 0o100600, &b"0"[..]));
         expected.push(("init", 0o100755, init));
-        expected.push(("viewer", 0o100755, viewer));
-        expected.push(("editor", 0o100755, editor));
+        expected.push((plan.reader.as_str(), 0o100755, viewer));
+        expected.push((plan.writer.as_str(), 0o100755, editor));
         expected.push(("NOTICE", 0o100644, notice));
         expected.push(("dev/sda", 0o60600, &b""[..]));
         expected.push(("home", 0o40755, &b""[..]));
-        expected.push(("home/author", 0o40700, &b""[..]));
+        expected.push((home.as_str(), 0o40700, &b""[..]));
     }
     expected.push(("TRAILER!!!", 0, &b""[..]));
     let mut pos = 0usize;
@@ -83,7 +84,7 @@ fn number(bytes: &[u8], pos: usize) -> usize {
     word(bytes, pos) + 65536 * word(bytes, pos + 2)
 }
 
-fn iso(data: &[u8], kernel: &[u8], program: &[u8], expected: &[u8], notice: &[u8]) {
+fn iso(plan: &Selection, data: &[u8], kernel: &[u8], program: &[u8], expected: &[u8], notice: &[u8]) {
     let block = 2048usize;
     let primary = &data[16 * block..17 * block];
     let boot = &data[17 * block..18 * block];
@@ -123,10 +124,11 @@ fn iso(data: &[u8], kernel: &[u8], program: &[u8], expected: &[u8], notice: &[u8
     let archive = setup + (chunks + 1) * 32768;
     assert!(&data[setup..archive] == &expected[2048..2048 + archive - setup]);
     assert!(kernel.len() <= archive - setup);
-    verify(&data[archive..archive + size], program, notice, b"", b"", Some(expected));
+    assert!(&data[start + 1792..start + 2048] == &expected[1792..2048]);
+    verify(plan, &data[archive..archive + size], program, notice, b"", b"", Some(expected));
 }
 
-pub fn build(rig: &mut Rig, plan: &crate::plans::Selection, original: &[u8], upgrade: &[u8]) -> Vec<u8> {
+pub fn build(rig: &mut Rig, plan: &Selection, original: &[u8], upgrade: &[u8]) -> Vec<u8> {
     rig.work.create_directory("inputs").unwrap();
     let mut input = rig.work.open_directory("inputs").unwrap();
     let mut file = rig.world.open_executable(&rig.args[2]).unwrap();
@@ -145,9 +147,12 @@ pub fn build(rig: &mut Rig, plan: &crate::plans::Selection, original: &[u8], upg
     rig.compiler(&["build", "src/media.vva", "--grant", "files=inputs",
                    "--grant", "out", "-o", "media"]);
     let result = rig.run("./media", &[], 0);
-    let expected = payload(read(&mut input, "loader"), &kernel, original, upgrade);
+    let mut loader = read(&mut input, "loader");
+    assert!(loader[1792..] == [0u8; 256]);
+    loader[1792..1792 + plan.command.len()].copy_from_slice(plan.command.as_bytes());
+    let expected = payload(loader, &kernel, original, upgrade);
     let program = read(&mut input, "installer");
-    iso(&result.output, &kernel, &program, &expected, &notice);
+    iso(plan, &result.output, &kernel, &program, &expected, &notice);
     let root = rig.args[0].as_bytes();
     assert!(!result.output.windows(root.len()).any(|part| part == root));
     write(&mut rig.work, "installer.iso", &result.output);

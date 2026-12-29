@@ -1,3 +1,4 @@
+mod selection;
 mod system;
 mod profile;
 mod store;
@@ -60,6 +61,7 @@ impl Builder {
         let mut stage = self.scratch.open_directory(name).unwrap();
         let mut sources = vec![name, module];
         if name == "init" {
+            sources.push("selection");
             sources.push("recovery");
             sources.push("disk");
             sources.push("profile");
@@ -73,6 +75,9 @@ impl Builder {
             let bytes = source.read_to_end().unwrap();
             if stem == "system" && bytes.as_slice() != include_bytes!("system.vva") {
                 return Err("system declaration changed since builder compilation");
+            }
+            if stem == "selection" && bytes.as_slice() != include_bytes!("selection.vva") {
+                return Err("selection changed since builder compilation");
             }
             if stem == "profile" && bytes.as_slice() != include_bytes!("profile.vva") {
                 return Err("profile changed since builder compilation");
@@ -104,10 +109,10 @@ impl Builder {
         self.compiler.rewind().unwrap();
         let plan = system::system();
         let storage = plan.storage.transition()?;
-        plan.home.validate()?;
+        plan.validate()?;
         let init = self.executable("init", "system")?;
-        let viewer = self.executable(plan.reader.executable, "client")?;
-        let editor = self.executable(plan.writer.executable, "client")?;
+        let viewer = self.executable(plan.reader.source(), "client")?;
+        let editor = self.executable(plan.writer.source(), "client")?;
         let mut file = self.source.open("NOTICE").unwrap();
         let notice = store::install(&mut self.store, "NOTICE", 0o100644, &file.read_to_end().unwrap())?;
         let manifest = format!(

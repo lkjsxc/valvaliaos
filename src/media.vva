@@ -1,5 +1,6 @@
 // Build the nested disk image, installer initramfs and no-emulation boot CD.
 // The same BIOS code loads each. Only the block geometry and payload differ.
+mod selection;
 mod system;
 mod profile;
 mod pack;
@@ -58,7 +59,10 @@ pub fn main(mut files: ReadDirectory, mut out: Stdout) {
     plan.disk.validate();
     assert_eq!(plan.previous.transition().unwrap(), "v1");
     assert_eq!(plan.upgrade.transition().unwrap(), "v2 replay-v1");
-    let loader = read(&mut files, "loader");
+    let mut loader = read(&mut files, "loader");
+    let command = plan.boot.command();
+    assert!(command.len() < 256 && loader[1792..] == [0u8; 256]);
+    loader[1792..1792 + command.len()].copy_from_slice(command.as_bytes());
     let kernel = read(&mut files, "kernel");
     let previous = read(&mut files, "previous");
     let upgrade = read(&mut files, "upgrade");

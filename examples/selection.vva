@@ -1,0 +1,19 @@
+// Copy to src/selection.vva for a different disposable installation.
+use crate::system::{System, Installation, Boot};
+use crate::profile::{Profile, Seed};
+
+pub fn select(mut defaults: System) -> System {
+    defaults.reader.user = "visitor";
+    defaults.reader.executable = "reader";
+    defaults.allow_viewer_to_replace_notes();
+    defaults.home = Profile {
+        prompt: "author>\n",
+        extra: vec![Seed { name: "readme", text: "Type services to see the declared access.\n" }],
+        ..defaults.home
+    };
+    defaults
+}
+
+pub fn install(defaults: Installation) -> Installation {
+    Installation { boot: Boot { panic_seconds: 5, ..defaults.boot }, ..defaults }
+}

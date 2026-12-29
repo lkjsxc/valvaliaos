@@ -2,6 +2,7 @@
 mod disk;
 mod home;
 mod profile;
+mod selection;
 mod system;
 
 fn reopen(root: &mut Directory, image: &mut File, name: &str) -> home::Home {
@@ -19,6 +20,15 @@ pub fn main(mut root: Directory, mut temps: TemporaryFiles) {
     assert!(settings.validate().is_err());
     settings.prompt = "ok";
     settings.aliases = "bad name = files";
+    assert!(settings.validate().is_err());
+    settings = profile::profile();
+    for name in ["prompt", "greeting", "aliases", "..", "bad/path"] {
+        settings.extra = vec![profile::Seed { name, text: "no" }];
+        assert!(settings.validate().is_err());
+    }
+    settings.extra = vec![profile::Seed { name: "readme", text: "local" }];
+    settings.validate().unwrap();
+    settings.extra.push(profile::Seed { name: "readme", text: "duplicate" });
     assert!(settings.validate().is_err());
     let mut image = temps.temporary_file().unwrap();
     image.truncate(system::installation().disk.sectors * 512).unwrap();

@@ -12,15 +12,17 @@ network access or Nix.
 
 [Install ValvaliaOS in QEMU](install.html) to keep the ISO and try
 the installer and [serial console](install.html#use-the-console) yourself.
+[Declare a system](declaration.html) to change its services, home and
+boot settings.
 The check below runs the whole sequence for you.
 
 ## Read the declaration
 
-The [system function](https://github.com/lkjsxc/valvaliaos/blob/main/src/system.vva)
+The [defaults function](https://github.com/lkjsxc/valvaliaos/blob/main/src/system.vva)
 pairs each executable with a user and a request for access to the same note.
 
 ```rust
-pub fn system() -> System {
+pub fn defaults() -> System {
     let viewer = package("viewer");
     let editor = package("editor");
     let guest = user("guest");
@@ -31,7 +33,7 @@ pub fn system() -> System {
         reader: service(viewer.out, guest, read(Notes), change.reader),
         home: profile(),
         writer: service(editor.out, author, read_write(Notes), change.writer),
-        storage: installation().previous,
+        storage: media_defaults().previous,
     }
 }
 ```
@@ -67,8 +69,9 @@ It changes only the editor and checks that init and the viewer are
 reused. Then it restores the original plan from the store. In another
 copy it checks that damaged or missing files stop the build.
 
-The installer rejects a nonempty disk, then installs the system on an
-empty 32 MiB virtual disk. The check removes the CD image. On every
+The installer rejects a nonempty disk. Two separate builds of the CD
+must match and produce identical installations on two empty 32 MiB
+disks. The check removes the CDs before booting. On every
 disk boot it looks for these lines in order.
 
 ```text
@@ -133,27 +136,7 @@ These two QEMU process interruptions cover a single writer and one
 replay record. Host power loss, torn sectors and failure before version 2
 resets the selector remain untested.
 
-## Try a refused edit
+## What is not covered
 
-Make a temporary copy in which only the viewer's request changes.
-
-```sh
-mkdir -p target/request
-cp src/plan.vva src/profile.vva target/request/
-sed 's/read(Notes)/read_write(Notes)/' src/system.vva > target/request/system.vva
-"$VALVALIA_COMPILER" check target/request/plan.vva
-```
-
-The check fails at the reader declaration. The viewer requested
-`ReadWrite`, while `keep_grants()` still requires `ReadOnly`. Approve
-the same change in the copy and check it again.
-
-```sh
-sed 's/let change = keep_grants();/let change = allow_reader_write();/' target/request/system.vva > target/approved.vva
-cp target/approved.vva target/request/system.vva
-"$VALVALIA_COMPILER" check target/request/plan.vva
-```
-
-The second check passes. Neither command boots the edited system.
-The test covers the declared pair of services. A general rollback
-mechanism, hardware installation and a graphical interface are still future work.
+The test covers one declared pair of services in QEMU. General rollback,
+hardware installation and a graphical interface are not available yet.

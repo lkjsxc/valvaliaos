@@ -16,6 +16,7 @@ struct Rig {
     root: Directory,
     work: Directory,
     out: Stdout,
+    serial: String,
 }
 
 fn read(dir: &mut Directory, name: &str) -> Vec<u8> {
@@ -57,7 +58,7 @@ fn wait(world: &mut World, child: &mut Child, seconds: usize) -> i64 {
 }
 
 impl Rig {
-    fn run(&mut self, path: &str, args: &[&str], expected: i64) -> Capture {
+    fn execute(&mut self, path: &str, args: &[&str]) -> (i64, Capture) {
         let program = self.world.open_executable(path).unwrap();
         let input = self.world.temporary_file().unwrap();
         let mut output = self.world.temporary_file().unwrap();
@@ -68,12 +69,17 @@ impl Rig {
         let code = wait(&mut self.world, &mut child, 240);
         log.rewind().unwrap();
         let log = string(log.read_to_end().unwrap());
+        output.rewind().unwrap();
+        (code, Capture { output: output.read_to_end().unwrap(), log })
+    }
+
+    fn run(&mut self, path: &str, args: &[&str], expected: i64) -> Capture {
+        let (code, capture) = self.execute(path, args);
         if code != expected {
-            self.out.write(format!("{} exited {}\n{}", path, code, log).as_bytes());
+            self.out.write(format!("{} exited {}\n{}", path, code, capture.log).as_bytes());
             panic!("unexpected command status");
         }
-        output.rewind().unwrap();
-        Capture { output: output.read_to_end().unwrap(), log }
+        capture
     }
 
     fn compiler(&mut self, args: &[&str]) -> Vec<u8> {
@@ -114,10 +120,26 @@ pub fn main(mut world: World) {
     }
     let root = world.directory(&args[0]).unwrap();
     let work = world.directory(&args[8]).unwrap();
-    let mut rig = Rig { world, args, root, work, out };
+    let mut rig = Rig { world, args, root, work, out, serial: String::new() };
     rig.prepare();
-    let selection = plans::verify(&mut rig);
-    let (original, upgrade) = verify_store::build(&mut rig);
+    let compiler = rig.args[1].clone();
+    let (code, preview) = rig.execute(&compiler, &["run", "src/preview.vva", "--engine",
+                                      "interpreter", "--grant", "out", "--grant", "status"]);
+    rig.out.write(&preview.output);
+    if code != 0 {
+        rig.out.write(preview.log.as_bytes());
+        rig.world.set_exit_status(1);
+        return;
+    }
+    let selection = plans::verify(&mut rig, &preview.output);
+    rig.serial = selection.serial.clone();
+    let (original, upgrade, twin, other) = verify_store::build(&mut rig, &selection);
     let payload = archive::build(&mut rig, &selection, &original, &upgrade);
-    recovery::verify(&mut rig, payload, &selection.prompt);
+    rig.work.rename("inputs", "first-inputs").unwrap();
+    rig.work.rename("installer.iso", "first.iso").unwrap();
+    let repeat = archive::build(&mut rig, &selection, &twin, &other);
+    assert!(payload == repeat);
+    assert!(read(&mut rig.work, "first.iso") == read(&mut rig.work, "installer.iso"));
+    rig.out.write(b"two independent ISO builds matched byte for byte\n");
+    recovery::verify(&mut rig, payload, &selection);
 }

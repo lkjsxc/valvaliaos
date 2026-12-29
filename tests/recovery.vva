@@ -1,6 +1,6 @@
 // Reconstruct every disk byte independently. Services and the console
 // are the only writers on the installed disk. Damage only separate copies.
-use crate::{guest::boot, read, write, Rig};
+use crate::{guest::boot, plans::Selection, read, write, Rig};
 use std::sha256::{digest, hex_digest};
 
 const DATA: usize = 63488 * 512;
@@ -73,6 +73,12 @@ fn install(rig: &mut Rig, mut image: Vec<u8>) -> Vec<u8> {
     image.resize(SIZE, 0u8);
     compare(rig, DISK, &image);
     rig.work.remove("installer.iso").unwrap();
+    rig.work.rename("first.iso", "installer.iso").unwrap();
+    rig.work.create_new("twin.raw").unwrap().truncate(SIZE).unwrap();
+    boot(rig, "twin.raw", true, &consent, "valvalia: installed v1 and v2\n", false);
+    compare(rig, "twin.raw", &image);
+    rig.work.remove("installer.iso").unwrap();
+    rig.out.write(b"two fresh installations matched all 33554432 bytes\n");
     image
 }
 
@@ -169,10 +175,7 @@ valvaliaos> ";
     compare(rig, DISK, image);
 }
 
-pub fn verify(rig: &mut Rig, payload: Vec<u8>, prompt: &str) {
-    let save = rig.args.len() == 11;
-    let iso = if save { read(&mut rig.work, "installer.iso") } else { Vec::new() };
-    let mut image = install(rig, payload);
+fn standard(rig: &mut Rig, mut image: Vec<u8>, prompt: &str) {
     edit(rig, prompt);
     edited(&mut image);
     values(&mut image, b'1', b"1a0Z", 0, 2);
@@ -221,6 +224,35 @@ pub fn verify(rig: &mut Rig, payload: Vec<u8>, prompt: &str) {
     ], &shown, false);
     compare(rig, DISK, &image);
     reset(rig, &mut image, prompt, &last);
+}
+
+fn selected(rig: &mut Rig, mut image: Vec<u8>, plan: &Selection) {
+    let commands: Vec<String> = plan.files.iter().map(|(name, _)| format!("show {}\n", name)).collect();
+    let mut steps = Vec::new();
+    let mut expected = format!("{}{}{}", UPGRADE, plan.files[1].1, plan.prompt);
+    for (i, (name, body)) in plan.files.iter().enumerate() {
+        steps.push((expected, commands[i].as_str()));
+        let mut shown = if body.is_empty() { format!("{} is empty.\n", name) } else { body.clone() };
+        if !shown.ends_with('\n') { shown.push('\n'); }
+        expected = format!("{}{}", shown, plan.prompt);
+    }
+    values(&mut image, b'1', b"1a0Z", 0, 1);
+    for disk in [DISK, "twin.raw"] {
+        boot(rig, disk, false, &steps, &expected, false);
+        compare(rig, disk, &image);
+    }
+    rig.out.write(format!("both installations served all {} declared files\n", plan.files.len()).as_bytes());
+}
+
+pub fn verify(rig: &mut Rig, payload: Vec<u8>, plan: &Selection) {
+    let save = rig.args.len() == 11;
+    let iso = if save { read(&mut rig.work, "installer.iso") } else { Vec::new() };
+    let image = install(rig, payload);
+    if plan.standard {
+        standard(rig, image, &plan.prompt);
+    } else {
+        selected(rig, image, plan);
+    }
     if save {
         let path = &rig.args[10];
         let mut file = if path.starts_with('/') {
@@ -234,5 +266,9 @@ pub fn verify(rig: &mut Rig, payload: Vec<u8>, prompt: &str) {
         file.sync().unwrap();
         rig.out.write(format!("saved {}\n", path).as_bytes());
     }
-    rig.out.write(b"System check complete, 3/3 grant and package refusals, 2/2 plan engines, 2/2 clean builds, 3/3 store refusals, 1/1 restart, 2/2 services, 1/1 ISO install, 1/1 nonempty disk refused, 2/2 recovery refusals, 1/1 console edit and reboot, 2/2 home reset decisions, 2/2 interruptions, 10/10 disk boots\n");
+    if !plan.standard {
+        rig.out.write(b"Selected system check complete, 4/4 declaration refusals, 2/2 plan engines, 2/2 clean builds, 2/2 identical ISOs and installations, 2/2 disk boots and home comparisons\n");
+        return;
+    }
+    rig.out.write(b"System check complete, 4/4 grant and package refusals, 2/2 plan engines, 2/2 clean builds, 3/3 store refusals, 1/1 restart, 2/2 services, 2/2 identical ISOs and installations, 1/1 nonempty disk refused, 2/2 recovery refusals, 1/1 console edit and reboot, 2/2 home reset decisions, 2/2 interruptions, 10/10 disk boots\n");
 }

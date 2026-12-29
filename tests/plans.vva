@@ -1,7 +1,8 @@
 use crate::{read, string, write, Rig};
 
 pub const PLAN: &str = "viewer guest notes ro\neditor author notes rw\n";
-const MEDIA: &str = "bios.s install.vva sda 65536 63488 63504\n";
+const MEDIA: &str = "media bios.s install.vva sda 65536 63488 63504";
+const BOOT: &str = "console=ttyS0,115200 rdinit=/init quiet panic=1 scsi_mod.scan=sync";
 
 pub fn change(source: &str, before: &str, after: &str) -> String {
     assert_eq!(source.matches(before).count(), 1usize);
@@ -12,9 +13,128 @@ pub struct Selection {
     pub prompt: String,
     pub assembly: String,
     pub installer: String,
+    pub command: String,
+    pub reader: String,
+    pub writer: String,
+    pub author: String,
+    pub grants: String,
+    pub serial: String,
+    pub files: Vec<(String, String)>,
+    pub standard: bool,
 }
 
-fn declarations(rig: &mut Rig) -> Selection {
+struct Records {
+    bytes: String,
+    pos: usize,
+}
+
+impl Records {
+    fn take(&mut self, length: usize) -> String {
+        let start = self.pos;
+        self.pos += length + 1;
+        assert_eq!(self.bytes.as_bytes()[self.pos - 1], b'\n');
+        self.bytes[start..start + length].to_string()
+    }
+
+    fn line(&mut self) -> String {
+        let len = self.bytes[self.pos..].find('\n').unwrap();
+        self.take(len)
+    }
+
+    fn service(&mut self, source: &str) -> (String, String, String) {
+        let package = self.line();
+        let name = package.strip_prefix(&format!("package {} ", source)).unwrap();
+        let grant = self.line();
+        let body = grant.strip_prefix("grant ").unwrap();
+        let mut parts = body.split_whitespace();
+        assert_eq!(parts.next().unwrap(), name);
+        let user = parts.next().unwrap();
+        assert_eq!(parts.next().unwrap(), "notes");
+        let access = parts.next().unwrap();
+        assert!(access == "rw" || access == "ro" && source == "viewer");
+        assert!(parts.next().is_none());
+        (name.to_string(), user.to_string(), body.to_string())
+    }
+
+    fn system(&mut self, marker: &str, base: Option<&Selection>) -> Selection {
+        assert_eq!(self.line().as_str(), marker);
+        let media = self.line();
+        assert_eq!(media.as_str(), MEDIA);
+        let mut fields = media.split_whitespace();
+        fields.next();
+        let assembly = format!("src/{}", fields.next().unwrap());
+        let installer = format!("src/{}", fields.next().unwrap());
+        let command = self.line().strip_prefix("boot ").unwrap().to_string();
+        assert!(command.len() < 256 && !command.contains('\0'));
+        assert_eq!(self.line(), "storage v1 -> v2 replay-v1".to_string());
+        let (reader, _, first) = self.service("viewer");
+        let (writer, author, second) = self.service("editor");
+        let grants = format!("{}\n{}\n", first, second);
+        let verdict = if first.ends_with(" rw") { "write accepted, now 1" }
+                      else { "write denied, still 0" };
+        let serial = format!("valvalia: init pid 1\n{}\nvalvalia: read 0, {}\nvalvalia: reaped {} 137, restarted {}, {} still running\n{}\nvalvalia: read 0, write accepted, now 1\nvalvalia: reader saw 1, both children exited 0\n",
+                             first, verdict, writer, writer, reader, second);
+        let mut files = Vec::new();
+        let prefix = format!("/home/{}/", author);
+        while self.bytes[self.pos..].starts_with("file ") {
+            let line = self.line();
+            let mut fields = line.split_whitespace();
+            fields.next();
+            let action = fields.next().unwrap();
+            let name = fields.next().unwrap().strip_prefix(&prefix).unwrap();
+            let body = self.take(fields.next().unwrap().parse::<usize>().unwrap());
+            let mut expected = "keep";
+            if let Some(old) = base {
+                expected = "add";
+                if old.author == author {
+                    for (key, value) in &old.files {
+                        if key == name {
+                            expected = if *value == body { "keep" } else { "replace" };
+                        }
+                    }
+                }
+            }
+            assert_eq!(action, expected);
+            files.push((name.to_string(), body));
+        }
+        assert!(files.len() >= 3 && files.len() <= 32);
+        for (i, key) in ["prompt", "greeting", "aliases"].iter().enumerate() {
+            assert_eq!(files[i].0.as_str(), *key);
+        }
+        let prompt = format!("{} ", files[0].1.lines().next().unwrap().trim());
+        let standard = if let Some(old) = base {
+            if author != old.author {
+                for (name, _) in &old.files {
+                    assert_eq!(self.line(), format!("remove /home/{}/{}", old.author, name));
+                }
+            }
+            grants == PLAN && files[1..] == old.files[1..] && files[0].1.lines().count() == 1
+        } else {
+            assert_eq!(grants.as_str(), PLAN);
+            assert_eq!(command.as_str(), BOOT);
+            assert_eq!(files.len(), 3usize);
+            assert_eq!(prompt.as_str(), "valvaliaos> ");
+            true
+        };
+        Selection { prompt, assembly, installer, command, reader, writer, author, grants, serial, files, standard }
+    }
+}
+
+fn parse(bytes: String) -> Selection {
+    let mut records = Records { bytes, pos: 0 };
+    let defaults = records.system("defaults", None);
+    let selected = records.system("selected", Some(&defaults));
+    assert_eq!(records.pos, records.bytes.len());
+    selected
+}
+
+fn preview(rig: &mut Rig, program: &str, engine: &str, expected: i64) -> Vec<u8> {
+    let compiler = rig.args[1].clone();
+    rig.run(&compiler, &["run", program, "--engine", engine,
+                          "--grant", "out", "--grant", "status"], expected).output
+}
+
+fn declarations(rig: &mut Rig, actual_preview: &[u8]) -> Selection {
     rig.source("candidate");
     let good = string(read(&mut rig.work, "src/system.vva"));
     rig.compiler(&["check", "src/plan.vva"]);
@@ -33,37 +153,51 @@ fn declarations(rig: &mut Rig) -> Selection {
         assert!(refusal.log.contains(&marker) || string(refusal.output).contains(&marker));
         rig.out.write(format!("refused at {}\n", marker).as_bytes());
     }
-    let approved = change(&wider, "keep_grants();", "allow_reader_write();");
-    write(&mut rig.work, "candidate/system.vva", approved.as_bytes());
-    let plan = string(read(&mut rig.work, "src/plan.vva"));
-    let override_plan = change(&plan, "let plan = system();",
-        "let mut plan = system();\n    plan.home = profile::Profile { prompt: \"author>\\n\", ..profile::profile() };");
-    write(&mut rig.work, "candidate/plan.vva", override_plan.as_bytes());
-    rig.compiler(&["check", "candidate/plan.vva"]);
-    let mut selected = String::new();
-    let mut media = String::new();
+    write(&mut rig.work, "candidate/system.vva", good.as_bytes());
+    let native = preview(rig, "src/preview.vva", "native", 0);
+    assert!(native.as_slice() == actual_preview);
+    let refused = read(&mut rig.root, "tests/refused.vva");
+    write(&mut rig.work, "candidate/selection.vva", &refused);
+    let example = string(read(&mut rig.root, "examples/selection.vva"));
     for engine in ["interpreter", "native"] {
-        let actual = string(rig.compiler(&["run", "src/plan.vva", "--engine", engine, "--grant", "out"]));
-        let (prompt, sources) = actual.strip_prefix(PLAN).unwrap().split_once('\n').unwrap();
-        assert_eq!(sources, MEDIA);
-        media = sources.to_string();
-        assert!(!prompt.is_empty() && prompt.len() <= 40 && !prompt.contains('\n'));
-        if !selected.is_empty() { assert_eq!(selected.as_str(), prompt); }
-        selected = prompt.to_string();
-        let alternate = string(rig.compiler(&["run", "candidate/plan.vva", "--engine", engine, "--grant", "out"]));
-        assert_eq!(alternate, format!("{}author>\n{}", PLAN.replace(" ro\n", " rw\n"), MEDIA));
-        rig.out.write(format!("{} matched original, declared expansion and prompt override\n", engine).as_bytes());
+        let output = preview(rig, "candidate/preview.vva", engine, 1);
+        assert!(output.as_slice() == REFUSAL.as_bytes());
     }
-    let mut fields = media.split_whitespace();
-    Selection {
-        prompt: format!("{} ", selected),
-        assembly: format!("src/{}", fields.next().unwrap()),
-        installer: format!("src/{}", fields.next().unwrap()),
+    let unapproved = change(&example, "defaults.allow_viewer_to_replace_notes();",
+                            "defaults.reader.writable = true;");
+    write(&mut rig.work, "candidate/selection.vva", unapproved.as_bytes());
+    let refused = rig.run(&compiler, &["check", "candidate/plan.vva"], 1);
+    let reason = "E_PRIVACY field system::Service::writable is private";
+    assert!(refused.log.contains(reason) || string(refused.output).contains(reason));
+    write(&mut rig.work, "candidate/selection.vva", example.as_bytes());
+    let example_preview = preview(rig, "candidate/preview.vva", "interpreter", 0);
+    assert!(example_preview.starts_with(EXAMPLE.as_bytes()));
+    assert!(example_preview == preview(rig, "candidate/preview.vva", "native", 0));
+    let mut output = Vec::new();
+    for program in ["src/plan.vva", "candidate/plan.vva"] {
+        let native = rig.compiler(&["run", program, "--engine", "native", "--grant", "out"]);
+        let interpreted = rig.compiler(&["run", program, "--engine", "interpreter", "--grant", "out"]);
+        assert!(native == interpreted);
+        output.push(string(native));
     }
+    let sample = parse(output.pop().unwrap());
+    assert_eq!(sample.grants.as_str(), "reader visitor notes rw\neditor author notes rw\n");
+    assert_eq!(sample.command, BOOT.replace("panic=1", "panic=5"));
+    assert_eq!(sample.prompt.as_str(), "author> ");
+    assert_eq!(sample.files.len(), 4usize);
+    assert_eq!(sample.files[3].0.as_str(), "readme");
+    assert_eq!(sample.files[3].1.as_str(), "Type services to see the declared access.\n");
+    rig.out.write(b"both engines matched grants, boot settings and individual file changes\n");
+    let actual = output.pop().unwrap();
+    let selection = parse(actual);
+    if selection.standard && selection.files[0].1 == "valvaliaos>\n" && selection.command == BOOT {
+        assert!(actual_preview.starts_with(b"No changes from the defaults.\n"));
+    }
+    selection
 }
 
-pub fn verify(rig: &mut Rig) -> Selection {
-    let selection = declarations(rig);
+pub fn verify(rig: &mut Rig, actual_preview: &[u8]) -> Selection {
+    let selection = declarations(rig, actual_preview);
     rig.work.create_directory("homes").unwrap();
     rig.compiler(&["run", "src/check_home.vva", "--engine", "native", "--grant", "root=homes",
                    "--grant", "temps"]);
@@ -79,3 +213,21 @@ pub fn verify(rig: &mut Rig) -> Selection {
     rig.out.write(b"home reloaded 32/32 files, refused invalid names, bytes and overflows\n");
     selection
 }
+
+const EXAMPLE: &str = "Changes from the defaults
+  reader program    viewer          -> reader
+  reader user       guest           -> visitor
+  reader access     can read notes  -> can read and replace notes
+  restart on panic  after 1 second  -> after 5 seconds
+  prompt changed, 1 line
+     1  author>
+  readme added, 1 line
+     1  Type services to see the declared access.
+";
+
+const REFUSAL: &str = "Selection refused. Nothing was built.
+  writer.user         Both services use author. Choose two users.
+  home.aliases        Line 2. ls is already defined.
+  boot.panic_seconds  Use 0 to 600.
+Edit src/selection.vva and run the preview again.
+";

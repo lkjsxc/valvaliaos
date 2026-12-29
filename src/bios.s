@@ -151,7 +151,9 @@ base:
 remaining:   .long 0
 destination: .long 0
 length:      .long 0
+# The media builder fills this zero-terminated field on CD and disk.
+.org 1792
 command:
-    .asciz "console=ttyS0,115200 rdinit=/init quiet panic=1 scsi_mod.scan=sync"
+    .space 256
 end_command:
 .org 2048

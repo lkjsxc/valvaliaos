@@ -1,0 +1,13 @@
+// The selection behind the refusal shown in the guide.
+use crate::system::{System, Installation, Boot};
+use crate::profile::{Profile, Seed};
+
+pub fn select(mut defaults: System) -> System {
+    defaults.reader.user = "author";
+    defaults.home = Profile { aliases: "ls = files\nls = show\n", ..defaults.home };
+    defaults
+}
+
+pub fn install(defaults: Installation) -> Installation {
+    Installation { boot: Boot { panic_seconds: 900, ..defaults.boot }, ..defaults }
+}

@@ -97,7 +97,7 @@ fn services(out: &mut Stdout) {
     let plan = system::system();
     let mut rows = Vec::new();
     for service in [plan.reader, plan.writer] {
-        let mode = if service.writable { "can read and replace" } else { "can read" };
+        let mode = if service.writable() { "can read and replace" } else { "can read" };
         rows.push((service.executable.to_string(), format!("user {}", service.user),
                    format!("{} {}", mode, service.file)));
     }

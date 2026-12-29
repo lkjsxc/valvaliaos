@@ -1,0 +1,246 @@
+// Show the selected system and its changes from the defaults, or every
+// reason it is refused. The only grants are standard output and exit status.
+mod selection;
+mod profile;
+mod system;
+use system::{System, Service, Installation};
+use profile::{Problem, Seed};
+
+struct Report { rows: Vec<Vec<String>> }
+
+impl Report {
+    fn new() -> Report { Report { rows: Vec::new() } }
+
+    fn add(&mut self, cells: &[&str]) {
+        let mut row = Vec::new();
+        for cell in cells { row.push(cell.to_string()); }
+        self.rows.push(row);
+    }
+
+    // Pad every column but the last. Two spaces separate columns.
+    fn print(&self, out: &mut Stdout) {
+        let mut widths: Vec<usize> = Vec::new();
+        for row in &self.rows {
+            for (i, cell) in row.iter().enumerate() {
+                if i == widths.len() { widths.push(0usize); }
+                widths[i] = widths[i].max(cell.len());
+            }
+        }
+        for row in &self.rows {
+            out.write(b" ");
+            for (i, cell) in row.iter().enumerate() {
+                out.write(b" ");
+                out.write(cell.as_bytes());
+                if i + 1 < row.len() {
+                    for _ in cell.len()..widths[i] + 1 { out.write(b" "); }
+                }
+            }
+            out.write(b"\n");
+        }
+    }
+}
+
+fn count(n: usize, unit: &str) -> String {
+    if n == 1 { format!("1 {}", unit) } else { format!("{} {}s", n, unit) }
+}
+
+fn access(service: &Service) -> String {
+    let mode = if service.writable() { "can read and replace" } else { "can read" };
+    format!("{} {}", mode, service.file)
+}
+
+fn restart(media: &Installation) -> String {
+    if media.boot.panic_seconds == 0 { "never".to_string() }
+    else { format!("after {}", count(media.boot.panic_seconds, "second")) }
+}
+
+fn messages(media: &Installation) -> &'static str {
+    if media.boot.quiet { "errors only" } else { "normal" }
+}
+
+fn check_service(report: &mut Report, field: &str, service: &Service, source: &str) {
+    let name = format!("{}.executable", field);
+    let owner = format!("{}.user", field);
+    let rule = "Use 1 to 63 letters, digits, dots, dashes or underscores.";
+    if service.source() != source {
+        report.add(&[field, &format!("This service must run the {} package.", source)]);
+    }
+    if !profile::valid(service.executable) {
+        report.add(&[&name, rule]);
+    } else {
+        match service.executable {
+            "dev" | "data" | "home" | "init" | "NOTICE" | "TRAILER!!!" =>
+                report.add(&[&name, &format!("The name {} is reserved.", service.executable)]),
+            _ => {}
+        }
+    }
+    if !profile::valid(service.user) { report.add(&[&owner, rule]); }
+    if service.file != "notes" {
+        report.add(&[&format!("{}.file", field), "The only shared file is notes."]);
+    }
+}
+
+fn check_home(report: &mut Report, plan: &System) {
+    let home = &plan.home;
+    if home.prompt.lines().count() > 1 {
+        report.add(&["home.prompt", "Use one line."]);
+    } else if profile::prompt(home.prompt).is_none() {
+        report.add(&["home.prompt", "Use 1 to 40 characters."]);
+    }
+    if !home.greeting.is_empty() && !home.greeting.ends_with('\n') {
+        report.add(&["home.greeting", "End the text with \\n."]);
+    }
+    let (_, issues) = profile::aliases(home.aliases);
+    for (n, problem) in issues {
+        let reason = match problem {
+            Problem::Syntax => "Write it as NAME = COMMAND.".to_string(),
+            Problem::InvalidName => "A name has 1 to 20 letters, digits or dashes.".to_string(),
+            Problem::Builtin(key) => format!("{} is a console command.", key),
+            Problem::Duplicate(key) => format!("{} is already defined.", key),
+        };
+        report.add(&["home.aliases", &format!("Line {}. {}", n, reason)]);
+    }
+    let files = home.files();
+    if files.len() > profile::LIMIT {
+        report.add(&["home.extra", &format!("There are {} files with the settings. The limit is {}.",
+                                            files.len(), profile::LIMIT)]);
+    }
+    for (i, seed) in files.iter().enumerate() {
+        // The entry number also identifies a name that cannot be printed.
+        let field = if i < 3 { format!("home.{}", seed.name) }
+                    else { format!("home.extra, entry {}", i - 2) };
+        if !profile::valid(seed.name) {
+            report.add(&[&field, "A file name has 1 to 63 letters, digits, dots, dashes or underscores."]);
+        } else if files[..i].iter().any(|other| other.name == seed.name) {
+            report.add(&[&field, &format!("{} is already declared.", seed.name)]);
+        }
+        if !profile::text(seed.text.as_bytes()) {
+            report.add(&[&field, "Use printable ASCII, tabs and line feeds."]);
+        }
+    }
+}
+
+fn check(plan: &System, media: &Installation, shipped: &Installation) -> Report {
+    let mut report = Report::new();
+    check_service(&mut report, "reader", &plan.reader, "viewer");
+    check_service(&mut report, "writer", &plan.writer, "editor");
+    if plan.reader.executable == plan.writer.executable {
+        report.add(&["writer.executable",
+                     &format!("Both services use {}. Choose two names.", plan.reader.executable)]);
+    }
+    if plan.reader.user == plan.writer.user {
+        report.add(&["writer.user",
+                     &format!("Both services use {}. Choose two users.", plan.reader.user)]);
+    }
+    check_home(&mut report, plan);
+    if media.boot.panic_seconds > 600 { report.add(&["boot.panic_seconds", "Use 0 to 600."]); }
+    let fixed = "Only the default is supported in this version.";
+    if media.bootloader != shipped.bootloader { report.add(&["bootloader", fixed]); }
+    if media.installer != shipped.installer { report.add(&["installer", fixed]); }
+    let a = &media.disk;
+    let b = &shipped.disk;
+    if a.device != b.device || a.sectors != b.sectors || a.data != b.data || a.home != b.home {
+        report.add(&["disk", fixed]);
+    }
+    if media.previous.transition() != shipped.previous.transition() { report.add(&["previous", fixed]); }
+    if media.upgrade.transition().is_err() {
+        report.add(&["upgrade", "Version 2 must keep a replay path. Use Storage::V2(Some(Replay::V1))."]);
+    } else if media.upgrade.transition() != shipped.upgrade.transition() {
+        report.add(&["upgrade", fixed]);
+    }
+    report
+}
+
+fn state(seed: &Seed, defaults: &[Seed]) -> &'static str {
+    for old in defaults {
+        if old.name == seed.name {
+            return if old.text == seed.text { "default" } else { "changed" };
+        }
+    }
+    "added"
+}
+
+fn compare(report: &mut Report, label: &str, old: &str, new: &str) {
+    if old != new { report.add(&[label, old, &format!("-> {}", new)]); }
+}
+
+fn changes(out: &mut Stdout, plan: &System, media: &Installation, base: &System, shipped: &Installation) {
+    let mut report = Report::new();
+    for (name, old, new) in [("reader", &base.reader, &plan.reader), ("writer", &base.writer, &plan.writer)] {
+        compare(&mut report, &format!("{} program", name), old.executable, new.executable);
+        compare(&mut report, &format!("{} user", name), old.user, new.user);
+        compare(&mut report, &format!("{} access", name), &access(old), &access(new));
+    }
+    compare(&mut report, "kernel messages", messages(shipped), messages(media));
+    compare(&mut report, "restart on panic", &restart(shipped), &restart(media));
+    let files = plan.home.files();
+    let defaults = base.home.files();
+    let edited = files.iter().filter(|seed| state(seed, &defaults) != "default").count();
+    if report.rows.is_empty() && edited == 0 {
+        out.write(b"No changes from the defaults.\n");
+        return;
+    }
+    out.write(b"Changes from the defaults\n");
+    report.print(out);
+    for seed in &files {
+        let kind = state(seed, &defaults);
+        if kind == "default" { continue; }
+        out.write(format!("  {} {}, {}\n", seed.name, kind,
+                          count(seed.text.lines().count(), "line")).as_bytes());
+        for (i, line) in seed.text.lines().enumerate() {
+            let number = (i + 1).to_string();
+            for _ in number.len()..6usize { out.write(b" "); }
+            out.write(format!("{}  {}\n", number, line).as_bytes());
+        }
+    }
+}
+
+fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System) {
+    out.write(b"\nServices\n");
+    let mut services = Report::new();
+    for service in [&plan.reader, &plan.writer] {
+        services.add(&[service.executable, &format!("package {}", service.source()),
+                       &format!("user {}", service.user), &access(service)]);
+    }
+    services.print(out);
+    out.write(format!("\nHome of {}\n", plan.writer.user).as_bytes());
+    let mut home = Report::new();
+    let defaults = base.home.files();
+    for seed in &plan.home.files() {
+        home.add(&[seed.name, &count(seed.text.lines().count(), "line"), state(seed, &defaults)]);
+    }
+    home.print(out);
+    out.write(b"\nInstallation\n");
+    let mut install = Report::new();
+    let disk = &media.disk;
+    install.add(&["target disk", &format!("{}, {} MiB, must be blank", disk.device, disk.sectors / 2048)]);
+    install.add(&["generations", "version 1, then version 2 on request"]);
+    install.add(&["kernel messages", messages(media)]);
+    install.add(&["restart on panic", &restart(media)]);
+    install.add(&["kernel options", &media.boot.command()]);
+    install.print(out);
+}
+
+pub fn main(mut out: Stdout, mut status: ExitStatus) {
+    let base = system::defaults();
+    let shipped = system::media_defaults();
+    let plan = system::system();
+    let media = system::installation();
+    let problems = check(&plan, &media, &shipped);
+    if !problems.rows.is_empty() {
+        out.write(b"Selection refused. Nothing was built.\n");
+        problems.print(&mut out);
+        out.write(b"Edit src/selection.vva and run the preview again.\n");
+        status.set_status(1);
+        return;
+    }
+    // Every builder rule has a message above. This line reports a rule that
+    // was added to the builder but not to this file.
+    if let Err(reason) = plan.validate() {
+        out.write(format!("Selection refused, {}. Nothing was built.\n", reason).as_bytes());
+        status.set_status(1);
+        return;
+    }
+    changes(&mut out, &plan, &media, &base, &shipped);
+    describe(&mut out, &plan, &media, &base);
+}

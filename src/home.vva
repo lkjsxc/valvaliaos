@@ -2,12 +2,11 @@
 // A separate 16 KiB record holds only new and edited home files. Reapply
 // them over the declared defaults each time the console starts.
 use crate::disk;
-use crate::profile::{text, valid, Seed};
+use crate::profile::{text, valid, Seed, LIMIT};
 use crate::system::{DiskLayout, HOME_BYTES};
 use std::sha256::digest;
 
 const END: usize = HOME_BYTES - 32;
-pub const LIMIT: usize = 32;
 
 struct Document {
     name: String,

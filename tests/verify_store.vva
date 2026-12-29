@@ -9,7 +9,7 @@ fn recipe(rig: &mut Rig, name: &str) -> String {
     let dst = format!("scratch/{}/program", name);
     let mut fields = vec![COMPILER.to_string(), name.to_string(), "build".to_string(), src];
     let sources = if name == "init" {
-        vec!["init", "system", "recovery", "disk", "profile", "home", "lines", "console"]
+        vec!["init", "system", "selection", "recovery", "disk", "profile", "home", "lines", "console"]
     } else {
         for arg in ["--grant", "input", "--grant", "output"] { fields.push(arg.to_string()); }
         vec![name, "client"]
@@ -60,7 +60,7 @@ fn compile(rig: &mut Rig) {
         "-o", "builder"]);
 }
 
-fn run(rig: &mut Rig, label: &str, reused: &[&str], version: &str, refusal: &str) -> Vec<u8> {
+fn run(rig: &mut Rig, plan: &plans::Selection, label: &str, reused: &[&str], version: &str, refusal: &str) -> Vec<u8> {
     rig.work.create_directory("scratch").unwrap();
     let mut store = rig.work.open_directory("store").unwrap();
     let before = snapshot(&mut store);
@@ -79,7 +79,7 @@ fn run(rig: &mut Rig, label: &str, reused: &[&str], version: &str, refusal: &str
 
     let mut files = Vec::new();
     let mut log = String::new();
-    let mut manifest = format!("valvaliaos generation 2\n{}storage {}\n", plans::PLAN, version);
+    let mut manifest = format!("valvaliaos generation 2\n{}storage {}\n", plan.grants, version);
     for name in PROGRAMS {
         let key = recipe(rig, name);
         let binding = string(read(&mut store, &format!("recipe-{}", key)));
@@ -97,7 +97,10 @@ fn run(rig: &mut Rig, label: &str, reused: &[&str], version: &str, refusal: &str
         };
         assert_eq!(object(name, &bytes).as_str(), id);
         log.push_str(&format!("{} {} {} {}\n", verb, name, key, id));
-        manifest.push_str(&format!("{} {}\n", name, id));
+        let output = match name {
+            "viewer" => plan.reader.as_str(), "editor" => plan.writer.as_str(), _ => name,
+        };
+        manifest.push_str(&format!("{} {}\n", output, id));
         files.push(bytes);
     }
     let notice = read(&mut rig.root, "NOTICE");
@@ -110,41 +113,45 @@ fn run(rig: &mut Rig, label: &str, reused: &[&str], version: &str, refusal: &str
     log.push_str(&format!("generation {}\n", id));
     assert_eq!(log, result.log);
     if reused.is_empty() { assert_eq!(store.list().unwrap().len(), 8usize); }
-    archive::verify(&result.output, &files[0], &notice, &files[1], &files[2], None);
+    archive::verify(plan, &result.output, &files[0], &notice, &files[1], &files[2], None);
     result.output
 }
 
-pub fn build(rig: &mut Rig) -> (Vec<u8>, Vec<u8>) {
+pub fn build(rig: &mut Rig, plan: &plans::Selection) -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
     rig.work.create_directory("store").unwrap();
     compile(rig);
-    let original = run(rig, "clean-a", &[], "v1", "");
+    let original = run(rig, plan, "clean-a", &[], "v1", "");
     let mut store = rig.work.open_directory("store").unwrap();
     let baseline = snapshot(&mut store);
     rig.work.rename("store", "first").unwrap();
     rig.work.create_directory("store").unwrap();
-    let twin = run(rig, "clean-b", &[], "v1", "");
+    let twin = run(rig, plan, "clean-b", &[], "v1", "");
     let mut second = rig.work.open_directory("store").unwrap();
     assert!(original == twin && snapshot(&mut second) == baseline);
     rig.out.write(b"two identical stores and archives\n");
     rig.work.rename("store", "second").unwrap();
     rig.work.rename("first", "store").unwrap();
 
+    let selection = read(&mut rig.work, "src/selection.vva");
+    write(&mut rig.work, "src/selection.vva", b"");
+    run(rig, plan, "stale-selection", &[], "", "selection changed since builder compilation");
+    write(&mut rig.work, "src/selection.vva", &selection);
     let profile = read(&mut rig.work, "src/profile.vva");
     let mut changed = profile.clone();
     changed.push(b'\n');
     write(&mut rig.work, "src/profile.vva", &changed);
-    run(rig, "stale-profile", &[], "", "profile changed since builder compilation");
+    run(rig, plan, "stale-profile", &[], "", "profile changed since builder compilation");
     write(&mut rig.work, "src/profile.vva", &profile);
     let editor = string(read(&mut rig.work, "src/editor.vva"));
     let new = plans::change(&editor, "b\"E\"", "b\"X\"");
     write(&mut rig.work, "src/editor.vva", new.as_bytes());
-    let variant = run(rig, "edit", &["init", "viewer"], "v1", "");
+    let variant = run(rig, plan, "edit", &["init", "viewer"], "v1", "");
     assert!(original != variant);
     check_added(&mut store, &baseline);
     write(&mut rig.work, "src/editor.vva", editor.as_bytes());
     let after = snapshot(&mut store);
     rig.work.open("tools/valvalia").unwrap().set_private().unwrap();
-    let warm = run(rig, "reuse", &PROGRAMS, "v1", "");
+    let warm = run(rig, plan, "reuse", &PROGRAMS, "v1", "");
     assert!(warm == original && snapshot(&mut store) == after);
 
     rig.work.rename("store", "first").unwrap();
@@ -166,25 +173,31 @@ pub fn build(rig: &mut Rig) -> (Vec<u8>, Vec<u8>) {
             corrupt[index] ^= 1u8;
             write(&mut second, path, &corrupt);
         }
-        run(rig, label, &[], "", reason);
+        run(rig, plan, label, &[], "", reason);
         write(&mut second, path, &clean);
     }
     rig.work.rename("store", "second").unwrap();
     rig.work.rename("first", "store").unwrap();
     rig.work.open("tools/valvalia").unwrap().set_executable().unwrap();
     let system = string(read(&mut rig.work, "src/system.vva"));
-    let v2 = plans::change(&system, "storage: installation().previous,", "storage: installation().upgrade,");
+    let v2 = plans::change(&system, "plan.storage = installation().previous;", "plan.storage = installation().upgrade;");
     let invalid = plans::change(&v2, "Storage::V2(Some(Replay::V1)),", "Storage::V2(None),");
     write(&mut rig.work, "src/system.vva", invalid.as_bytes());
     compile(rig);
-    run(rig, "refuse-upgrade", &[], "", "no v1 replay path");
+    run(rig, plan, "refuse-upgrade", &[], "", "no v1 replay path");
     write(&mut rig.work, "src/system.vva", v2.as_bytes());
     compile(rig);
-    let upgrade = run(rig, "build-upgrade", &["viewer", "editor"], "v2 replay-v1", "");
+    let upgrade = run(rig, plan, "build-upgrade", &["viewer", "editor"], "v2 replay-v1", "");
     check_added(&mut store, &after);
     assert!(upgrade != original);
+    rig.work.rename("store", "first").unwrap();
+    rig.work.rename("second", "store").unwrap();
+    compile(rig);
+    let other = run(rig, plan, "second-upgrade", &["viewer", "editor"], "v2 replay-v1", "");
+    assert!(upgrade == other);
+    check_added(&mut second, &baseline);
     write(&mut rig.work, "src/system.vva", system.as_bytes());
     rig.out.write(format!("initramfs {}\nupgrade initramfs {}\n",
                           hex_digest(&original), hex_digest(&upgrade)).as_bytes());
-    (original, upgrade)
+    (original, upgrade, twin, other)
 }

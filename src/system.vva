@@ -1,7 +1,7 @@
 use self::Data::Notes;
 use crate::profile::{profile, Profile};
 
-pub fn system() -> System {
+pub fn defaults() -> System {
     let viewer = package("viewer");
     let editor = package("editor");
     let guest = user("guest");
@@ -12,14 +12,15 @@ pub fn system() -> System {
         reader: service(viewer.out, guest, read(Notes), change.reader),
         home: profile(),
         writer: service(editor.out, author, read_write(Notes), change.writer),
-        storage: installation().previous,
+        storage: media_defaults().previous,
     }
 }
 
 // The same disk description is compiled into the installer, the media
 // builder and both generations of init. Addresses are in 512-byte sectors.
-pub fn installation() -> Installation {
+pub fn media_defaults() -> Installation {
     Installation {
+        boot: Boot { quiet: true, panic_seconds: 1 },
         bootloader: "bios.s",
         installer: "install.vva",
         disk: DiskLayout { device: "sda", sectors: 65536, data: 63488, home: 63504 },
@@ -28,7 +29,32 @@ pub fn installation() -> Installation {
     }
 }
 
+pub fn installation() -> Installation {
+    crate::selection::install(media_defaults())
+}
+
+pub fn system() -> System {
+    let mut plan = crate::selection::select(defaults());
+    plan.storage = installation().previous;
+    plan
+}
+
+pub struct Boot {
+    pub quiet: bool,
+    pub panic_seconds: usize,
+}
+
+impl Boot {
+    pub fn command(&self) -> String {
+        assert!(self.panic_seconds <= 600);
+        let option = if self.quiet { " quiet" } else { "" };
+        format!("console=ttyS0,115200 rdinit=/init{} panic={} scsi_mod.scan=sync",
+                option, self.panic_seconds)
+    }
+}
+
 pub struct Installation {
+    pub boot: Boot,
     pub bootloader: &'static str,
     pub installer: &'static str,
     pub disk: DiskLayout,
@@ -77,7 +103,8 @@ pub struct Service {
     pub executable: &'static str,
     pub user: &'static str,
     pub file: &'static str,
-    pub writable: bool,
+    writable: bool,
+    source: &'static str,
 }
 
 struct Package { out: Output }
@@ -97,10 +124,6 @@ fn keep_grants() -> Change<ReadOnly> {
     Change { reader: ReadOnly {}, writer: ReadWrite {} }
 }
 
-fn allow_reader_write() -> Change<ReadWrite> {
-    Change { reader: ReadWrite {}, writer: ReadWrite {} }
-}
-
 fn read(data: Data) -> Grant<ReadOnly> { Grant { data, mode: ReadOnly {} } }
 fn read_write(data: Data) -> Grant<ReadWrite> { Grant { data, mode: ReadWrite {} } }
 
@@ -111,10 +134,40 @@ impl Access for ReadWrite { fn writable(&self) -> bool { true } }
 // The declaration and the request must agree even in an unselected branch.
 fn service<M: Access>(out: Output, owner: User, request: Grant<M>, _approved: M) -> Service {
     let file = match request.data { Notes => "notes" };
-    Service { executable: out.name, user: owner.name, file, writable: request.mode.writable() }
+    Service { source: out.name, executable: out.name, user: owner.name, file, writable: request.mode.writable() }
+}
+
+impl System {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        self.home.validate()?;
+        self.storage.transition()?;
+        if self.reader.source != "viewer" || self.writer.source != "editor" ||
+           self.reader.user == self.writer.user || self.reader.executable == self.writer.executable {
+            return Err("invalid service pair");
+        }
+        for service in [&self.reader, &self.writer] {
+            if !crate::profile::valid(service.user) || !crate::profile::valid(service.executable) ||
+               service.file != "notes" {
+                return Err("invalid service");
+            }
+            match service.executable {
+                "dev" | "data" | "home" | "init" | "NOTICE" | "TRAILER!!!" =>
+                    return Err("reserved package output"),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    pub fn allow_viewer_to_replace_notes(&mut self) {
+        self.reader.writable = true;
+    }
 }
 
 impl Service {
+    pub fn source(&self) -> &'static str { self.source }
+    pub fn writable(&self) -> bool { self.writable }
+
     pub fn describe(&self) -> String {
         let mode = if self.writable { "rw" } else { "ro" };
         format!("{} {} {} {}\n", self.executable, self.user, self.file, mode)

@@ -4,7 +4,7 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 2,731 lines of valvalia, 157 of x86 assembly and
+The source contains 3,385 lines of valvalia, 159 of x86 assembly and
 26 of Bash, and we exclude the BIOS loader and test launcher from
 GitHub’s chart because it does not yet recognize valvalia.
 
@@ -16,6 +16,24 @@ installer, BIOS loader, disk layout, two generations and an imported
 
 [Install in QEMU](https://lkjsxc.github.io/valvaliaos/install.html)
 to try the bootable ISO with a disposable 32 MiB virtual disk.
+
+## Declare a system
+
+Edit [one file](src/selection.vva) to change the services, their users and
+access, the home files and the boot settings. The rest comes from the
+[system](src/system.vva) and [home](src/profile.vva) defaults. The
+[example](examples/selection.vva) changes a service, the home and a boot setting.
+
+After [setting up the compiler](#reproduce-the-test), preview the selection.
+
+```sh
+"$VALVALIA_COMPILER" run src/preview.vva --engine interpreter --grant out --grant status
+```
+
+The preview lists every change from the defaults, or every reason the
+selection is refused. It cannot write files. The
+[guide](https://lkjsxc.github.io/valvaliaos/declaration.html) covers all
+fields. A new selection needs a new installation on a blank disk.
 
 ## Work on the console
 
@@ -44,9 +62,10 @@ confirming one clears only the home record.
 
 The compiler rejects a missing package output, a string in a grant slot
 and a request for write access that exceeds the viewer's grant. The same
-request passes when the change explicitly allows it. Both the interpreter
+request passes when the change explicitly allows it. A direct change to
+the private write flag also fails. Both the interpreter
 and the native engine must produce the expected plans for the original
-and the approved change. Both engines also check a prompt override.
+and the approved change, including the boot line and individual files.
 A native test fills all 32 home slots, checks limits and reloads every
 file in a fresh directory. The guest edits two settings and a new file,
 then checks them again after recovery and a restart.
@@ -72,8 +91,8 @@ generations into a disk image. It puts that image and the
 The [valvalia test](tests/check.vva) independently checks the store,
 archives, ISO directory, boot catalog and disk contents. It boots the CD
 in QEMU, confirms that a single nonzero byte at the end of a disk prevents
-installation, then
-installs on a blank disk. It removes the ISO before the first disk boot.
+installation, then compares two independent ISO builds and their full
+32 MiB installations. It removes the CDs before the first disk boot.
 QEMU gets no separate kernel, command line or initramfs. Each guest has
 one CPU, 512 MiB of memory and no network.
 
@@ -152,7 +171,10 @@ export VALVALIA_KERNEL="/boot/vmlinuz-$(uname -r)"
 Use `./check --iso target/installer.iso` to keep the tested ISO in a new
 file. Set `VALVALIA_QEMU` to select another QEMU executable. The per-boot timeout
 defaults to 180 seconds. Set `VALVALIA_BOOT_TIMEOUT` to allow more time.
-A successful check ends with `2/2 interruptions, 10/10 disk boots`.
+The default check ends with `2/2 interruptions, 10/10 disk boots`.
+For a custom service or home selection, the check instead boots both
+installations and reads back every declared file. A one-line prompt
+override alone still runs the full default test.
 
 ## Not yet
 

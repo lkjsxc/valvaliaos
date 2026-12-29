@@ -2,15 +2,6 @@
 // -kernel, -initrd or -append. Kill only this direct child at a test cut.
 use crate::{arguments, wait, Rig};
 
-pub const SERIAL: &str = "valvalia: init pid 1
-viewer guest notes ro
-valvalia: read 0, write denied, still 0
-valvalia: reaped editor 137, restarted editor, viewer still running
-editor author notes rw
-valvalia: read 0, write accepted, now 1
-valvalia: reader saw 1, both children exited 0
-";
-
 fn read_until(world: &mut World, pipe: &mut File, out: &mut Stdout, deadline: usize,
               wait_for: &str, log: &mut Vec<u8>) -> bool {
     let start = log.len();
@@ -53,7 +44,7 @@ pub fn boot(rig: &mut Rig, disk: &str, iso: bool, steps: &[(String, &str)], end:
             args.push(arg);
         }
         "valvalia: installer pid 1\n"
-    } else { SERIAL };
+    } else { rig.serial.as_str() };
     let (mut input, mut output, mut child) = {
         let (read, input) = rig.world.pipe().unwrap();
         let (output, write) = rig.world.pipe().unwrap();
