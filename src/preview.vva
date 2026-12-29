@@ -55,7 +55,7 @@ fn restart(media: &Installation) -> String {
 }
 
 fn messages(media: &Installation) -> &'static str {
-    if media.boot.quiet { "errors only" } else { "normal" }
+    if media.boot.quiet { "quiet" } else { "normal" }
 }
 
 fn check_service(report: &mut Report, field: &str, service: &Service, source: &str) {
