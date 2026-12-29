@@ -4,6 +4,7 @@ mod lines;
 mod selection;
 mod system;
 mod profile;
+mod program;
 mod disk;
 mod home;
 mod recovery;

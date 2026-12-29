@@ -4,7 +4,7 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 4,116 lines of valvalia, 159 of x86 assembly and
+The source contains 4,515 lines of valvalia, 159 of x86 assembly and
 26 of Bash, and we exclude the BIOS loader and test launcher from
 GitHub’s chart because it does not yet recognize valvalia.
 
@@ -42,7 +42,8 @@ fields. A new selection needs a new installation on a blank disk.
 [Try the console](https://lkjsxc.github.io/valvaliaos/console.html)
 on the installed disk. The version 1 supervisor runs the [shell](src/console.vva)
 and [line editor](src/lines.vva) after the service checks. The console
-operates on text files under `/home/author`. It runs built-in commands only.
+operates on text files under `/home/author`. It runs its own commands and one
+[declared Linux program](https://lkjsxc.github.io/valvaliaos/program.html).
 The [home store](src/home.vva) saves new and changed files in a checksummed
 16 KiB area on the virtual disk and reapplies them over defaults at boot.
 It supports up to 32 files including the settings. Names are single ASCII

@@ -20,6 +20,7 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Upgrades | Version 1 recovers after [two interrupted upgrades](upgrades.html). It refuses a damaged replay record. |
 | Home | Edits, restored defaults and the reset of a damaged home are checked after restarts. |
 | Network | One service exchanges a message with an [isolated test server](network.html). Init refuses the other service. |
+| Linux program | One unmodified program, jq 1.8.1, [runs from the console](program.html) with a declared input. |
 
 For a selection with other services or home files, the check boots two installations and
 reads back every declared file. The upgrade tests run only with the default services and home files. The prompt and boot settings may differ.
@@ -36,6 +37,8 @@ The host compares the whole disk with an independent expectation after each boot
   selector is untested.
 - **Isolation of services.** Init decides about requests on its own pipes. The services do not run
   under separate Linux accounts, so the test does not show that Linux would stop a hostile program.
+- **Isolation of the Linux program.** It runs with full privileges in the guest. The declaration chooses its input
+  and does not limit what it can do.
 - **Trust in the store.** Digests detect damage. Someone who can write to the store can
   replace both a file and its digest.
 - **Other computers.** The result depends on the kernel that you supply. The test uses QEMU 8.2.2 and the
@@ -44,7 +47,7 @@ The host compares the whole disk with an independent expectation after each boot
 ## What is not available
 
 - Internet access, name lookup and incoming connections in the guest
-- Packages from other projects or a shared package store
+- A package system for other projects
 - Applying a new selection to an installed system
 - General rollback and other data migrations
 - A graphical interface

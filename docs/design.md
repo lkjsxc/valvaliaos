@@ -28,6 +28,7 @@ pub fn defaults() -> System {
         writer: service(editor.out, author, read_write(Notes), change.writer),
         storage: media_defaults().previous,
         network: None,
+        program: None,
     }
 }
 ```

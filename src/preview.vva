@@ -74,12 +74,8 @@ fn check_service(report: &mut Report, field: &str, service: &Service, source: &s
     }
     if !profile::valid(service.executable) {
         report.add(&[&name, rule]);
-    } else {
-        match service.executable {
-            "dev" | "data" | "home" | "init" | "NOTICE" | "TRAILER!!!" =>
-                report.add(&[&name, &format!("The name {} is reserved.", service.executable)]),
-            _ => {}
-        }
+    } else if system::reserved(service.executable) {
+        report.add(&[&name, &format!("The name {} is reserved.", service.executable)]);
     }
     if !profile::valid(service.user) { report.add(&[&owner, rule]); }
     if service.file != "notes" {
@@ -147,6 +143,9 @@ fn check(plan: &System, media: &Installation, shipped: &Installation) -> Report 
                      &format!("Both services use {}. Choose two users.", plan.reader.user)]);
     }
     check_home(&mut report, plan);
+    if let Some(program) = &plan.program {
+        for (field, reason) in program.issues(plan) { report.add(&[field, &reason]); }
+    }
     for (field, reason) in plan.network_issues() { report.add(&[field, &reason]); }
     if media.boot.panic_seconds > 600 { report.add(&["boot.panic_seconds", "Use 0 to 600."]); }
     let fixed = "Only the default is supported in this version.";
@@ -192,12 +191,15 @@ fn changes(out: &mut Stdout, plan: &System, media: &Installation, base: &System,
     let files = plan.home.files();
     let defaults = base.home.files();
     let edited = files.iter().filter(|seed| state(seed, &defaults) != "default").count();
-    if report.rows.is_empty() && edited == 0 {
+    if report.rows.is_empty() && edited == 0 && plan.program.is_none() {
         out.write(b"No changes from the defaults.\n");
         return;
     }
     out.write(b"Changes from the defaults\n");
     report.print(out);
+    if let Some(program) = &plan.program {
+        out.write(format!("  program {} added\n", program.name).as_bytes());
+    }
     for seed in &files {
         let kind = state(seed, &defaults);
         if kind == "default" { continue; }
@@ -219,6 +221,9 @@ fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System
                        &format!("user {}", service.user), &access(service)]);
     }
     services.print(out);
+    if let Some(program) = &plan.program {
+        out.write(format!("\nProgram\n  {}\n  sha256 {}\n", program.describe(), program.sha256).as_bytes());
+    }
     out.write(format!("\nHome of {}\n", plan.writer.user).as_bytes());
     let mut home = Report::new();
     let defaults = base.home.files();

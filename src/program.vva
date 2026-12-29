@@ -1,0 +1,138 @@
+// A trusted Linux program runs as a direct child of guest init. The
+// declaration chooses stdin, not a sandbox. Keep each output stream in
+// memory until the child finishes, with a shared byte and time limit.
+use crate::system;
+use crate::home::Home;
+
+const LIMIT: usize = 64 * 1024;
+
+pub fn list(out: &mut Stdout) {
+    match &system::system().program {
+        Some(program) => out.write(format!("{}\n", program.describe()).as_bytes()),
+        None => out.write(b"No programs are declared.\n"),
+    }
+}
+
+struct Stream {
+    pipe: File,
+    bytes: Vec<u8>,
+    closed: bool,
+}
+
+impl Stream {
+    fn new(mut pipe: File, ready: &mut Readiness, id: usize) -> Result<Stream, i64> {
+        pipe.set_nonblocking(true)?;
+        ready.watch_file(&mut pipe, id, 1)?;
+        Ok(Stream { pipe, bytes: Vec::new(), closed: false })
+    }
+
+    fn take(&mut self, ready: &mut Readiness, remaining: &mut usize) -> Result<bool, i64> {
+        let mut data = [0u8; 4096];
+        let size = match self.pipe.read(&mut data) {
+            Err(11) => return Ok(false),
+            other => other?,
+        };
+        if size == 0 {
+            ready.unwatch_file(&mut self.pipe)?;
+            self.closed = true;
+        }
+        let keep = size.min(*remaining);
+        for c in &data[..keep] {
+            if (*c >= 32 && *c <= 126) || *c == b'\n' || *c == b'\t' {
+                self.bytes.push(*c);
+            } else { self.bytes.push(b'?'); }
+        }
+        *remaining -= keep;
+        Ok(size > keep)
+    }
+
+    fn print(&self, out: &mut Stdout) {
+        out.write(&self.bytes);
+        if !self.bytes.is_empty() && !self.bytes.ends_with(b"\n") { out.write(b"\n"); }
+    }
+}
+
+fn start(world: &mut World, name: &str, data: &[u8]) -> Result<(Child, File, File), i64> {
+    let program = world.open_executable(&format!("/{}", name))?;
+    let mut input = world.temporary_file()?;
+    input.write_all(data)?;
+    input.rewind()?;
+    let (stdout, output) = world.pipe()?;
+    let (stderr, error) = world.pipe()?;
+    let extra = world.temporary_file()?;
+    let mut process = world.process();
+    let child = process.spawn_file(&program, &[], &input, &output, &error, &extra)?;
+    Ok((child, stdout, stderr))
+}
+
+fn collect(child: &mut Child, output: &mut Stream, error: &mut Stream, clock: &mut Clock,
+           ready: &mut Readiness, deadline: usize) -> Result<(Option<i64>, bool, bool), i64> {
+    let mut remaining = LIMIT;
+    let mut cut = false;
+    let mut timeout = false;
+    let mut code = None;
+    loop {
+        if code.is_none() { code = child.try_wait()?; }
+        if cut || (code.is_some() && output.closed && error.closed) { break; }
+        let now = clock.nanoseconds()?;
+        if now >= deadline { timeout = true; break; }
+        for (id, _) in ready.wait(clock, deadline.min(now + 50000000))? {
+            let stream = if id == 1 { &mut *output } else { &mut *error };
+            if stream.take(ready, &mut remaining)? {
+                cut = true;
+                break;
+            }
+        }
+    }
+    if code.is_none() {
+        child.terminate()?;
+        child.wait()?;
+    }
+    Ok((code, timeout, cut))
+}
+
+fn execute(world: &mut World, out: &mut Stdout, name: &str, data: &[u8]) -> Result<(), i64> {
+    let mut clock = world.clock();
+    let mut ready = world.readiness()?;
+    let deadline = clock.nanoseconds()? + 10000000000;
+    let (mut child, stdout, stderr) = start(world, name, data)?;
+    let mut output = Stream::new(stdout, &mut ready, 1)?;
+    let mut error = Stream::new(stderr, &mut ready, 2)?;
+    let result = collect(&mut child, &mut output, &mut error, &mut clock, &mut ready, deadline);
+    output.print(out);
+    error.print(out);
+    let (code, timeout, cut) = result?;
+    if timeout {
+        out.write(format!("{} was stopped after 10 seconds.\n", name).as_bytes());
+        return Ok(());
+    }
+    if cut { out.write(b"Output was cut after 64 KiB.\n"); }
+    if let Some(status) = code {
+        if status != 0 {
+            out.write(format!("{} ended with status {}.", name, status).as_bytes());
+            if status > 128 { out.write(b" A status above 128 can mean that a signal stopped it."); }
+            out.write(b"\n");
+        }
+    }
+    Ok(())
+}
+
+pub fn run(world: &mut World, out: &mut Stdout, name: &str, home: Option<&mut Home>) {
+    let plan = system::system();
+    let app = match &plan.program {
+        Some(app) if app.name == name => app,
+        _ => {
+            out.write(format!("No program named {}. Type programs for the list.\n", name).as_bytes());
+            return;
+        }
+    };
+    if let Some(files) = home {
+        if let Ok(Some(bytes)) = files.read(app.input) {
+            if execute(world, out, name, &bytes).is_err() {
+                out.write(format!("{} did not return a result. It may not have started.\n", name).as_bytes());
+            }
+            return;
+        }
+    }
+    out.write(b"Home is not available. The program was not run.\n");
+}

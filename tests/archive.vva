@@ -36,6 +36,9 @@ pub fn verify(plan: &Selection, data: &[u8], init: &[u8], notice: &[u8], viewer:
         expected.push(("dev/sda", 0o60600, &b""[..]));
         expected.push(("home", 0o40755, &b""[..]));
         expected.push((home.as_str(), 0o40700, &b""[..]));
+        if let Some(app) = &plan.program {
+            expected.push((app.name.as_str(), 0o100755, app.bytes.as_slice()));
+        }
     }
     expected.push(("TRAILER!!!", 0, &b""[..]));
     let mut pos = 0usize;
@@ -56,6 +59,26 @@ pub fn verify(plan: &Selection, data: &[u8], init: &[u8], notice: &[u8], viewer:
         pos = (pos + content.len() + 3) / 4 * 4;
     }
     assert_eq!(pos, data.len());
+}
+
+fn rounded(size: usize) -> usize { (size + 32767) / 32768 * 32768 }
+
+// Before copying an input at all, allow for two copies and the selected
+// kernel. Once built, use the exact size of each archive with its padding.
+pub fn fits(rig: &mut Rig, name: &str, first: usize, second: usize) -> bool {
+    let mut kernel = rig.world.open_executable(&rig.args[2]).unwrap();
+    let mut header = [0u8; 512];
+    assert_eq!(kernel.read(&mut header).unwrap(), 512usize);
+    let split = if header[497] == 0 { 2560usize } else { (header[497] as usize + 1) * 512 };
+    let size = kernel.seek(0, 2).unwrap();
+    let used = 2048 + rounded(split) + rounded(size - split);
+    let space = (63488usize * 512).saturating_sub(used);
+    if first <= space && second <= space && rounded(first) + rounded(second) <= space {
+        return true;
+    }
+    rig.out.write(format!("refused program {} does not fit on the 32 MiB disk with this kernel\n", name).as_bytes());
+    rig.world.set_exit_status(1);
+    false
 }
 
 fn payload(mut loader: Vec<u8>, kernel: &[u8], original: &[u8], upgrade: &[u8]) -> Vec<u8> {

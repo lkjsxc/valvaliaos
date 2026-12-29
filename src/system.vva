@@ -14,6 +14,7 @@ pub fn defaults() -> System {
         writer: service(editor.out, author, read_write(Notes), change.writer),
         storage: media_defaults().previous,
         network: None,
+        program: None,
     }
 }
 
@@ -86,6 +87,56 @@ pub struct System {
     pub home: Profile,
     pub storage: Storage,
     pub network: Option<Network>,
+    pub program: Option<Program>,
+}
+
+pub struct Program {
+    pub name: &'static str,
+    pub path: &'static str,
+    pub sha256: &'static str,
+    pub input: &'static str,
+}
+
+impl Program {
+    pub fn describe(&self) -> String {
+        format!("{}  static Linux program  receives {}  full guest privileges", self.name, self.input)
+    }
+
+    pub fn issues(&self, plan: &System) -> Vec<(&'static str, String)> {
+        use crate::profile::{valid, builtin};
+        let mut issues = Vec::new();
+        if !valid(self.name) {
+            issues.push(("program.name", "Use 1 to 63 letters, digits, dots, dashes or underscores.".to_string()));
+        } else if builtin(self.name) {
+            issues.push(("program.name", format!("{} is a console command. Choose another name.", self.name)));
+        } else if self.name == plan.reader.executable || self.name == plan.writer.executable {
+            issues.push(("program.name", format!("{} is already the name of a service. Choose another name.", self.name)));
+        } else if reserved(self.name) {
+            issues.push(("program.name", format!("The name {} is reserved.", self.name)));
+        }
+        match self.path.strip_prefix("target/") {
+            Some(name) if !name.contains('/') && name != "." && name != ".." => {
+                if !valid(name) {
+                    issues.push(("program.path", "The file name has 1 to 63 letters, digits, dots, dashes or underscores.".to_string()));
+                }
+            }
+            _ => issues.push(("program.path", "Use a file directly under target/, such as target/jq-linux-amd64.".to_string())),
+        }
+        if self.sha256.len() != 64 || !self.sha256.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()) {
+            issues.push(("program.sha256", "Use 64 lowercase hexadecimal digits.".to_string()));
+        }
+        if !plan.home.files().iter().any(|seed| seed.name == self.input) {
+            issues.push(("program.input", format!("There is no declared home file named {}.", self.input)));
+        }
+        issues
+    }
+}
+
+pub fn reserved(name: &str) -> bool {
+    match name {
+        "dev" | "data" | "home" | "init" | "NOTICE" | "TRAILER!!!" => true,
+        _ => false,
+    }
 }
 
 pub struct Network {
@@ -206,6 +257,9 @@ fn service<M: Access>(out: Output, owner: User, request: Grant<M>, _approved: M)
 impl System {
     pub fn validate(&self) -> Result<(), &'static str> {
         self.home.validate()?;
+        if let Some(program) = &self.program {
+            if !program.issues(self).is_empty() { return Err("invalid service"); }
+        }
         if !self.network_issues().is_empty() { return Err("invalid service"); }
         self.storage.transition()?;
         if self.reader.source != "viewer" || self.writer.source != "editor" ||
@@ -217,11 +271,7 @@ impl System {
                service.file != "notes" {
                 return Err("invalid service");
             }
-            match service.executable {
-                "dev" | "data" | "home" | "init" | "NOTICE" | "TRAILER!!!" =>
-                    return Err("reserved package output"),
-                _ => {}
-            }
+            if reserved(service.executable) { return Err("reserved package output"); }
         }
         Ok(())
     }

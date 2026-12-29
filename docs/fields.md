@@ -53,6 +53,12 @@ Set these in `install`.
 |---|---|
 | `network` | Address, service and port for the [test network](network.html). Off by default. |
 
+## Program
+
+| Field | Value |
+|---|---|
+| `program` | One [static Linux program](program.html) with its file, digest and input. None by default. |
+
 ## Fixed in this version
 
 The declaration also holds the loader, the installer, the disk layout and the

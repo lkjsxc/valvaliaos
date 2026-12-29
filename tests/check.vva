@@ -132,9 +132,27 @@ pub fn main(mut world: World) {
         rig.world.set_exit_status(1);
         return;
     }
-    let selection = plans::verify(&mut rig, &preview.output);
+    let mut selection = plans::verify(&mut rig, &preview.output);
+    if let Some(app) = &mut selection.program {
+        let mut source = rig.root.open_directory("target").unwrap();
+        rig.work.create_directory("target").unwrap();
+        if let Ok(mut file) = source.open_regular(&app.file) {
+            let size = file.seek(0, 2).unwrap();
+            if !archive::fits(&mut rig, &app.name, size, size) { return; }
+            file.rewind().unwrap();
+            app.bytes = file.read_to_end().unwrap();
+            assert_eq!(app.bytes.len(), size);
+            write(&mut rig.work, &format!("target/{}", app.file), &app.bytes);
+        }
+    }
     rig.serial = selection.serial.clone();
-    let (original, upgrade, twin, other) = verify_store::build(&mut rig, &selection);
+    let (original, upgrade, twin, other) = match verify_store::build(&mut rig, &selection) {
+        Some(result) => result,
+        None => { rig.world.set_exit_status(1); return; }
+    };
+    if let Some(app) = &selection.program {
+        if !archive::fits(&mut rig, &app.name, original.len(), upgrade.len()) { return; }
+    }
     let payload = archive::build(&mut rig, &selection, &original, &upgrade);
     rig.work.rename("inputs", "first-inputs").unwrap();
     rig.work.rename("installer.iso", "first.iso").unwrap();

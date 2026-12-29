@@ -9,7 +9,7 @@ fn recipe(rig: &mut Rig, name: &str) -> String {
     let dst = format!("scratch/{}/program", name);
     let mut fields = vec![COMPILER.to_string(), name.to_string(), "build".to_string(), src];
     let sources = if name == "init" {
-        vec!["init", "system", "selection", "recovery", "disk", "profile", "home", "lines", "changes", "console"]
+        vec!["init", "system", "selection", "recovery", "disk", "profile", "home", "lines", "changes", "console", "program"]
     } else {
         for arg in ["--grant", "input", "--grant", "output"] { fields.push(arg.to_string()); }
         vec![name, "client"]
@@ -65,7 +65,16 @@ fn run(rig: &mut Rig, plan: &plans::Selection, label: &str, reused: &[&str], ver
     let mut store = rig.work.open_directory("store").unwrap();
     let before = snapshot(&mut store);
     let status = if refusal.is_empty() { 0i64 } else { 1i64 };
-    let result = rig.run("./builder", &[], status);
+    let (code, result) = rig.execute("./builder", &[]);
+    if code != status {
+        rig.out.write(result.log.as_bytes());
+        if label == "clean-a" && plan.program.is_some() && code == 1 &&
+           result.log.starts_with("refused program ") && result.output.is_empty() {
+            assert!(snapshot(&mut store) == before);
+            return Vec::new();
+        }
+        panic!("unexpected command status");
+    }
     rig.out.write(format!("{}\n{}", label, result.log).as_bytes());
     rig.work.rename("scratch", label).unwrap();
     let mut scratch = rig.work.open_directory(label).unwrap();
@@ -107,20 +116,29 @@ fn run(rig: &mut Rig, plan: &plans::Selection, label: &str, reused: &[&str], ver
     let notice_id = object("NOTICE", &notice);
     assert!(read(&mut store, &format!("object-{}", notice_id)) == notice);
     manifest.push_str(&format!("NOTICE {}\n", notice_id));
+    let mut entries = 8usize;
+    if let Some(app) = &plan.program {
+        let id = object(&app.name, &app.bytes);
+        assert_eq!(hex_digest(&app.bytes), app.digest);
+        assert!(read(&mut store, &format!("object-{}", id)) == app.bytes);
+        manifest.push_str(&format!("program {} {} {}\n", app.name, id, app.input));
+        entries += 1;
+    }
     let id = hex_digest(manifest.as_bytes());
     let record = read(&mut store, &format!("generation-{}", id));
     assert!(record.as_slice() == manifest.as_bytes());
     log.push_str(&format!("generation {}\n", id));
     assert_eq!(log, result.log);
-    if reused.is_empty() { assert_eq!(store.list().unwrap().len(), 8usize); }
+    if reused.is_empty() { assert_eq!(store.list().unwrap().len(), entries); }
     archive::verify(plan, &result.output, &files[0], &notice, &files[1], &files[2], None);
     result.output
 }
 
-pub fn build(rig: &mut Rig, plan: &plans::Selection) -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
+pub fn build(rig: &mut Rig, plan: &plans::Selection) -> Option<(Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>)> {
     rig.work.create_directory("store").unwrap();
     compile(rig);
     let original = run(rig, plan, "clean-a", &[], "v1", "");
+    if original.is_empty() { return None; }
     let mut store = rig.work.open_directory("store").unwrap();
     let baseline = snapshot(&mut store);
     rig.work.rename("store", "first").unwrap();
@@ -132,6 +150,18 @@ pub fn build(rig: &mut Rig, plan: &plans::Selection) -> (Vec<u8>, Vec<u8>, Vec<u
     rig.work.rename("store", "second").unwrap();
     rig.work.rename("first", "store").unwrap();
 
+    if let Some(app) = &plan.program {
+        let path = format!("target/{}", app.file);
+        let mut changed = app.bytes.clone();
+        changed[0] ^= 1u8;
+        write(&mut rig.work, &path, &changed);
+        let reason = format!("program {} does not match its declared digest", app.name);
+        run(rig, plan, "changed-input", &[], "", &reason);
+        rig.work.remove(&path).unwrap();
+        let reason = format!("program {} was not found at {}", app.name, path);
+        run(rig, plan, "missing-input", &[], "", &reason);
+        write(&mut rig.work, &path, &app.bytes);
+    }
     let selection = read(&mut rig.work, "src/selection.vva");
     write(&mut rig.work, "src/selection.vva", b"");
     run(rig, plan, "stale-selection", &[], "", "selection changed since builder compilation");
@@ -199,5 +229,5 @@ pub fn build(rig: &mut Rig, plan: &plans::Selection) -> (Vec<u8>, Vec<u8>, Vec<u
     write(&mut rig.work, "src/system.vva", system.as_bytes());
     rig.out.write(format!("initramfs {}\nupgrade initramfs {}\n",
                           hex_digest(&original), hex_digest(&upgrade)).as_bytes());
-    (original, upgrade, twin, other)
+    Some((original, upgrade, twin, other))
 }

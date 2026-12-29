@@ -149,8 +149,8 @@ impl Home {
         if self.damaged { return Err("invalid home"); }
         if !valid(name) { return Err("invalid name"); }
         if !self.contains(name) { return Ok(None); }
-        let mut file = self.directory.open(name).unwrap();
-        Ok(Some(file.read_to_end().unwrap()))
+        let mut file = self.directory.open(name).map_err(|_| "invalid home")?;
+        Ok(Some(file.read_to_end().map_err(|_| "invalid home")?))
     }
 
     pub fn save(&mut self, name: &str, body: &[u8]) -> Result<(), &'static str> {

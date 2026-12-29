@@ -16,7 +16,16 @@ pub struct Connection {
     pub port: u16,
 }
 
+pub struct Program {
+    pub name: String,
+    pub file: String,
+    pub digest: String,
+    pub input: String,
+    pub bytes: Vec<u8>,
+}
+
 pub struct Selection {
+    pub program: Option<Program>,
     pub network: Option<Connection>,
     pub prompt: String,
     pub assembly: String,
@@ -102,6 +111,22 @@ impl Records {
                       else { "write denied, still 0" };
         let serial = format!("valvalia: init pid 1\n{}\nvalvalia: read 0, {}\nvalvalia: reaped {} 137, restarted {}, {} still running\n{}\nvalvalia: read 0, write accepted, now 1\nvalvalia: reader saw 1, both children exited 0\n",
                              first, verdict, writer, writer, reader, second);
+        let program = if self.bytes[self.pos..].starts_with("program ") {
+            assert!(base.is_some());
+            let row = self.line();
+            let mut fields = row.split_whitespace();
+            assert_eq!(fields.next().unwrap(), "program");
+            let name = fields.next().unwrap();
+            assert!(name != reader && name != writer);
+            let file = fields.next().unwrap().strip_prefix("target/").unwrap();
+            assert!(!file.contains('/') && file != ".." && file != ".");
+            let digest = fields.next().unwrap();
+            assert!(digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
+            let input = fields.next().unwrap();
+            assert!(fields.next().is_none());
+            Some(Program { name: name.to_string(), file: file.to_string(),
+                           digest: digest.to_string(), input: input.to_string(), bytes: Vec::new() })
+        } else { None };
         let mut files = Vec::new();
         let prefix = format!("/home/{}/", author);
         while self.bytes[self.pos..].starts_with("file ") {
@@ -129,6 +154,9 @@ impl Records {
         for (i, key) in ["prompt", "greeting", "aliases", "startup"].iter().enumerate() {
             assert_eq!(files[i].0.as_str(), *key);
         }
+        if let Some(app) = &program {
+            assert!(files.iter().any(|(key, _)| *key == app.input));
+        }
         let template = files[0].1.lines().next().unwrap().trim();
         let prompt = format!("{} ", template.replace("{user}", &author).replace("{version}", "v1")
                              .replace("{edits}", "0"));
@@ -138,7 +166,8 @@ impl Records {
                     assert_eq!(self.line(), format!("remove /home/{}/{}", old.author, name));
                 }
             }
-            network.is_none() && grants == PLAN && files[1..] == old.files[1..] && !template.contains('{')
+            program.is_none() && network.is_none() && grants == PLAN &&
+                files[1..] == old.files[1..] && !template.contains('{')
         } else {
             assert_eq!(grants.as_str(), PLAN);
             assert_eq!(command.as_str(), BOOT);
@@ -146,7 +175,7 @@ impl Records {
             assert_eq!(prompt.as_str(), "valvaliaos> ");
             true
         };
-        Selection { network, prompt, assembly, installer, command, reader, writer, author, grants, serial, files, standard }
+        Selection { program, network, prompt, assembly, installer, command, reader, writer, author, grants, serial, files, standard }
     }
 }
 

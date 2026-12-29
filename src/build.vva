@@ -3,6 +3,7 @@ mod system;
 mod profile;
 mod store;
 mod pack;
+mod elf;
 
 use std::sha256::hex_digest;
 use store::Object;
@@ -24,6 +25,20 @@ struct Builder {
 fn field(recipe: &mut Vec<u8>, value: &[u8]) {
     recipe.extend_from_slice(format!("{}:", value.len()).as_bytes());
     recipe.extend_from_slice(value);
+}
+
+fn supplied(source: &mut ReadDirectory, plan: &system::System) -> Result<Vec<u8>, String> {
+    let program = match &plan.program { None => return Ok(Vec::new()), Some(value) => value };
+    let missing = format!("program {} was not found at {}", program.name, program.path);
+    let mut file = source.open(program.path).map_err(|_| missing.clone())?;
+    let bytes = file.read_to_end().map_err(|_| missing)?;
+    if hex_digest(&bytes) != program.sha256 {
+        return Err(format!("program {} does not match its declared digest", program.name));
+    }
+    if !elf::accepted(&bytes) {
+        return Err(format!("program {} is not a static x86-64 Linux program", program.name));
+    }
+    Ok(bytes)
 }
 
 impl Builder {
@@ -69,6 +84,7 @@ impl Builder {
             sources.push("lines");
             sources.push("changes");
             sources.push("console");
+            sources.push("program");
         }
         for stem in sources {
             let file = format!("{}.vva", stem);
@@ -103,27 +119,38 @@ impl Builder {
         Ok(object)
     }
 
-    fn build(&mut self) -> Result<Vec<u8>, &'static str> {
+    fn build(&mut self, plan: &system::System, supplied: &[u8]) -> Result<Vec<u8>, &'static str> {
         if hex_digest(&self.compiler.read_to_end().unwrap()) != COMPILER {
             return Err("unexpected valvalia compiler");
         }
         self.compiler.rewind().unwrap();
-        let plan = system::system();
         let storage = plan.storage.transition()?;
-        plan.validate()?;
         let init = self.executable("init", "system")?;
         let viewer = self.executable(plan.reader.source(), "client")?;
         let editor = self.executable(plan.writer.source(), "client")?;
         let mut file = self.source.open("NOTICE").unwrap();
         let notice = store::install(&mut self.store, "NOTICE", 0o100644, &file.read_to_end().unwrap())?;
-        let manifest = format!(
+        let mut manifest = format!(
             "valvaliaos generation 2\n{}{}storage {}\ninit {}\n{} {}\n{} {}\nNOTICE {}\n",
             plan.reader.describe(), plan.writer.describe(), storage, init.id,
             plan.reader.executable, viewer.id, plan.writer.executable, editor.id, notice.id,
         );
+        let mut body = Vec::new();
+        if let Some(program) = &plan.program {
+            let object = store::install(&mut self.store, program.name, 0o100755, supplied)?;
+            manifest.push_str(&format!("program {} {} {}\n", program.name, object.id, program.input));
+            body = object.body;
+        }
         let generation = store::generation(&mut self.store, &manifest)?;
         self.log.write(format!("generation {}\n", generation).as_bytes());
-        Ok(pack::archive(&plan, &init.body, &viewer.body, &editor.body, &notice.body))
+        Ok(pack::archive(plan, &init.body, &viewer.body, &editor.body, &notice.body, &body))
+    }
+
+    fn generation(&mut self) -> Result<Vec<u8>, String> {
+        let plan = system::system();
+        plan.validate().map_err(|reason| reason.to_string())?;
+        let bytes = supplied(&mut self.source, &plan)?;
+        self.build(&plan, &bytes).map_err(|reason| reason.to_string())
     }
 }
 
@@ -131,7 +158,7 @@ pub fn main(source: ReadDirectory, scratch: Directory, store: Directory, mut too
             children: Process, temps: TemporaryFiles, log: Stderr, mut out: Stdout, mut status: ExitStatus) {
     let compiler = tools.open_regular("valvalia").unwrap();
     let mut builder = Builder { source, scratch, store, compiler, children, temps, log };
-    match builder.build() {
+    match builder.generation() {
         Ok(bytes) => out.write(&bytes),
         Err(reason) => {
             builder.log.write(format!("refused {}\n", reason).as_bytes());

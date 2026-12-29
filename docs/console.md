@@ -6,8 +6,8 @@ description: Keep notes, change the settings and move your home to a new install
 # Use the ValvaliaOS console
 
 Version 1 opens a console on the serial port after the service checks. It
-works on text files in one home. It runs its own commands only and cannot
-start other programs.
+works on text files in one home. It runs its own commands and one
+[declared Linux program](program.html).
 
 [Install ValvaliaOS in QEMU](install.html) first. At every start the console
 prints the greeting and a summary.

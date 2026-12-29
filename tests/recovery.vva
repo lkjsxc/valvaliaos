@@ -153,7 +153,10 @@ fn edit(rig: &mut Rig, prompt: &str) {
         (format!("Ctrl+D does not close the console. Type help for the commands.\n{}", prompt),
          "upgrade\x15servicex\x7fs\n"),
         (format!("{}{}", SERVICES, prompt), "network\n"),
-        (format!("Network is off. Declare it in src/selection.vva to use it.\n{}", prompt), "upgrade now\n"),
+        (format!("Network is off. Declare it in src/selection.vva to use it.\n{}", prompt), "programs\n"),
+        (format!("No programs are declared.\n{}", prompt), "run\n"),
+        (format!("Usage: run NAME\n{}", prompt), "run jq\n"),
+        (format!("No program named jq. Type programs for the list.\n{}", prompt), "upgrade now\n"),
         (format!("Usage: upgrade\n{}", prompt), "show a/b\n"),
         (format!("Invalid name. Use 1 to 63 letters, digits, dots, dashes or underscores.\n{}", prompt),
          "declare\n"),
@@ -308,6 +311,11 @@ fn selected(rig: &mut Rig, mut image: Vec<u8>, plan: &Selection) {
         let mut shown = if body.is_empty() { format!("{} is empty.\n", name) } else { body.clone() };
         if !shown.ends_with('\n') { shown.push('\n'); }
         expected = format!("{}{}", shown, plan.prompt);
+    }
+    if let Some(app) = &plan.program {
+        steps.push((expected, "programs\n"));
+        expected = format!("{}  static Linux program  receives {}  full guest privileges\n{}",
+                           app.name, app.input, plan.prompt);
     }
     values(&mut image, b'1', b"1a0Z", 0, 1);
     for disk in [DISK, "twin.raw"] {

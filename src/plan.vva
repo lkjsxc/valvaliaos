@@ -21,6 +21,10 @@ fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System
         out.write(format!("package {} {}\n", service.source(), service.executable).as_bytes());
         out.write(format!("grant {}", service.describe()).as_bytes());
     }
+    if let Some(program) = &plan.program {
+        out.write(format!("program {} {} {} {}\n", program.name, program.path,
+                          program.sha256, program.input).as_bytes());
+    }
     let original = base.home.files();
     let files = plan.home.files();
     for seed in &files {

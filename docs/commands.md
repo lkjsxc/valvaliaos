@@ -27,6 +27,8 @@ Commands
   status            Show the system and the state of your home
   services          List the declared services and their access
   network           Show the network and which service may use it
+  programs          List the declared program and its input
+  run NAME          Run the declared program
   history [TEXT]    List recent commands, or only those with TEXT
   !!  !NUMBER       Run the last command or one from history again
   upgrade           Select version 2 for the next start only

@@ -13,6 +13,8 @@ const HELP: &[u8] = b"Commands
   status            Show the system and the state of your home
   services          List the declared services and their access
   network           Show the network and which service may use it
+  programs          List the declared program and its input
+  run NAME          Run the declared program
   history [TEXT]    List recent commands, or only those with TEXT
   !!  !NUMBER       Run the last command or one from history again
   upgrade           Select version 2 for the next start only
@@ -26,7 +28,7 @@ To stop the virtual machine in QEMU, press Ctrl+A, then X.
 
 use crate::home::Home;
 use crate::profile::{self, Alias, Problem};
-use crate::{changes, lines, system};
+use crate::{changes, lines, program, system};
 
 struct Settings {
     reached: bool,
@@ -214,7 +216,7 @@ fn present(out: &mut Stdout, home: &Home, name: &str) -> bool {
 fn arguments(out: &mut Stdout, words: &[&str]) -> bool {
     let n = words.len();
     let suffix = match words[0] {
-        "show" | "edit" | "remove" | "number" | "compare" => {
+        "show" | "edit" | "remove" | "number" | "compare" | "run" => {
             if n == 2 { return true; }
             " NAME"
         }
@@ -414,7 +416,8 @@ fn prompt(template: &str, state: &Option<Home>) -> String {
 
 // Only the exact upgrade operation returns true. The caller owns the
 // generation selector. This module has the terminal and the home API.
-pub fn run(mut input: Stdin, out: &mut Stdout, result: Result<Home, &'static str>, reached: bool) -> bool {
+pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static str>, reached: bool) -> bool {
+    let mut input = world.stdin();
     let mut settings = Settings { reached, prompt: "valvaliaos>".to_string(), aliases: Vec::new() };
     let mut damaged = false;
     let mut state = match result {
@@ -473,6 +476,8 @@ pub fn run(mut input: Stdin, out: &mut Stdout, result: Result<Home, &'static str
         }
         if !arguments(out, &words) { continue; }
         match cmd {
+            "programs" => { program::list(out); continue; }
+            "run" => { program::run(world, out, words[1], state.as_mut()); continue; }
             "upgrade" => return true,
             "help" => { out.write(HELP); continue; }
             "services" => { services(out); continue; }

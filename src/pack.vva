@@ -28,7 +28,7 @@ fn entry(bytes: &mut Vec<u8>, inode: usize, name: &str, mode: usize, body: &[u8]
     align(bytes);
 }
 
-pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice: &[u8]) -> Vec<u8> {
+pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice: &[u8], program: &[u8]) -> Vec<u8> {
     let mut bytes: Vec<u8> = Vec::new();
     entry(&mut bytes, 1, "dev", 0o040755, b"");
     entry(&mut bytes, 2, "dev/console", 0o020600, b"");
@@ -41,7 +41,12 @@ pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice:
     entry(&mut bytes, 9, "dev/sda", 0o060600, b"");
     entry(&mut bytes, 10, "home", 0o040755, b"");
     entry(&mut bytes, 11, &crate::profile::path(plan.writer.user), 0o040700, b"");
-    entry(&mut bytes, 12, "TRAILER!!!", 0, b"");
+    let mut last = 12usize;
+    if let Some(app) = &plan.program {
+        entry(&mut bytes, last, app.name, 0o100755, program);
+        last += 1;
+    }
+    entry(&mut bytes, last, "TRAILER!!!", 0, b"");
     bytes
 }
 
