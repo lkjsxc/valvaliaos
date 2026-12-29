@@ -47,6 +47,12 @@ Set these in `install`.
 | `boot.quiet` | `true` hides most kernel messages on the serial port. |
 | `boot.panic_seconds` | Seconds before a restart after a kernel panic, 0 to 600. With 0 it does not restart. The QEMU command in the guide exits instead of restarting. |
 
+## Network
+
+| Field | Value |
+|---|---|
+| `network` | Address, service and port for the [test network](network.html). Off by default. |
+
 ## Fixed in this version
 
 The declaration also holds the loader, the installer, the disk layout and the

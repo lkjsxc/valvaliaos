@@ -16,11 +16,13 @@ const FIRST: &str = "ValvaliaOS version 1, home of author
   files        4, all default
   saved edits  none
   services     viewer and editor passed their checks
+  network      off
 ";
 const RETURNING: &str = "ValvaliaOS version 1, home of author
   files        5, with 2 changed and 1 yours
   saved edits  379 of 16352 bytes
   services     viewer and editor passed their checks
+  network      off
 ";
 const TODO: &str = "Review the declared services\n  indented detail\n";
 const WARNING: &str = "aliases line 18 was ignored. files is a console command.\n";
@@ -150,7 +152,8 @@ fn edit(rig: &mut Rig, prompt: &str) {
         (format!("{}{}{}{}{}", start, UPGRADE, GREETING, FIRST, prompt), "\x04"),
         (format!("Ctrl+D does not close the console. Type help for the commands.\n{}", prompt),
          "upgrade\x15servicex\x7fs\n"),
-        (format!("{}{}", SERVICES, prompt), "upgrade now\n"),
+        (format!("{}{}", SERVICES, prompt), "network\n"),
+        (format!("Network is off. Declare it in src/selection.vva to use it.\n{}", prompt), "upgrade now\n"),
         (format!("Usage: upgrade\n{}", prompt), "show a/b\n"),
         (format!("Invalid name. Use 1 to 63 letters, digits, dots, dashes or underscores.\n{}", prompt),
          "declare\n"),
@@ -274,6 +277,28 @@ fn standard(rig: &mut Rig, mut image: Vec<u8>, prompt: &str) {
     reset(rig, &mut image, prompt, &last);
 }
 
+fn network(rig: &mut Rig, plan: &Selection, available: bool) -> String {
+    let net = plan.network.as_ref().unwrap();
+    rig.nic = "user,model=virtio-net-pci,restrict=on".to_string();
+    if available {
+        rig.nic.push_str(&format!(",guestfwd=tcp:10.0.2.100:{}-cmd:/bin/cat", net.port));
+    }
+    let result = if available { "reached" } else { "could not reach" };
+    rig.serial = format!("{}valvalia: network declared {}\nvalvalia: {} {} 10.0.2.100:{}\nvalvalia: {} network denied\n",
+                         plan.serial, net.address, net.service, result, net.port, net.denied);
+    let word = if available { "reached" } else { "not reached" };
+    let hint = if available { "" } else {
+        "Check the kernel options and the QEMU network option in the guide.\n"
+    };
+    let mut allowed = net.service.clone();
+    let mut denied = net.denied.clone();
+    let width = allowed.len().max(denied.len()) + 2;
+    while allowed.len() < width { allowed.push(' '); }
+    while denied.len() < width { denied.push(' '); }
+    format!("Declared address {}. The test server was {} at this start.\n{}{}can connect to 10.0.2.100 port {}\n{}no network access\n{}",
+            net.address, word, hint, allowed, net.port, denied, plan.prompt)
+}
+
 fn selected(rig: &mut Rig, mut image: Vec<u8>, plan: &Selection) {
     let commands: Vec<String> = plan.files.iter().map(|(name, _)| format!("show {}\n", name)).collect();
     let mut steps = Vec::new();
@@ -286,7 +311,18 @@ fn selected(rig: &mut Rig, mut image: Vec<u8>, plan: &Selection) {
     }
     values(&mut image, b'1', b"1a0Z", 0, 1);
     for disk in [DISK, "twin.raw"] {
-        boot(rig, disk, false, &steps, &expected, false);
+        if let Some(net) = &plan.network {
+            let available = disk == DISK;
+            let response = network(rig, plan, available);
+            let state = if available { "reached" } else { "not reached" };
+            let status = format!("  network      {}, test server {}\n{}", net.address, state, plan.prompt);
+            let mut requests = steps.clone();
+            requests.push((expected.clone(), "status\n"));
+            requests.push((status, "network\n"));
+            boot(rig, disk, false, &requests, &response, false);
+        } else {
+            boot(rig, disk, false, &steps, &expected, false);
+        }
         compare(rig, disk, &image);
     }
     rig.out.write(format!("both installations served all {} declared files\n", plan.files.len()).as_bytes());

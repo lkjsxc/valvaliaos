@@ -14,3 +14,12 @@ pub fn probe(input: &mut Stdin, output: &mut Stdout, verdict: u8, expected: u8) 
     output.write(b"?");
     assert_eq!(receive(input), expected);
 }
+
+// A single fixed byte travels through init. A denial or an unavailable
+// server still lets this client finish its local work.
+pub fn finish(input: &mut Stdin, output: &mut Stdout, message: u8) {
+    output.write(&[b'N', message]);
+    let reply = receive(input);
+    assert!(reply == message || reply == b'-' || reply == b'?');
+    output.write(&[message, reply]);
+}

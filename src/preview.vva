@@ -54,6 +54,13 @@ fn restart(media: &Installation) -> String {
     else { format!("after {}", count(media.boot.panic_seconds, "second")) }
 }
 
+fn network(plan: &System) -> String {
+    match &plan.network {
+        None => "off".to_string(),
+        Some(net) => format!("{}, {} to 10.0.2.100 port {}", net.address, net.service, net.port),
+    }
+}
+
 fn messages(media: &Installation) -> &'static str {
     if media.boot.quiet { "quiet" } else { "normal" }
 }
@@ -140,6 +147,7 @@ fn check(plan: &System, media: &Installation, shipped: &Installation) -> Report 
                      &format!("Both services use {}. Choose two users.", plan.reader.user)]);
     }
     check_home(&mut report, plan);
+    for (field, reason) in plan.network_issues() { report.add(&[field, &reason]); }
     if media.boot.panic_seconds > 600 { report.add(&["boot.panic_seconds", "Use 0 to 600."]); }
     let fixed = "Only the default is supported in this version.";
     if media.bootloader != shipped.bootloader { report.add(&["bootloader", fixed]); }
@@ -180,6 +188,7 @@ fn changes(out: &mut Stdout, plan: &System, media: &Installation, base: &System,
     }
     compare(&mut report, "kernel messages", messages(shipped), messages(media));
     compare(&mut report, "restart on panic", &restart(shipped), &restart(media));
+    compare(&mut report, "network", &network(base), &network(plan));
     let files = plan.home.files();
     let defaults = base.home.files();
     let edited = files.iter().filter(|seed| state(seed, &defaults) != "default").count();
@@ -224,7 +233,8 @@ fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System
     install.add(&["generations", "version 1, then version 2 on request"]);
     install.add(&["kernel messages", messages(media)]);
     install.add(&["restart on panic", &restart(media)]);
-    install.add(&["kernel options", &media.boot.command()]);
+    install.add(&["network", &network(plan)]);
+    install.add(&["kernel options", &plan.command(&media.boot)]);
     install.print(out);
 }
 

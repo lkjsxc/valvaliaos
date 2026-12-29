@@ -74,7 +74,7 @@ impl Client {
         self.replies.write_all(b"+").unwrap();
         assert_eq!(self.receive(), b'?');
         self.replies.write_all(&[current]).unwrap();
-        self.finish(b'E');
+        assert_eq!(self.finish(b'E', None), b'-');
     }
 
     fn interrupt(mut self) -> Service {
@@ -83,15 +83,55 @@ impl Client {
         self.service
     }
 
-    fn finish(mut self, ack: u8) {
+    fn finish(mut self, ack: u8, grant: Option<(&mut World, &system::Network)>) -> u8 {
+        assert_eq!(self.receive(), b'N');
+        let message = self.receive();
+        assert_eq!(message, ack);
+        let mut response = b'-';
+        if let Some((world, net)) = grant {
+            if net.service == self.service.executable {
+                response = match exchange(world, net.port, message) {
+                    Ok(byte) if byte == message => byte,
+                    _ => b'?',
+                };
+            }
+        }
+        self.replies.write_all(&[response]).unwrap();
         assert_eq!(self.receive(), ack);
+        assert_eq!(self.receive(), response);
         assert_eq!(self.child.wait().unwrap(), 0i64);
+        response
     }
 }
 
-fn probes(world: &mut World, console: &mut Stdout) {
+// The selected service can request exactly this exchange, with no
+// caller-supplied address, port or variable-length payload.
+fn exchange(world: &mut World, port: u16, byte: u8) -> Result<u8, i64> {
+    let mut clock = world.clock();
+    let deadline = clock.nanoseconds()? + 5000000000;
+    let mut endpoint = world.connector("10.0.2.100", port)?;
+    let mut socket = endpoint.connect_deadline(deadline)?;
+    socket.set_nonblocking(true)?;
+    socket.write_all(&[byte])?;
+    let mut ready = world.readiness()?;
+    ready.watch_file(&mut socket, 1, 1)?;
+    let mut reply = [0u8; 1];
+    while clock.nanoseconds()? < deadline {
+        if ready.wait(&mut clock, deadline)?.is_empty() { continue; }
+        match socket.read(&mut reply) {
+            Err(11) => continue,
+            Ok(1) => return Ok(reply[0]),
+            _ => break,
+        }
+    }
+    Ok(b'?')
+}
+
+fn probes(world: &mut World, console: &mut Stdout) -> bool {
     let plan = system::system();
     let mut data = world.directory("/data").unwrap();
+    let reader_name = plan.reader.executable;
+    let writer_name = plan.writer.executable;
     let mut reader = start(world, plan.reader);
     let mut writer = start(world, plan.writer);
 
@@ -122,11 +162,25 @@ fn probes(world: &mut World, console: &mut Stdout) {
     assert_eq!(writer.serve(&mut data), b'+');
     assert_eq!(writer.serve(&mut data), b'1');
     console.write(writer.service.describe().as_bytes());
-    writer.finish(b'E');
+    let second = writer.finish(b'E', plan.network.as_ref().map(|net| (&mut *world, net)));
     console.write(b"valvalia: read 0, write accepted, now 1\n");
     assert_eq!(reader.serve(&mut data), b'1');
-    reader.finish(b'V');
+    let first = reader.finish(b'V', plan.network.as_ref().map(|net| (&mut *world, net)));
     console.write(b"valvalia: reader saw 1, both children exited 0\n");
+    if let Some(net) = &plan.network {
+        let (accepted, denied, other) = if net.service == reader_name {
+            (first, second, writer_name)
+        } else { (second, first, reader_name) };
+        assert_eq!(denied, b'-');
+        assert!(accepted != b'-');
+        let result = if accepted == b'?' { "could not reach" } else { "reached" };
+        console.write(format!("valvalia: network declared {}\n", net.address).as_bytes());
+        console.write(format!("valvalia: {} {} 10.0.2.100:{}\n", net.service, result, net.port).as_bytes());
+        console.write(format!("valvalia: {} network denied\n", other).as_bytes());
+        return accepted != b'?';
+    }
+    assert!(first == b'-' && second == b'-');
+    false
 }
 
 pub fn main(mut world: World) {
@@ -134,7 +188,7 @@ pub fn main(mut world: World) {
     assert_eq!(stop.target().unwrap(), 1u32);
     let mut console = world.stdout();
     console.write(b"valvalia: init pid 1\n");
-    probes(&mut world, &mut console);
-    recovery::boot(&mut world, &mut console);
+    let reached = probes(&mut world, &mut console);
+    recovery::boot(&mut world, &mut console, reached);
     disk::wait(&mut world, &mut stop);
 }

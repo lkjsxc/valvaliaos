@@ -2,5 +2,5 @@ mod client;
 
 pub fn main(mut input: Stdin, mut output: Stdout) {
     client::probe(&mut input, &mut output, b'+', b'1');
-    output.write(b"E");
+    client::finish(&mut input, &mut output, b'E');
 }

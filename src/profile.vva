@@ -39,9 +39,9 @@ pub fn path(user: &str) -> String {
     format!("home/{}", user)
 }
 
-pub const COMMANDS: [&str; 16] = [
+pub const COMMANDS: [&str; 17] = [
     "files", "show", "number", "edit", "add", "drop", "copy", "remove", "find",
-    "compare", "declare", "status", "services", "history", "upgrade", "help",
+    "compare", "declare", "status", "services", "network", "history", "upgrade", "help",
 ];
 
 pub fn builtin(name: &str) -> bool {
@@ -78,7 +78,7 @@ pub fn startup(text: &str, entries: &[Alias]) -> Vec<Startup> {
         let (command, _) = expand(entries, line);
         let name = command.split_ascii_whitespace().next().unwrap();
         match name {
-            "files" | "show" | "number" | "find" | "compare" | "status" | "services" =>
+            "files" | "show" | "number" | "find" | "compare" | "status" | "services" | "network" =>
                 actions.push(Startup::Run(command)),
             _ => {
                 let reason = if builtin(name) { "cannot run at startup" } else { "is not a command" };

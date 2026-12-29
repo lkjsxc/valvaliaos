@@ -18,6 +18,7 @@ ValvaliaOS version 1, home of author
   files        4, all default
   saved edits  none
   services     viewer and editor passed their checks
+  network      off
 valvaliaos>
 ```
 

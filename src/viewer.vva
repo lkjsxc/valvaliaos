@@ -19,5 +19,5 @@ pub fn main(mut input: Stdin, mut output: Stdout) {
     }
     output.write(b"?");
     assert_eq!(client::receive(&mut input), b'1');
-    output.write(b"V");
+    client::finish(&mut input, &mut output, b'V');
 }

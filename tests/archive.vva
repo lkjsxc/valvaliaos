@@ -124,7 +124,10 @@ fn iso(plan: &Selection, data: &[u8], kernel: &[u8], program: &[u8], expected: &
     let archive = setup + (chunks + 1) * 32768;
     assert!(&data[setup..archive] == &expected[2048..2048 + archive - setup]);
     assert!(kernel.len() <= archive - setup);
-    assert!(&data[start + 1792..start + 2048] == &expected[1792..2048]);
+    let mut install = [0u8; 256];
+    let options = plan.command.split(" ip=").next().unwrap().as_bytes();
+    install[..options.len()].copy_from_slice(options);
+    assert!(data[start + 1792..start + 2048] == install);
     verify(plan, &data[archive..archive + size], program, notice, b"", b"", Some(expected));
 }
 

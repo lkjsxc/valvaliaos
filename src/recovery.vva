@@ -185,7 +185,7 @@ impl Disk {
     }
 }
 
-pub fn boot(world: &mut World, out: &mut Stdout) {
+pub fn boot(world: &mut World, out: &mut Stdout, reached: bool) {
     let plan = system::system();
     match plan.storage {
         Storage::V1 => {
@@ -203,7 +203,7 @@ pub fn boot(world: &mut World, out: &mut Stdout) {
             let output = disk.output.duplicate().unwrap();
             let files = home::Home::load(directory, &mut disk.input, output,
                                          &system::installation().disk, &plan.home.files());
-            if console::run(world.stdin(), out, files) {
+            if console::run(world.stdin(), out, files, reached) {
                 disk.next_boot(2);
                 out.write(b"valvalia: next boot v2\n");
                 out.write(b"The console is closed. To stop QEMU, press Ctrl+A, then X.\n");

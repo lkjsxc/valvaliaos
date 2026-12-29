@@ -27,6 +27,7 @@ pub fn defaults() -> System {
         home: profile(),
         writer: service(editor.out, author, read_write(Notes), change.writer),
         storage: media_defaults().previous,
+        network: None,
     }
 }
 ```
@@ -80,8 +81,9 @@ The disk has 65,536 sectors of 512 bytes, which is 32 MiB.
 
 The [installer](https://github.com/lkjsxc/valvaliaos/blob/main/src/install.vva) writes
 only to a blank disk. If any byte is not zero, it stops before it opens the disk for writing.
-It writes the boot sector last. The builder writes the declared kernel options into both
-boot loaders.
+It writes the boot sector last. The builder writes the declared kernel options into the boot loaders of the
+ISO and the disk. A declared [network](network.html) adds an address option
+to the disk only. A [selection](declaration.html#what-you-can-declare) can change them.
 
 The [loader](https://github.com/lkjsxc/valvaliaos/blob/main/src/bios.s) is x86 assembly
 for BIOS. The other parts, including the

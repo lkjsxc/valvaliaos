@@ -4,7 +4,7 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 3,870 lines of valvalia, 159 of x86 assembly and
+The source contains 4,116 lines of valvalia, 159 of x86 assembly and
 26 of Bash, and we exclude the BIOS loader and test launcher from
 GitHub’s chart because it does not yet recognize valvalia.
 
@@ -96,7 +96,7 @@ in QEMU, confirms that a single nonzero byte at the end of a disk prevents
 installation, then compares two independent ISO builds and their full
 32 MiB installations. It removes the CDs before the first disk boot.
 QEMU gets no separate kernel, command line or initramfs. Each guest has
-one CPU, 512 MiB of memory and no network.
+one CPU and 512 MiB of memory. The network is off by default.
 
 On every disk boot, [init](src/init.vva) runs as PID 1 and starts the
 [viewer](src/viewer.vva) and [editor](src/editor.vva).

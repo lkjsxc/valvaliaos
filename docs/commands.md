@@ -26,6 +26,7 @@ Commands
   declare           Print your home as valvalia code
   status            Show the system and the state of your home
   services          List the declared services and their access
+  network           Show the network and which service may use it
   history [TEXT]    List recent commands, or only those with TEXT
   !!  !NUMBER       Run the last command or one from history again
   upgrade           Select version 2 for the next start only
@@ -66,7 +67,7 @@ If output stops after Ctrl+S, press Ctrl+Q.
 | `prompt` | Only the first line is used. It has 1 to 40 characters. `{user}` is the owner, `{version}` the system version and `{edits}` the number of files with saved edits. |
 | `greeting` | Any text. A change appears at the next start. |
 | `aliases` | One `NAME = COMMAND` per line. A name has 1 to 20 letters, digits or dashes and cannot be a console command. Words typed after the alias are added to the command. |
-| `startup` | Up to 10 commands. Only `files`, `show`, `number`, `find`, `compare`, `status` and `services` may run at the start. |
+| `startup` | Up to 10 commands. Only `files`, `show`, `number`, `find`, `compare`, `status`, `services` and `network` may run at the start. |
 
 Lines in `aliases` and `startup` that begin with `#` are comments. The console names each line that it ignores and
 the reason. `remove` restores a default.

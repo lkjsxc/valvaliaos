@@ -9,7 +9,15 @@ pub fn change(source: &str, before: &str, after: &str) -> String {
     source.replace(before, after)
 }
 
+pub struct Connection {
+    pub address: String,
+    pub service: String,
+    pub denied: String,
+    pub port: u16,
+}
+
 pub struct Selection {
+    pub network: Option<Connection>,
     pub prompt: String,
     pub assembly: String,
     pub installer: String,
@@ -66,9 +74,29 @@ impl Records {
         let installer = format!("src/{}", fields.next().unwrap());
         let command = self.line().strip_prefix("boot ").unwrap().to_string();
         assert!(command.len() < 256 && !command.contains('\0'));
+        let network = self.line();
         assert_eq!(self.line(), "storage v1 -> v2 replay-v1".to_string());
         let (reader, _, first) = self.service("viewer");
         let (writer, author, second) = self.service("editor");
+        let network = if network == "network off" {
+            assert!(!command.contains(" ip="));
+            None
+        } else {
+            assert!(base.is_some());
+            let mut fields = network.split_whitespace();
+            assert_eq!(fields.next().unwrap(), "network");
+            let address = fields.next().unwrap();
+            let host = address.strip_suffix("/24").unwrap();
+            let last = host.strip_prefix("10.0.2.").unwrap().parse::<u8>().unwrap();
+            assert!(![0u8, 2, 3, 100, 255].contains(&last));
+            assert!(command.ends_with(&format!(" ip={}:::255.255.255.0::eth0:off", host)));
+            let service = fields.next().unwrap();
+            assert!(service == reader || service == writer);
+            let denied = if service == reader { writer.clone() } else { reader.clone() };
+            let port = fields.next().unwrap().parse::<u16>().unwrap();
+            assert!(port != 0 && fields.next().is_none());
+            Some(Connection { address: address.to_string(), service: service.to_string(), denied, port })
+        };
         let grants = format!("{}\n{}\n", first, second);
         let verdict = if first.ends_with(" rw") { "write accepted, now 1" }
                       else { "write denied, still 0" };
@@ -110,7 +138,7 @@ impl Records {
                     assert_eq!(self.line(), format!("remove /home/{}/{}", old.author, name));
                 }
             }
-            grants == PLAN && files[1..] == old.files[1..] && !template.contains('{')
+            network.is_none() && grants == PLAN && files[1..] == old.files[1..] && !template.contains('{')
         } else {
             assert_eq!(grants.as_str(), PLAN);
             assert_eq!(command.as_str(), BOOT);
@@ -118,7 +146,7 @@ impl Records {
             assert_eq!(prompt.as_str(), "valvaliaos> ");
             true
         };
-        Selection { prompt, assembly, installer, command, reader, writer, author, grants, serial, files, standard }
+        Selection { network, prompt, assembly, installer, command, reader, writer, author, grants, serial, files, standard }
     }
 }
 

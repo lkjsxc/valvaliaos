@@ -13,6 +13,7 @@ pub fn defaults() -> System {
         home: profile(),
         writer: service(editor.out, author, read_write(Notes), change.writer),
         storage: media_defaults().previous,
+        network: None,
     }
 }
 
@@ -84,6 +85,71 @@ pub struct System {
     pub writer: Service,
     pub home: Profile,
     pub storage: Storage,
+    pub network: Option<Network>,
+}
+
+pub struct Network {
+    pub address: &'static str,
+    pub service: &'static str,
+    pub port: u16,
+}
+
+fn decimal(word: &str) -> Option<u8> {
+    if word.is_empty() || word.len() > 3 || (word.len() > 1 && word.starts_with('0')) ||
+       !word.bytes().all(|b| b.is_ascii_digit()) { return None; }
+    word.parse::<u8>().ok()
+}
+
+impl Network {
+    fn address_issue(&self) -> Option<String> {
+        let invalid = "Use an address and prefix such as 10.0.2.15/24.";
+        let (host, width) = match self.address.split_once('/') {
+            Some(pair) => pair,
+            None => return Some(invalid.to_string()),
+        };
+        let parts: Vec<&str> = host.split('.').collect();
+        if parts.len() != 4 || parts.iter().any(|part| decimal(part).is_none()) ||
+           decimal(width).unwrap_or(255) > 32 {
+            return Some(invalid.to_string());
+        }
+        if !host.starts_with("10.0.2.") || width != "24" {
+            return Some("This version supports only the network 10.0.2.0/24.".to_string());
+        }
+        match parts[3] {
+            "0" | "2" | "3" | "100" | "255" =>
+                Some(format!("{} is reserved in the test network. Choose another address.", host)),
+            _ => None,
+        }
+    }
+
+    pub fn peer(&self, plan: &System) -> &'static str {
+        if self.service == plan.reader.executable { plan.writer.executable }
+        else { plan.reader.executable }
+    }
+}
+
+impl System {
+    pub fn network_issues(&self) -> Vec<(&'static str, String)> {
+        let mut issues = Vec::new();
+        if let Some(net) = &self.network {
+            if let Some(issue) = net.address_issue() { issues.push(("network.address", issue)); }
+            if net.service != self.reader.executable && net.service != self.writer.executable {
+                issues.push(("network.service", format!("There is no service named {}.", net.service)));
+            }
+            if net.port == 0 { issues.push(("network.port", "Use 1 to 65535.".to_string())); }
+        }
+        issues
+    }
+
+    pub fn command(&self, boot: &Boot) -> String {
+        assert!(self.network_issues().is_empty());
+        let mut command = boot.command();
+        if let Some(net) = &self.network {
+            let host = net.address.split_once('/').unwrap().0;
+            command.push_str(&format!(" ip={}:::255.255.255.0::eth0:off", host));
+        }
+        command
+    }
 }
 
 pub enum Replay { V1 }
@@ -140,6 +206,7 @@ fn service<M: Access>(out: Output, owner: User, request: Grant<M>, _approved: M)
 impl System {
     pub fn validate(&self) -> Result<(), &'static str> {
         self.home.validate()?;
+        if !self.network_issues().is_empty() { return Err("invalid service"); }
         self.storage.transition()?;
         if self.reader.source != "viewer" || self.writer.source != "editor" ||
            self.reader.user == self.writer.user || self.reader.executable == self.writer.executable {

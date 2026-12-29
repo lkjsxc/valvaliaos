@@ -36,7 +36,7 @@ pub fn boot(rig: &mut Rig, disk: &str, iso: bool, steps: &[(String, &str)], end:
     let mut args = arguments(&["-c", "cd -- \"$1\" && shift && exec \"$@\"", "check",
         &rig.args[0], &rig.args[3], "-no-user-config", "-nodefaults", "-accel", "tcg",
         "-cpu", "max", "-smp", "1", "-m", "512M", "-display", "none", "-monitor", "none",
-        "-serial", "stdio", "-nic", "none", "-no-reboot", "-device", "virtio-scsi-pci,id=scsi",
+        "-serial", "stdio", "-nic", &rig.nic, "-no-reboot", "-device", "virtio-scsi-pci,id=scsi",
         "-drive", &drive, "-device", "scsi-hd,bus=scsi.0,drive=system,bootindex=2"]);
     let prefix = if iso {
         let cd = format!("if=none,id=cd,format=raw,media=cdrom,readonly=on,file={}/installer.iso", work);
@@ -74,7 +74,9 @@ pub fn boot(rig: &mut Rig, disk: &str, iso: bool, steps: &[(String, &str)], end:
         wait(&mut rig.world, &mut child, 5);
     }
     assert!(complete);
-    let index = log.windows(prefix.len()).position(|part| part == prefix.as_bytes()).unwrap();
+    let index = log.windows(prefix.len()).position(|part| part == prefix.as_bytes());
+    if index.is_none() { rig.out.write(&log); }
+    let index = index.unwrap();
     rig.out.write(&log[index..]);
     rig.out.write(b"\n");
 }

@@ -143,7 +143,7 @@ pub fn build(rig: &mut Rig, plan: &plans::Selection) -> (Vec<u8>, Vec<u8>, Vec<u
     run(rig, plan, "stale-profile", &[], "", "profile changed since builder compilation");
     write(&mut rig.work, "src/profile.vva", &profile);
     let editor = string(read(&mut rig.work, "src/editor.vva"));
-    let new = plans::change(&editor, "b\"E\"", "b\"X\"");
+    let new = plans::change(&editor, "b'E'", "b'X'");
     write(&mut rig.work, "src/editor.vva", new.as_bytes());
     let variant = run(rig, plan, "edit", &["init", "viewer"], "v1", "");
     assert!(original != variant);

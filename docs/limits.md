@@ -19,6 +19,7 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Service restart | Init replaces a stopped editor while the viewer keeps running. |
 | Upgrades | Version 1 recovers after [two interrupted upgrades](upgrades.html). It refuses a damaged replay record. |
 | Home | Edits, restored defaults and the reset of a damaged home are checked after restarts. |
+| Network | One service exchanges a message with an [isolated test server](network.html). Init refuses the other service. |
 
 For a selection with other services or home files, the check boots two installations and
 reads back every declared file. The upgrade tests run only with the default services and home files. The prompt and boot settings may differ.
@@ -42,7 +43,7 @@ The host compares the whole disk with an independent expectation after each boot
 
 ## What is not available
 
-- A network connection in the guest
+- Internet access, name lookup and incoming connections in the guest
 - Packages from other projects or a shared package store
 - Applying a new selection to an installed system
 - General rollback and other data migrations

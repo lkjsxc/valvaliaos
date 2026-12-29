@@ -12,8 +12,8 @@ and the disk. Like NixOS, it describes the whole system in one language. It
 contains no Nix, NixOS or systemd.
 
 The init process, services, console, builder and installer are written in
-valvalia. The kernel is Linux. The system runs in QEMU for now, and the guest has
-no network.
+valvalia. The kernel is Linux. The system runs in QEMU for now, and the
+network is off by default.
 
 ```rust
 pub fn select(mut defaults: System) -> System {

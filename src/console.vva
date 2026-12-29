@@ -12,6 +12,7 @@ const HELP: &[u8] = b"Commands
   declare           Print your home as valvalia code
   status            Show the system and the state of your home
   services          List the declared services and their access
+  network           Show the network and which service may use it
   history [TEXT]    List recent commands, or only those with TEXT
   !!  !NUMBER       Run the last command or one from history again
   upgrade           Select version 2 for the next start only
@@ -28,6 +29,7 @@ use crate::profile::{self, Alias, Problem};
 use crate::{changes, lines, system};
 
 struct Settings {
+    reached: bool,
     prompt: String,
     aliases: Vec<Alias>,
 }
@@ -41,7 +43,7 @@ impl Settings {
     fn refresh(&mut self, out: &mut Stdout, home: &mut Home, name: &str) {
         match name {
             "startup" => {
-                startup(out, home, &self.aliases, false);
+                startup(out, home, &self.aliases, false, self.reached);
                 out.write(b"The new startup file runs at the next start.\n");
             }
             "greeting" => out.write(b"The new greeting appears at the next start.\n"),
@@ -130,7 +132,7 @@ fn unavailable(out: &mut Stdout, error: &str) {
     out.write(b"The disk was not changed. The commands help, services, history and upgrade still work.\n");
 }
 
-fn status(out: &mut Stdout, home: &Home) {
+fn status(out: &mut Stdout, home: &Home, reached: bool) {
     let plan = system::system();
     let mut changed = 0usize;
     for name in home.names() {
@@ -148,6 +150,33 @@ fn status(out: &mut Stdout, home: &Home) {
     }
     out.write(format!("  services     {} and {} passed their checks\n",
                       plan.reader.executable, plan.writer.executable).as_bytes());
+    match &plan.network {
+        None => out.write(b"  network      off\n"),
+        Some(net) => {
+            let state = if reached { "reached" } else { "not reached" };
+            out.write(format!("  network      {}, test server {}\n", net.address, state).as_bytes());
+        }
+    }
+}
+
+fn network(out: &mut Stdout, reached: bool) {
+    let plan = system::system();
+    match &plan.network {
+        None => out.write(b"Network is off. Declare it in src/selection.vva to use it.\n"),
+        Some(net) => {
+            let state = if reached { "reached" } else { "not reached" };
+            out.write(format!("Declared address {}. The test server was {} at this start.\n", net.address, state).as_bytes());
+            if !reached { out.write(b"Check the kernel options and the QEMU network option in the guide.\n"); }
+            let other = net.peer(&plan);
+            let width = net.service.len().max(other.len()) + 2;
+            out.write(net.service.as_bytes());
+            for _ in net.service.len()..width { out.write(b" "); }
+            out.write(format!("can connect to 10.0.2.100 port {}\n", net.port).as_bytes());
+            out.write(other.as_bytes());
+            for _ in other.len()..width { out.write(b" "); }
+            out.write(b"no network access\n");
+        }
+    }
 }
 
 fn find(out: &mut Stdout, home: &mut Home, query: &str) {
@@ -206,9 +235,10 @@ fn arguments(out: &mut Stdout, words: &[&str]) -> bool {
 }
 
 // Called only with checked arguments and an open home.
-fn display(out: &mut Stdout, home: &mut Home, words: &[&str], command: &str) {
+fn display(out: &mut Stdout, home: &mut Home, words: &[&str], command: &str, reached: bool) {
     match words[0] {
-        "status" => status(out, home),
+        "status" => status(out, home, reached),
+        "network" => network(out, reached),
         "services" => services(out),
         "files" => files(out, home),
         "find" => find(out, home, &command[5..]),
@@ -231,13 +261,13 @@ fn display(out: &mut Stdout, home: &mut Home, words: &[&str], command: &str) {
     }
 }
 
-fn startup(out: &mut Stdout, home: &mut Home, aliases: &[Alias], run: bool) {
+fn startup(out: &mut Stdout, home: &mut Home, aliases: &[Alias], run: bool, reached: bool) {
     for action in profile::startup(&read(home, "startup"), aliases) {
         match action {
             profile::Startup::Run(command) => {
                 if run {
                     let words: Vec<&str> = command.split_ascii_whitespace().collect();
-                    if arguments(out, &words) { display(out, home, &words, &command); }
+                    if arguments(out, &words) { display(out, home, &words, &command, reached); }
                 }
             }
             profile::Startup::Skip(n, reason) => {
@@ -384,8 +414,8 @@ fn prompt(template: &str, state: &Option<Home>) -> String {
 
 // Only the exact upgrade operation returns true. The caller owns the
 // generation selector. This module has the terminal and the home API.
-pub fn run(mut input: Stdin, out: &mut Stdout, result: Result<Home, &'static str>) -> bool {
-    let mut settings = Settings { prompt: "valvaliaos>".to_string(), aliases: Vec::new() };
+pub fn run(mut input: Stdin, out: &mut Stdout, result: Result<Home, &'static str>, reached: bool) -> bool {
+    let mut settings = Settings { reached, prompt: "valvaliaos>".to_string(), aliases: Vec::new() };
     let mut damaged = false;
     let mut state = match result {
         Err(reason) => { unavailable(out, reason); None }
@@ -398,7 +428,7 @@ pub fn run(mut input: Stdin, out: &mut Stdout, result: Result<Home, &'static str
                 out.write(read(&mut home, "greeting").as_bytes());
                 settings.refresh(out, &mut home, "prompt");
                 settings.refresh(out, &mut home, "aliases");
-                startup(out, &mut home, &settings.aliases, true);
+                startup(out, &mut home, &settings.aliases, true, reached);
             }
             Some(home)
         }
@@ -455,8 +485,8 @@ pub fn run(mut input: Stdin, out: &mut Stdout, result: Result<Home, &'static str
         }
         let home = state.as_mut().unwrap();
         match cmd {
-            "files" | "show" | "number" | "find" | "compare" | "status" => {
-                display(out, home, &words, &command);
+            "files" | "show" | "number" | "find" | "compare" | "status" | "network" => {
+                display(out, home, &words, &command, reached);
                 continue;
             }
             "declare" => { changes::declare(out, home); continue; }

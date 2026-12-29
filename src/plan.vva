@@ -11,7 +11,10 @@ fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System
     let disk = &media.disk;
     out.write(format!("media {} {} {} {} {} {}\n",
         media.bootloader, media.installer, disk.device, disk.sectors, disk.data, disk.home).as_bytes());
-    out.write(format!("boot {}\n", media.boot.command()).as_bytes());
+    out.write(format!("boot {}\n", plan.command(&media.boot)).as_bytes());
+    if let Some(net) = &plan.network {
+        out.write(format!("network {} {} {}\n", net.address, net.service, net.port).as_bytes());
+    } else { out.write(b"network off\n"); }
     out.write(format!("storage {} -> {}\n", media.previous.transition().unwrap(),
                       media.upgrade.transition().unwrap()).as_bytes());
     for service in [&plan.reader, &plan.writer] {
