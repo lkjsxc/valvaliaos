@@ -16,7 +16,7 @@ fn align(bytes: &mut Vec<u8>) {
 
 fn entry(bytes: &mut Vec<u8>, inode: usize, name: &str, mode: usize, body: &[u8]) {
     bytes.extend_from_slice(b"070701");
-    let major = if name == "dev/console" { 5usize } else { 0usize };
+    let major = match name { "dev/console" => 5usize, "dev/sda" => 8usize, _ => 0usize };
     let minor = if name == "dev/console" { 1usize } else { 0usize };
     for field in [inode, mode, 0, 0, 1, 0, body.len(), 0, 0, major, minor, name.len() + 1, 0] {
         hex(bytes, field);
@@ -38,6 +38,7 @@ pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice:
     entry(&mut bytes, 6, plan.reader.executable, 0o100755, viewer);
     entry(&mut bytes, 7, plan.writer.executable, 0o100755, editor);
     entry(&mut bytes, 8, "NOTICE", 0o100644, notice);
-    entry(&mut bytes, 9, "TRAILER!!!", 0, b"");
+    entry(&mut bytes, 9, "dev/sda", 0o060600, b"");
+    entry(&mut bytes, 10, "TRAILER!!!", 0, b"");
     bytes
 }

@@ -57,7 +57,9 @@ impl Builder {
         for arg in &args { field(&mut recipe, arg); }
         self.scratch.create_directory(name).unwrap();
         let mut stage = self.scratch.open_directory(name).unwrap();
-        for stem in [name, module] {
+        let mut sources = vec![name, module];
+        if name == "init" { sources.push("recovery"); }
+        for stem in sources {
             let file = format!("{}.vva", stem);
             let mut source = self.source.open(&format!("src/{}", file)).unwrap();
             let bytes = source.read_to_end().unwrap();
@@ -90,14 +92,15 @@ impl Builder {
         }
         self.compiler.rewind().unwrap();
         let plan = system::system();
+        let storage = plan.storage.transition()?;
         let init = self.executable("init", "system")?;
         let viewer = self.executable(plan.reader.executable, "client")?;
         let editor = self.executable(plan.writer.executable, "client")?;
         let mut file = self.source.open("NOTICE").unwrap();
         let notice = store::install(&mut self.store, "NOTICE", 0o100644, &file.read_to_end().unwrap())?;
         let manifest = format!(
-            "valvaliaos generation 1\n{}{}init {}\n{} {}\n{} {}\nNOTICE {}\n",
-            plan.reader.describe(), plan.writer.describe(), init.id,
+            "valvaliaos generation 2\n{}{}storage {}\ninit {}\n{} {}\n{} {}\nNOTICE {}\n",
+            plan.reader.describe(), plan.writer.describe(), storage, init.id,
             plan.reader.executable, viewer.id, plan.writer.executable, editor.id, notice.id,
         );
         let generation = store::generation(&mut self.store, &manifest)?;

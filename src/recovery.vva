@@ -1,0 +1,214 @@
+// One disposable 1 MiB SCSI disk. Sectors 0 and 1 hold the fixture marker
+// and the commit state. Four live records start at 2, their V1 snapshot
+// at 6 and one V1 redo record at 10. The host checks the complete image.
+use crate::system::{self, Service, Storage, Replay};
+use std::sha256::digest;
+
+const LIVE: usize = 2;
+const SNAPSHOT: usize = 6;
+const REDO: usize = 10;
+const COUNT: usize = 4;
+
+struct Disk {
+    input: File,
+    output: File,
+}
+
+fn sector(input: &mut File, index: usize) -> [u8; 512] {
+    assert!(index <= REDO);
+    let offset = index * 512;
+    assert_eq!(input.seek(offset as i64, 0).unwrap(), offset);
+    let mut bytes = [0u8; 512];
+    let mut done = 0usize;
+    while done < bytes.len() {
+        let n = input.read(&mut bytes[done..]).unwrap();
+        assert!(n > 0);
+        done += n;
+    }
+    bytes
+}
+
+fn open(world: &mut World) -> Disk {
+    let mut devices = world.directory("/dev").unwrap();
+    let mut clock = world.clock();
+    let mut timer = world.readiness().unwrap();
+    let deadline = clock.nanoseconds().unwrap() + 5000000000usize;
+    let mut input = loop {
+        match devices.open("sda") {
+            Ok(file) => break file,
+            Err(_) => {
+                let now = clock.nanoseconds().unwrap();
+                assert!(now < deadline);
+                timer.wait(&mut clock, now + 20000000usize).unwrap();
+            }
+        }
+    };
+    // Require an explicit opt-in marker and size before any writable open.
+    assert_eq!(input.seek(0, 2).unwrap(), 1048576usize);
+    let mut marker = [0u8; 512];
+    let tag = b"valvaliaos disposable disk 1\n";
+    marker[..tag.len()].copy_from_slice(tag);
+    assert!(sector(&mut input, 0) == marker);
+    let output = devices.create("sda").unwrap();
+    Disk { input, output }
+}
+
+fn page(data: [u8; 4]) -> [u8; 512] {
+    let mut bytes = [0u8; 512];
+    bytes[..4].copy_from_slice(&data);
+    let checksum = digest(&bytes[..480]);
+    bytes[480..].copy_from_slice(&checksum);
+    bytes
+}
+
+fn encode(version: u8, index: usize, value: u8) -> [u8; 4] {
+    assert!(index < COUNT);
+    match version {
+        1 => [b'1', index as u8, b'=', value],
+        2 => [b'2', value ^ 0xa5u8, b'#', index as u8],
+        _ => panic!("unknown data version"),
+    }
+}
+
+impl Disk {
+    fn read(&mut self, index: usize) -> Result<[u8; 4], &'static str> {
+        let bytes = sector(&mut self.input, index);
+        let record = [bytes[0], bytes[1], bytes[2], bytes[3]];
+        if page(record) != bytes { return Err("damaged sector"); }
+        Ok(record)
+    }
+
+    fn write(&mut self, index: usize, data: [u8; 4]) {
+        assert!(index > 0 && index <= REDO);
+        let offset = index * 512;
+        assert_eq!(self.output.seek(offset as i64, 0).unwrap(), offset);
+        self.output.write_all(&page(data)).unwrap();
+        self.output.sync().unwrap();
+    }
+
+    fn state(&mut self, phase: u8) {
+        self.write(1, [b'S', phase, 0, 0]);
+    }
+
+    fn records(&mut self, start: usize, version: u8) -> [u8; COUNT] {
+        let mut values = [0u8; COUNT];
+        for index in 0usize..COUNT {
+            let record = self.read(start + index).unwrap();
+            let value = if version == 1 { record[3] } else { record[1] ^ 0xa5u8 };
+            assert!(record == encode(version, index, value));
+            values[index] = value;
+        }
+        values
+    }
+
+    fn save(&mut self, start: usize, values: &[u8; COUNT]) {
+        for index in 0usize..COUNT {
+            self.write(start + index, encode(1, index, values[index]));
+        }
+    }
+
+    fn report(&mut self, out: &mut Stdout, version: u8) {
+        let values = self.records(LIVE, version);
+        out.write(format!("valvalia: v{} records ", version).as_bytes());
+        out.write(&values);
+        out.write(b"\n");
+    }
+
+    // The only writer is stopped before the snapshot can be taken.
+    fn initialize(&mut self, world: &mut World, service: Service, out: &mut Stdout) {
+        for index in 1usize..REDO + 1 {
+            assert!(sector(&mut self.input, index) == [0u8; 512]);
+        }
+        self.save(LIVE, b"0a0Z");
+        let mut editor = crate::start(world, service);
+        let value = editor.request_edit(self.records(LIVE, 1)[0]);
+        self.write(LIVE, encode(1, 0, value));
+        self.state(b'1');
+        editor.confirm_edit(self.records(LIVE, 1)[0]);
+        out.write(b"valvalia: v1 editor acknowledged and stopped\n");
+    }
+
+    fn upgrade(&mut self, world: &mut World, service: Service, out: &mut Stdout) {
+        assert!(self.read(1).unwrap() == [b'S', b'1', 0, 0]);
+        let old = self.records(LIVE, 1);
+        self.save(SNAPSHOT, &old);
+        assert!(self.records(SNAPSHOT, 1) == old);
+        self.state(b'M');
+        let mut input = world.stdin();
+        for index in 0usize..COUNT {
+            self.write(LIVE + index, encode(2, index, old[index]));
+            if index + 1 == COUNT / 2 {
+                // Both tests use this path. The host either cuts power here
+                // or releases the barrier over the serial console.
+                out.write(b"valvalia: v2 converted 2/4\n");
+                let mut byte = [0u8; 1];
+                assert_eq!(input.read(&mut byte).unwrap(), 1usize);
+                assert_eq!(byte[0], b'y');
+            }
+        }
+        assert!(self.records(LIVE, 2) == old);
+        self.state(b'2');
+
+        // Accept exactly one new write. Commit the V1 replay record and
+        // V2 data before marking the update durable and replying.
+        let mut editor = crate::start(world, service);
+        let index = 2usize;
+        let value = editor.request_edit(old[index]);
+        self.write(REDO, encode(1, index, value));
+        self.write(LIVE + index, encode(2, index, value));
+        self.state(b'A');
+        editor.confirm_edit(self.records(LIVE, 2)[index]);
+        out.write(b"valvalia: v2 editor acknowledged and stopped\n");
+        self.report(out, 2);
+    }
+
+    fn restore(&mut self, out: &mut Stdout) -> Result<(), &'static str> {
+        let state = self.read(1)?;
+        let phase = state[1];
+        if state != [b'S', phase, 0, 0] { return Err("invalid state"); }
+        if phase == b'1' { return Ok(()); }
+        if phase != b'M' && phase != b'2' && phase != b'A' { return Err("unknown state"); }
+
+        // Validate every input before replacing any live sector. The
+        // snapshot remains intact until recovery itself has committed.
+        let mut values = self.records(SNAPSHOT, 1);
+        if phase == b'A' {
+            let change = match self.read(REDO) {
+                Ok(change) => change,
+                Err(_) => return Err("invalid replay"),
+            };
+            let index = change[1] as usize;
+            if index >= COUNT || change != encode(1, index, change[3]) {
+                return Err("invalid replay");
+            }
+            values[index] = change[3];
+        }
+        self.save(LIVE, &values);
+        assert!(self.records(LIVE, 1) == values);
+        self.state(b'1');
+        if phase == b'A' {
+            out.write(b"valvalia: v1 restored snapshot and replayed write\n");
+        } else {
+            out.write(b"valvalia: v1 restored snapshot\n");
+        }
+        Ok(())
+    }
+}
+
+pub fn boot(world: &mut World, out: &mut Stdout) {
+    let plan = system::system();
+    let mut disk = open(world);
+    match plan.storage {
+        Storage::V1 => {
+            if sector(&mut disk.input, 1) == [0u8; 512] {
+                disk.initialize(world, plan.writer, out);
+            } else if let Err(reason) = disk.restore(out) {
+                out.write(format!("valvalia: refused {}\n", reason).as_bytes());
+                return;
+            }
+            disk.report(out, 1);
+        }
+        Storage::V2(Some(Replay::V1)) => disk.upgrade(world, plan.writer, out),
+        Storage::V2(None) => panic!("no v1 replay path"),
+    }
+}

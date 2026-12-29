@@ -1,4 +1,5 @@
 mod system;
+mod recovery;
 use system::Service;
 
 struct Client {
@@ -52,6 +53,23 @@ impl Client {
         reply
     }
 
+    // The disk test uses the same editor protocol. Init delays the
+    // success reply until the record and its recovery path are durable.
+    fn request_edit(&mut self, original: u8) -> u8 {
+        assert!(self.service.writable);
+        assert_eq!(self.receive(), b'?');
+        self.replies.write_all(&[original]).unwrap();
+        assert_eq!(self.receive(), b'!');
+        self.receive()
+    }
+
+    fn confirm_edit(mut self, current: u8) {
+        self.replies.write_all(b"+").unwrap();
+        assert_eq!(self.receive(), b'?');
+        self.replies.write_all(&[current]).unwrap();
+        self.finish(b'E');
+    }
+
     fn interrupt(mut self) -> Service {
         self.child.terminate().unwrap();
         assert_eq!(self.child.wait().unwrap(), 137i64);
@@ -64,15 +82,11 @@ impl Client {
     }
 }
 
-pub fn main(mut world: World) {
-    let mut stop = world.stop().unwrap();
-    assert_eq!(stop.target().unwrap(), 1u32);
-    let mut console = world.stdout();
-    console.write(b"valvalia: init pid 1\n");
+fn probes(world: &mut World, console: &mut Stdout) {
     let plan = system::system();
     let mut data = world.directory("/data").unwrap();
-    let mut reader = start(&mut world, plan.reader);
-    let mut writer = start(&mut world, plan.writer);
+    let mut reader = start(world, plan.reader);
+    let mut writer = start(world, plan.writer);
 
     // Schedule the probes so both clients read the original value before
     // the first successful replacement. Each client also checks every reply.
@@ -86,7 +100,7 @@ pub fn main(mut world: World) {
     assert_eq!(writer.serve(&mut data), b'0');
     let service = writer.interrupt();
     assert!(reader.child.try_wait().unwrap().is_none());
-    let mut writer = start(&mut world, service);
+    let mut writer = start(world, service);
     assert_eq!(writer.serve(&mut data), b'0');
     assert!(reader.child.try_wait().unwrap().is_none());
     console.write(b"valvalia: reaped editor 137, restarted editor, viewer still running\n");
@@ -98,6 +112,19 @@ pub fn main(mut world: World) {
     assert_eq!(reader.serve(&mut data), b'1');
     reader.finish(b'V');
     console.write(b"valvalia: reader saw 1, both children exited 0\n");
+}
+
+pub fn main(mut world: World) {
+    let mut stop = world.stop().unwrap();
+    assert_eq!(stop.target().unwrap(), 1u32);
+    let mut console = world.stdout();
+    console.write(b"valvalia: init pid 1\n");
+    let args = world.args();
+    if args.len() == 1 && args[0].as_slice() == b"scratch" {
+        recovery::boot(&mut world, &mut console);
+    } else {
+        probes(&mut world, &mut console);
+    }
 
     // PID 1 must remain alive until the test host stops this disposable VM.
     let mut clock = world.clock();

@@ -49,12 +49,37 @@ single writer and trusted local inputs. Its checks detect damage. Anyone
 with write access can replace both objects and checksums. The test removes
 its temporary stores on exit.
 
+## Interrupted upgrades
+
+The [recovery test](src/recovery.vva) uses the same editor, a 1 MiB
+disposable virtual disk and two generations built from the declaration.
+The builder refuses a new format without a way to replay writes in the
+old format. The host chooses which initramfs to boot each time.
+
+- Version 1 writes four records and waits for the editor to exit.
+- Version 2 takes a snapshot and starts converting records in place.
+  After two records the host kills QEMU. Version 1 boots on the same
+  disk, restores the snapshot and checks all four records.
+- The host repeats the conversion and allows it to finish. Before
+  acknowledging the next write, init syncs a version 1 replay record,
+  the version 2 update and the commit marker. The host kills QEMU again.
+  Version 1 restores the snapshot with the new write applied. It boots
+  once more to check that the recovered data persists.
+- On a separate copy, version 1 refuses a damaged replay record and leaves
+  the entire disk unchanged.
+
+The host compares the complete disk image after each boot. This covers
+two specific interruption points and a single new write. It does not
+test torn sectors, host power loss, concurrent writers or automatic
+selection of a boot generation.
+
 ## Reproduce the test
 
 Use x86-64 Linux with Git, Bash, gzip, Python 3.10 or later and
 `qemu-system-x86_64` with software emulation. Supply a readable x86-64
-Linux kernel with initramfs and serial console support. The first run
-used QEMU 8.2.2 and Linux 6.8.0-151-generic.
+Linux kernel with initramfs, serial console, VirtIO PCI, VirtIO SCSI and
+SCSI disk support built in. The test uses QEMU 8.2.2 and Linux
+6.8.0-151-generic. See the [QEMU guide](https://lkjsxc.github.io/valvaliaos/).
 
 From this checkout, build the [pinned compiler](https://github.com/lkjsxc/valvalia/tree/87425776e8f31e7b61490e3d5f399c068014e1be)
 or set `VALVALIA_COMPILER` to an existing copy. The check verifies its digest.
@@ -75,13 +100,13 @@ export VALVALIA_KERNEL="/boot/vmlinuz-$(uname -r)"
 ./check
 ```
 
-Set `VALVALIA_QEMU` to select another QEMU executable. The boot timeout
+Set `VALVALIA_QEMU` to select another QEMU executable. The per-boot timeout
 defaults to 180 seconds. Set `VALVALIA_BOOT_TIMEOUT` to allow more time.
-A successful check ends with `1/1 restart, 2/2 services, 1/1 VM`.
+A successful check ends with `2/2 recovery refusals, 2/2 power cuts, 8/8 boots`.
 
 ## Not yet
 
 - Recipes for external packages or a shared store
-- Upgrades and rollback of persistent data
+- General rollback across multiple writes or arbitrary migrations
 - Booting on real hardware and installation from an ISO image
 - A graphical interface and a ready-made user environment

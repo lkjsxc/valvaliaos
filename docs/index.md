@@ -6,8 +6,9 @@ title: Run ValvaliaOS in QEMU
 
 [ValvaliaOS](https://github.com/lkjsxc/valvaliaos) uses the Linux kernel.
 The declaration, builder, local store, initramfs packer, init process and
-two services are written in valvalia. The guest runs entirely in memory
-and has no network or disk. It contains no Nix or shell.
+two services are written in valvalia. The first guest boots without a disk.
+The recovery test uses a temporary disk image. No guest has network
+access, Nix or a shell.
 
 ## Read the declaration
 
@@ -25,6 +26,7 @@ pub fn system() -> System {
     System {
         reader: service(viewer.out, guest, read(Notes), change.reader),
         writer: service(editor.out, author, read_write(Notes), change.writer),
+        storage: Storage::V1,
     }
 }
 ```
@@ -35,8 +37,10 @@ by their pipes and owns the file. These user names are local to init.
 ## Boot a test guest
 
 On x86-64 Linux, install Git, Bash, gzip, Python 3.10 or later and
-`qemu-system-x86_64`. Use a readable x86-64 Linux kernel with initramfs
-and serial console support. Adjust the kernel path below if needed.
+`qemu-system-x86_64`. Use a readable x86-64 Linux kernel with initramfs,
+serial console, VirtIO PCI, VirtIO SCSI and SCSI disk support built in.
+The test uses QEMU 8.2.2 and Linux 6.8.0-151-generic. Adjust the kernel
+path below if needed.
 
 ```sh
 git clone https://github.com/lkjsxc/valvaliaos.git
@@ -71,6 +75,45 @@ Init kills the first editor after its initial read and waits for it.
 The status 137 records that termination. The replacement editor and the
 original viewer both exit successfully. The test stops QEMU automatically.
 
+## Follow the two interrupted upgrades
+
+The same command also runs seven boots with a 1 MiB virtual disk. Each
+guest has one CPU and 512 MiB of memory. The test creates the disk
+image in a temporary directory and removes it when the test ends.
+The host selects the generation for each boot.
+
+The builder first refuses `Storage::V2(None)`. The proposed format
+has no replay path. With `Storage::V2(Some(Replay::V1))`, the builder
+keeps the original generation and produces a new initramfs.
+
+1. The original editor writes to the disk, reads back its change and
+   exits. The four single-byte records now read `1a0Z`.
+2. The new generation saves a snapshot and converts two of the four
+   records in place. The host kills QEMU at that point.
+3. The original generation boots on the same disk. It restores the
+   snapshot and reads back `1a0Z`.
+4. The host repeats the upgrade and lets the conversion finish. Init
+   syncs an old-format replay record, the new data and a commit marker
+   before replying to the editor. The editor verifies the reply and
+   the updated value. The host kills QEMU again.
+5. On a copy of the disk with a damaged replay record, the original
+   generation refuses recovery without changing the disk.
+6. On the intact disk the original generation restores the snapshot
+   with the acknowledged write applied. Look for these two lines.
+
+```text
+valvalia: v1 restored snapshot and replayed write
+valvalia: v1 records 1a1Z
+```
+
+7. One more boot reads `1a1Z` again. The host compares all disk bytes
+   against an independent expectation after every boot.
+
+A successful check ends with `2/2 recovery refusals, 2/2 power cuts, 8/8 boots`.
+These are two specific QEMU process interruptions. They cover a single
+writer and one replay record. Host power loss, torn sectors and automatic
+boot selection remain untested.
+
 ## Try a refused edit
 
 Make a temporary copy in which only the viewer's request changes.
@@ -90,5 +133,6 @@ sed 's/let change = keep_grants();/let change = allow_reader_write();/' target/r
 ```
 
 The second check passes. Neither command boots the edited system.
-The test covers the declared pair of services. It does not provide
-persistent storage, rollback, a hardware installer or a desktop.
+The test covers the declared pair of services. A general rollback
+mechanism, hardware installation, a ready-made environment and a
+graphical interface are still future work.

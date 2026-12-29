@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the declaration, store and supervisor in one diskless Linux guest."""
+"""Check the declaration, store, supervisor and recovery in disposable Linux guests."""
 import hashlib
 import os
 from pathlib import Path
@@ -69,7 +69,8 @@ def recipe_key(source, name):
         args.extend(["--grant", "input", "--grant", "output"])
     args.extend(["-o", f"scratch/{name}/program"])
     fields = [COMPILER_SHA256, name, *args]
-    for stem in (name, "system" if name == "init" else "client"):
+    sources = ("init", "system", "recovery") if name == "init" else (name, "client")
+    for stem in sources:
         file = f"{stem}.vva"
         fields.extend([file, digest((source / "src" / file).read_bytes())])
     recipe = b"valvaliaos recipe 1\n"
@@ -90,12 +91,13 @@ def snapshot(store):
 PROGRAMS = ("init", "viewer", "editor")
 
 
-def run_builder(work, store, source, label, *, reuse=(), refusal=None):
+def run_builder(work, store, source, label, *, reuse=(), refusal=None,
+                builder="builder", storage=b"v1"):
     attempt = work / label
     scratch = attempt / "scratch"
     scratch.mkdir(parents=True)
     env = dict(os.environ, VALVALIA_SOURCE=str(source), VALVALIA_STORE=str(store))
-    result = subprocess.run([work / "builder"], env=env, cwd=attempt,
+    result = subprocess.run([work / builder], env=env, cwd=attempt,
                             capture_output=True, timeout=240)
     log = result.stderr.decode()
     print(f"{label}\n{log}", end="", flush=True)
@@ -127,7 +129,7 @@ def run_builder(work, store, source, label, *, reuse=(), refusal=None):
         if object_id(name, files[name]) != oid:
             raise AssertionError(f"wrong object name for {name}")
         expected_log += f"{verb} {name} {key} {oid}\n"
-    manifest = b"valvaliaos generation 1\n" + PLAN
+    manifest = b"valvaliaos generation 2\n" + PLAN + b"storage " + storage + b"\n"
     for name in (*PROGRAMS, "NOTICE"):
         oid = object_id(name, files[name])
         expected[f"object-{oid}"] = files[name]
@@ -145,16 +147,21 @@ def run_builder(work, store, source, label, *, reuse=(), refusal=None):
     return result.stdout
 
 
+def build_builder(compiler, work, source, name):
+    tools = work / "tools"
+    grants = ["source=env:VALVALIA_SOURCE", "store=env:VALVALIA_STORE", "scratch=scratch",
+              f"tools={tools}", "children", "temps", "log", "out", "status"]
+    flags = [part for grant in grants for part in ("--grant", grant)]
+    subprocess.run([compiler, "build", source / "src" / "build.vva", *flags, "-o", work / name],
+                   check=True, timeout=120)
+
+
 def check_store(compiler, work):
     tools = work / "tools"
     tools.mkdir()
     shutil.copyfile(compiler, tools / "valvalia")
     (tools / "valvalia").chmod(0o500)
-    grants = ["source=env:VALVALIA_SOURCE", "store=env:VALVALIA_STORE", "scratch=scratch",
-              f"tools={tools}", "children", "temps", "log", "out", "status"]
-    flags = [part for grant in grants for part in ("--grant", grant)]
-    subprocess.run([compiler, "build", SRC / "build.vva", *flags, "-o", work / "builder"],
-                   check=True, timeout=120)
+    build_builder(compiler, work, ROOT, "builder")
     first, second = work / "first", work / "second"
     first.mkdir()
     second.mkdir()
@@ -208,7 +215,7 @@ def check_store(compiler, work):
 def verify_archive(data, files):
     # Independently decode the exact archive passed to Linux.
     expected = {"dev": (0o40755, b""), "dev/console": (0o20600, b""),
-                "data": (0o40700, b""), "data/notes": (0o100600, b"0"),
+                "dev/sda": (0o60600, b""), "data": (0o40700, b""), "data/notes": (0o100600, b"0"),
                 "NOTICE": (0o100644, (ROOT / "NOTICE").read_bytes())}
     for name in PROGRAMS:
         expected[name] = (0o100755, files[name])
@@ -234,16 +241,63 @@ def verify_archive(data, files):
             raise ValueError(f"wrong mode or content for {name}")
         if name == "dev/console" and fields[9:11] != [5, 1]:
             raise ValueError("wrong console device")
+        if name == "dev/sda" and fields[9:11] != [8, 0]:
+            raise ValueError("wrong scratch device")
 
 
-def boot(qemu, kernel, archive):
+def generations(compiler, work, original):
+    # Build two declarations against the original store. First omit the
+    # replay path, then supply it. Both edits touch only the storage field.
+    store = work / "first"
+    before = snapshot(store)
+    (work / "tools" / "valvalia").chmod(0o500)
+    source = work / "upgrade"
+    shutil.copytree(SRC, source / "src")
+    shutil.copyfile(ROOT / "NOTICE", source / "NOTICE")
+    system = source / "src" / "system.vva"
+    base = system.read_text()
+    system.write_text(replace(base, "storage: Storage::V1,", "storage: Storage::V2(None),"))
+    build_builder(compiler, work, source, "no-replay")
+    run_builder(work, store, source, "refuse-upgrade", builder="no-replay",
+                refusal="no v1 replay path")
+    if snapshot(store) != before or any((work / "refuse-upgrade" / "scratch").iterdir()):
+        raise AssertionError("started an upgrade without a replay path")
+
+    system.write_text(replace(base, "storage: Storage::V1,",
+                              "storage: Storage::V2(Some(Replay::V1)),"))
+    build_builder(compiler, work, source, "upgrade-builder")
+    new = run_builder(work, store, source, "build-upgrade", reuse=("viewer", "editor"),
+                      builder="upgrade-builder", storage=b"v2 replay-v1")
+    after = snapshot(store)
+    if (new == original.read_bytes() or len(after) != len(before) + 3
+            or any(after.get(k) != v for k, v in before.items())):
+        raise AssertionError("expected a new init, recipe and generation with old files intact")
+    candidate = work / "upgrade.cpio"
+    candidate.write_bytes(new)
+    print(f"upgrade initramfs {digest(new)}", flush=True)
+    return candidate
+
+
+MIDPOINT = b"valvalia: v2 converted 2/4\n"
+
+
+def boot(qemu, kernel, archive, expected=SERIAL, *, disk=None, proceed=False, cut=False):
+    args = "console=ttyS0,115200 rdinit=/init quiet panic=1"
     command = [qemu, "-no-user-config", "-nodefaults", "-accel", "tcg", "-cpu", "max",
                "-smp", "1", "-m", "512M", "-display", "none", "-monitor", "none",
                "-serial", "stdio", "-nic", "none", "-no-reboot", "-kernel", kernel,
-               "-initrd", archive, "-append", "console=ttyS0,115200 rdinit=/init quiet panic=1"]
+               "-initrd", archive]
+    if disk is not None:
+        args += " scsi_mod.scan=sync -- scratch"
+        image = str(disk).replace(",", ",,")
+        command += ["-device", "virtio-scsi-pci,id=scsi",
+                    "-drive", f"if=none,id=notes,format=raw,cache=writeback,file={image}",
+                    "-device", "scsi-hd,bus=scsi.0,drive=notes"]
+    command += ["-append", args]
     deadline = time.monotonic() + int(os.environ.get("VALVALIA_BOOT_TIMEOUT", "180"))
     log = bytearray()
-    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    released = False
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT) as vm, selectors.DefaultSelector() as poll:
         try:
             poll.register(vm.stdout, selectors.EVENT_READ)
@@ -252,19 +306,95 @@ def boot(qemu, kernel, archive):
                 if not chunk:
                     break
                 log.extend(chunk.replace(b"\r", b""))
-                if SERIAL in log:
-                    print(SERIAL.decode(), end="", flush=True)
+                if proceed and not released and MIDPOINT in log:
+                    vm.stdin.write(b"y\n")
+                    vm.stdin.flush()
+                    released = True
+                if expected in log and b"valvalia: init pid 1\n" in log:
+                    if released != proceed:
+                        raise AssertionError("upgrade skipped the migration barrier")
+                    if cut:
+                        vm.kill()
+                        if vm.wait(timeout=5) != -signal.SIGKILL:
+                            raise AssertionError("guest escaped the requested power cut")
+                    print(log[log.index(b"valvalia: init pid 1"):].decode(errors="replace"),
+                          end="", flush=True)
                     return
                 if time.monotonic() >= deadline or len(log) > 1_000_000:
                     break
             raise RuntimeError("guest did not complete\n" + log[-4096:].decode(errors="replace"))
         finally:
-            vm.terminate()
-            try:
-                vm.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                vm.kill()
-                vm.wait()
+            if vm.poll() is None:
+                vm.terminate()
+                try:
+                    vm.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    vm.kill()
+                    vm.wait()
+
+
+def sector(data):
+    payload = data.ljust(480, b"\0")
+    return payload + hashlib.sha256(payload).digest()
+
+
+def record(index, value, version=1):
+    if version == 1:
+        return sector(bytes([ord("1"), index, ord("="), value]))
+    return sector(bytes([ord("2"), value ^ 0xa5, ord("#"), index]))
+
+
+def check_recovery(qemu, kernel, work, original, upgrade):
+    # Nothing on the host writes recovery data to the test disk. Construct
+    # a separate expected image and compare every sector after each boot.
+    disk = work / "scratch.raw"
+    marker = b"valvaliaos disposable disk 1\n"
+    disk.write_bytes(marker.ljust(1 << 20, b"\0"))
+    initial = b"1a0Z"
+    updated = b"1a1Z"
+    saved = b"".join(record(i, v) for i, v in enumerate(initial))
+
+    def compare(phase, values, *, converted=0, snapshot=True, replay=False):
+        header = marker.ljust(512, b"\0") + sector(b"S" + phase + b"\0\0")
+        live = b"".join(record(i, v, 2 if i < converted else 1) for i, v in enumerate(values))
+        image = header + live
+        if snapshot:
+            image += saved
+        if replay:
+            image += record(2, updated[2])
+        expected = image.ljust(1 << 20, b"\0")
+        actual = disk.read_bytes()
+        if actual != expected:
+            differing = next((i // 512 for i, (a, b) in enumerate(zip(actual, expected))
+                              if a != b), "length")
+            raise AssertionError(f"state {phase!r} differs at sector {differing}")
+        print(f"disk matched {digest(actual)}", flush=True)
+
+    boot(qemu, kernel, original, b"valvalia: v1 editor acknowledged and stopped\n"
+         b"valvalia: v1 records 1a0Z\n", disk=disk)
+    compare(b"1", initial, snapshot=False)
+    boot(qemu, kernel, upgrade, MIDPOINT, disk=disk, cut=True)
+    compare(b"M", initial, converted=2)
+    boot(qemu, kernel, original, b"valvalia: v1 restored snapshot\n"
+         b"valvalia: v1 records 1a0Z\n", disk=disk)
+    compare(b"1", initial)
+
+    boot(qemu, kernel, upgrade, b"valvalia: v2 editor acknowledged and stopped\n"
+         b"valvalia: v2 records 1a1Z\n", disk=disk, proceed=True, cut=True)
+    compare(b"A", updated, converted=4, replay=True)
+    # A damaged redo record must never cause a silent return to older data.
+    broken = work / "broken.raw"
+    data = bytearray(disk.read_bytes())
+    data[10 * 512 + 3] ^= 1
+    broken.write_bytes(data)
+    boot(qemu, kernel, original, b"valvalia: refused invalid replay\n", disk=broken)
+    if broken.read_bytes() != data:
+        raise AssertionError("recovery wrote to a disk with an invalid replay record")
+    boot(qemu, kernel, original, b"valvalia: v1 restored snapshot and replayed write\n"
+         b"valvalia: v1 records 1a1Z\n", disk=disk)
+    compare(b"1", updated, replay=True)
+    boot(qemu, kernel, original, b"valvalia: v1 records 1a1Z\n", disk=disk)
+    compare(b"1", updated, replay=True)
 
 
 def main():
@@ -280,7 +410,9 @@ def main():
         check_plan(compiler, work)
         archive = check_store(compiler, work)
         print(f"initramfs {hashlib.sha256(archive.read_bytes()).hexdigest()}", flush=True)
+        upgrade = generations(compiler, work, archive)
         boot(qemu, kernel, archive)
+        check_recovery(qemu, kernel, work, archive, upgrade)
 
 
 def terminate(signum, frame):
@@ -295,4 +427,5 @@ if __name__ == "__main__":
         print(f"System check failed during plan, build or boot ({type(error).__name__})", flush=True)
         raise
     print("System check complete, 3/3 grant and package refusals, 2/2 plan engines, "
-          "2/2 clean builds, 3/3 store refusals, 1/1 restart, 2/2 services, 1/1 VM")
+          "2/2 clean builds, 3/3 store refusals, 1/1 restart, 2/2 services, "
+          "2/2 recovery refusals, 2/2 power cuts, 8/8 boots")

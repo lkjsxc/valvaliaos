@@ -10,12 +10,27 @@ pub fn system() -> System {
     System {
         reader: service(viewer.out, guest, read(Notes), change.reader),
         writer: service(editor.out, author, read_write(Notes), change.writer),
+        storage: Storage::V1,
     }
 }
 
 pub struct System {
     pub reader: Service,
     pub writer: Service,
+    pub storage: Storage,
+}
+
+pub enum Replay { V1 }
+pub enum Storage { V1, V2(Option<Replay>) }
+
+impl Storage {
+    pub fn transition(&self) -> Result<&'static str, &'static str> {
+        match self {
+            Storage::V1 => Ok("v1"),
+            Storage::V2(Some(Replay::V1)) => Ok("v2 replay-v1"),
+            Storage::V2(None) => Err("no v1 replay path"),
+        }
+    }
 }
 
 pub struct Service {
