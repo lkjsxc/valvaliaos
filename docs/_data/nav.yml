@@ -1,0 +1,24 @@
+# The order here sets the menu and the previous and next links. A page that
+# does not exist yet is left out, so a later step only has to add its file.
+- title: Start here
+  pages:
+    - { url: /, name: Overview }
+    - { url: /setup.html, name: Set up and run the check }
+    - { url: /install.html, name: Install in QEMU }
+- title: Guides
+  pages:
+    - { url: /declaration.html, name: Declare a system }
+    - { url: /console.html, name: Use the console }
+    - { url: /network.html, name: Connect to a test network }
+    - { url: /program.html, name: Run a Linux program }
+- title: Reference
+  pages:
+    - { url: /fields.html, name: Declaration fields }
+    - { url: /commands.html, name: Console commands }
+- title: How it works
+  pages:
+    - { url: /design.html, name: From description to disk }
+    - { url: /upgrades.html, name: Interrupted upgrades }
+- title: Status
+  pages:
+    - { url: /limits.html, name: What is not proven }

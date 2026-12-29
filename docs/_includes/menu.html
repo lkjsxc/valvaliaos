@@ -1,0 +1,14 @@
+<ul class="menu">
+{%- for group in site.data.nav %}
+  <li><span class="group">{{ group.title }}</span>
+    <ul>
+    {%- for item in group.pages %}
+      {%- assign target = site.pages | where: "url", item.url | first %}
+      {%- if target %}
+      <li><a href="{{ item.url | relative_url }}"{% if item.url == page.url %} aria-current="page"{% endif %}>{{ item.name }}</a></li>
+      {%- endif %}
+    {%- endfor %}
+    </ul>
+  </li>
+{%- endfor %}
+</ul>

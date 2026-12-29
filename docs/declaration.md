@@ -1,5 +1,6 @@
 ---
 title: Declare a ValvaliaOS system
+description: Change the services, home and boot settings, preview the result and install it
 ---
 
 # Declare a ValvaliaOS system
@@ -19,8 +20,7 @@ description. ValvaliaOS runs in QEMU only for now.
 
 ## Change the system
 
-Follow the [setup instructions](./#boot-a-test-guest) through the two
-`export` commands. Then start from the
+[Set up the compiler and paths](setup.html) first. Then start from the
 [example selection](https://github.com/lkjsxc/valvaliaos/blob/main/examples/selection.vva).
 
 ```sh
@@ -93,22 +93,9 @@ apply it to an installed system yet.
 
 ## What you can declare
 
-| Field | Value |
-|---|---|
-| `reader.executable`, `writer.executable` | Program name in the guest. The two must differ. |
-| `reader.user`, `writer.user` | User name within the supervisor. The two must differ. The writer's user owns the home. |
-| `defaults.allow_viewer_to_replace_notes()` | Lets the reader replace `notes` as well as read it. |
-| `home.prompt` | One line of 1 to 40 characters. |
-| `home.greeting` | Text shown when the console starts. |
-| `home.aliases` | One `NAME = COMMAND` per line. |
-| `home.startup` | Up to 10 commands to run when the console starts, one per line. |
-| `home.extra` | More home files. The limit is 32 files including the four settings. |
-| `boot.quiet` | `true` hides most kernel messages on the serial port. |
-| `boot.panic_seconds` | Seconds before a restart after a kernel panic, 0 to 600. With 0 it does not restart. The QEMU command in the guide exits instead of restarting. |
-
-The declaration also holds the loader, the installer, the disk layout and the
-storage versions. This version accepts only their defaults, and the preview
-refuses other values.
+You can change the program names, users and access of the two services, the console
+settings, the home files and two boot settings. [Declaration fields](fields.html)
+lists each field with its rules.
 
 ## When a selection is refused
 

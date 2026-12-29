@@ -15,7 +15,9 @@ installer, BIOS loader, disk layout, two generations and an imported
 [home profile](src/profile.vva).
 
 [Install in QEMU](https://lkjsxc.github.io/valvaliaos/install.html)
-to try the bootable ISO with a disposable 32 MiB virtual disk.
+to try the bootable ISO with a disposable 32 MiB virtual disk. The
+[guide](https://lkjsxc.github.io/valvaliaos/) also covers the console, every
+setting, the design and [what is not proven](https://lkjsxc.github.io/valvaliaos/limits.html).
 
 ## Declare a system
 
@@ -37,7 +39,7 @@ fields. A new selection needs a new installation on a blank disk.
 
 ## Work on the console
 
-[Try the console](https://lkjsxc.github.io/valvaliaos/install.html#use-the-console)
+[Try the console](https://lkjsxc.github.io/valvaliaos/console.html)
 on the installed disk. The version 1 supervisor runs the [shell](src/console.vva)
 and [line editor](src/lines.vva) after the service checks. The console
 operates on text files under `/home/author`. It runs built-in commands only.
@@ -147,7 +149,7 @@ Use x86-64 Linux with Git, Bash, gzip, GNU binutils, GNU coreutils
 and `qemu-system-x86_64` with SeaBIOS and software emulation.
 Supply a readable x86-64 Linux bzImage with initramfs, serial console,
 VirtIO PCI, VirtIO SCSI and SCSI disk support built in. The test uses QEMU 8.2.2 and Linux
-6.8.0-151-generic. See the [QEMU guide](https://lkjsxc.github.io/valvaliaos/).
+6.8.0-151-generic. See the [setup guide](https://lkjsxc.github.io/valvaliaos/setup.html).
 
 From this checkout, build the [pinned compiler](https://github.com/lkjsxc/valvalia/tree/87425776e8f31e7b61490e3d5f399c068014e1be)
 or set `VALVALIA_COMPILER` to an existing copy. The check verifies its digest.

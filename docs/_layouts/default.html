@@ -1,0 +1,93 @@
+{%- comment -%}
+The page heading, the contents list and the heading links all come from the
+Markdown headings. The site uses no JavaScript.
+{%- endcomment -%}
+{%- assign halves = content | split: "</h1>" -%}
+{%- assign body = content | remove_first: halves[0] | remove_first: "</h1>" -%}
+{%- assign parts = body | split: '<h2 id="' -%}
+{%- assign section = "" -%}
+{%- assign previous = nil -%}
+{%- assign next = nil -%}
+{%- assign last = nil -%}
+{%- assign found = false -%}
+{%- for group in site.data.nav -%}
+  {%- for item in group.pages -%}
+    {%- assign target = site.pages | where: "url", item.url | first -%}
+    {%- unless target -%}{%- continue -%}{%- endunless -%}
+    {%- if found and next == nil -%}{%- assign next = item -%}{%- endif -%}
+    {%- if item.url == page.url -%}
+      {%- assign found = true -%}
+      {%- assign previous = last -%}
+      {%- assign section = group.title -%}
+    {%- endif -%}
+    {%- assign last = item -%}
+  {%- endfor -%}
+{%- endfor -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% if page.url == "/" %}ValvaliaOS guide{% else %}{{ page.title }} | ValvaliaOS{% endif %}</title>
+<meta name="description" content="{{ page.description | default: site.description | escape }}">
+<link rel="canonical" href="{{ page.url | absolute_url }}">
+<meta property="og:title" content="{{ page.title | escape }}">
+<meta property="og:description" content="{{ page.description | default: site.description | escape }}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{{ page.url | absolute_url }}">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}?v={{ site.github.build_revision }}">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header>
+  <a class="name" href="{{ '/' | relative_url }}">ValvaliaOS</a>
+  <a href="https://github.com/lkjsxc/valvaliaos">Source on GitHub</a>
+</header>
+<details class="phone-menu">
+  <summary>All pages</summary>
+  <nav aria-label="All pages">{% include menu.html %}</nav>
+</details>
+<div class="frame">
+<nav class="side" aria-label="Pages">{% include menu.html %}</nav>
+<main id="content">
+{% unless page.url == "/" %}<p class="section">{{ section }}</p>{% endunless %}
+{{ halves[0] }}</h1>
+{%- if parts.size > 2 %}
+<nav class="toc" aria-labelledby="toc-title">
+<p id="toc-title">On this page</p>
+<ul>
+{%- for part in parts offset: 1 %}
+{%- assign id = part | split: '"' | first %}
+{%- assign mark = id | append: '">' %}
+<li><a href="#{{ id }}">{{ part | split: "</h2>" | first | remove_first: mark }}</a></li>
+{%- endfor %}
+</ul>
+</nav>
+{%- endif %}
+<div class="text">
+{{ parts[0] }}
+{%- for part in parts offset: 1 -%}
+{%- assign id = part | split: '"' | first -%}
+{%- assign mark = id | append: '">' -%}
+{%- assign title = part | split: "</h2>" | first | remove_first: mark -%}
+<h2 id="{{ id }}">{{ title }} <a class="anchor" href="#{{ id }}" aria-label="Link to {{ title | strip_html | escape }}">#</a></h2>
+{{- part | split: "</h2>" | last -}}
+{%- endfor -%}
+</div>
+<nav class="turn" aria-label="Previous and next page">
+{%- if previous %}
+<a class="previous" rel="prev" href="{{ previous.url | relative_url }}"><span>Previous</span> {{ previous.name }}</a>
+{%- endif %}
+{%- if next %}
+<a class="next" rel="next" href="{{ next.url | relative_url }}"><span>Next</span> {{ next.name }}</a>
+{%- endif %}
+</nav>
+</main>
+</div>
+<footer>
+<p>ValvaliaOS is a test system for QEMU. <a href="{{ '/limits.html' | relative_url }}">What is not proven</a>.
+<a href="https://github.com/lkjsxc/valvaliaos/blob/main/docs/{{ page.path }}">Source of this page</a>.</p>
+</footer>
+</body>
+</html>

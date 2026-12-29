@@ -1,5 +1,6 @@
 ---
 title: Use the ValvaliaOS console
+description: Keep notes, change the settings and move your home to a new installation
 ---
 
 # Use the ValvaliaOS console
@@ -42,6 +43,7 @@ Dropped line 1 of todo: Review the service list
 
 `note` adds a line to the file `inbox` in the same way. `find` searches all files.
 For longer changes, use `edit todo`. Type `.help` in the editor for its commands.
+[Console commands](commands.html) lists every command.
 
 ## Change the settings
 

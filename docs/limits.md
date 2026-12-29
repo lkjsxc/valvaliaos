@@ -1,0 +1,49 @@
+---
+title: What is not proven
+description: What the ValvaliaOS tests show, where they stop and what is not available
+---
+
+# What is not proven
+
+ValvaliaOS is a test system. Use it only in QEMU with a disposable virtual disk. This page
+separates what the [check](setup.html) tests from what nobody has shown yet.
+
+## What the check tests
+
+| Subject | Test |
+|---|---|
+| Access rules | The compiler refuses access that is not approved. The running init denies the viewer's write. |
+| Repeatable builds | Two separate builds give identical programs, ISOs and installed disks. |
+| Damaged builds | A damaged or missing file in the store stops the build. |
+| Safe installation | The installer refuses a disk with a single nonzero byte. |
+| Service restart | Init replaces a stopped editor while the viewer keeps running. |
+| Upgrades | Version 1 recovers after [two interrupted upgrades](upgrades.html). It refuses a damaged replay record. |
+| Home | Edits, restored defaults and the reset of a damaged home are checked after restarts. |
+
+For a selection with other services or home files, the check boots two installations and
+reads back every declared file. The upgrade tests run only with the default services and home files. The prompt and boot settings may differ.
+
+The host compares the whole disk with an independent expectation after each boot.
+
+## Where the tests stop
+
+- **Real hardware and UEFI.** Only BIOS boot in QEMU has been tested.
+- **Power loss.** The tests stop the QEMU process. They do not cut power or leave a
+  sector half written.
+- **Interrupted home changes.** One interrupted change can make all saved edits unreadable.
+- **Failure at the start of an upgrade.** A stop before version 2 resets the version
+  selector is untested.
+- **Isolation of services.** Init decides about requests on its own pipes. The services do not run
+  under separate Linux accounts, so the test does not show that Linux would stop a hostile program.
+- **Trust in the store.** Digests detect damage. Someone who can write to the store can
+  replace both a file and its digest.
+- **Other computers.** The result depends on the kernel that you supply. The test uses QEMU 8.2.2 and the
+  Ubuntu kernel 6.8.0-151-generic.
+
+## What is not available
+
+- A network connection in the guest
+- Packages from other projects or a shared package store
+- Applying a new selection to an installed system
+- General rollback and other data migrations
+- A graphical interface

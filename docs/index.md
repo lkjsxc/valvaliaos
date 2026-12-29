@@ -1,142 +1,54 @@
 ---
-title: Run ValvaliaOS in QEMU
+title: ValvaliaOS
+description: A small Linux system described in one language, with its own init, installer and console
 ---
 
-# Run ValvaliaOS in QEMU
+# ValvaliaOS
 
-[ValvaliaOS](https://github.com/lkjsxc/valvaliaos) uses the Linux kernel.
-The declaration, builder, local store, initramfs packer, init process,
-services, console and editor are written in valvalia. The system boots
-from a temporary disk after installation from an ISO. No guest has
-network access or Nix.
+ValvaliaOS builds a small Linux system from one description written in
+[valvalia](https://github.com/lkjsxc/valvalia). The description covers the
+services, what each may access, the files in the user's home, the boot settings
+and the disk. Like NixOS, it describes the whole system in one language. It
+contains no Nix, NixOS or systemd.
 
-[Install ValvaliaOS in QEMU](install.html) to keep the ISO and try
-the installer and [serial console](install.html#use-the-console) yourself.
-[Declare a system](declaration.html) to change its services, home and
-boot settings.
-The check below runs the whole sequence for you.
-
-## Read the declaration
-
-The [defaults function](https://github.com/lkjsxc/valvaliaos/blob/main/src/system.vva)
-pairs each executable with a user and a request for access to the same note.
+The init process, services, console, builder and installer are written in
+valvalia. The kernel is Linux. The system runs in QEMU for now, and the guest has
+no network.
 
 ```rust
-pub fn defaults() -> System {
-    let viewer = package("viewer");
-    let editor = package("editor");
-    let guest = user("guest");
-    let author = user("author");
-    let change = keep_grants();
-
-    System {
-        reader: service(viewer.out, guest, read(Notes), change.reader),
-        home: profile(),
-        writer: service(editor.out, author, read_write(Notes), change.writer),
-        storage: media_defaults().previous,
-    }
+pub fn select(mut defaults: System) -> System {
+    defaults.home = Profile { prompt: "author>\n", ..defaults.home };
+    defaults
 }
 ```
 
-The viewer can read. The editor can read and write. Init identifies them
-by their pipes and owns the file. These user names are local to init.
-The [profile](https://github.com/lkjsxc/valvaliaos/blob/main/src/profile.vva)
-supplies the console settings for the author.
+This selection changes the console prompt and keeps every other default. Before
+anything is built, a preview shows the change or explains why it is refused.
+{: #preview-an-approved-change}
 
-## Boot a test guest
+## Start here
 
-On x86-64 Linux, install Git, Bash, gzip, GNU binutils, GNU coreutils
-and `qemu-system-x86_64` with SeaBIOS. Use a readable x86-64
-Linux bzImage with initramfs, serial console, VirtIO PCI, VirtIO SCSI
-and SCSI disk support built in.
-The test uses QEMU 8.2.2 and Linux 6.8.0-151-generic. Adjust the kernel
-path below if needed.
+You need x86-64 Linux with QEMU. Use a disposable virtual disk only.
 
-```sh
-git clone https://github.com/lkjsxc/valvaliaos.git
-cd valvaliaos
-git init target/valvalia
-git -C target/valvalia fetch --depth=1 https://github.com/lkjsxc/valvalia.git 87425776e8f31e7b61490e3d5f399c068014e1be
-git -C target/valvalia checkout --detach FETCH_HEAD
-sh target/valvalia/tools/bootstrap.sh
-export VALVALIA_COMPILER="$PWD/target/valvalia/target/valvalia"
-export VALVALIA_KERNEL="/boot/vmlinuz-$(uname -r)"
-./check
-```
+1. {: #boot-a-test-guest}[Set up and run the check](setup.html) to build the system and test it in QEMU.
+2. [Install in QEMU](install.html) to keep an installed system and use it.
+3. [Declare a system](declaration.html) to change it and build your own.
 
-The check compares both compiler engines and two independent builds.
-It changes only the editor and checks that init and the viewer are
-reused. Then it restores the original plan from the store. In another
-copy it checks that damaged or missing files stop the build.
+## Find a topic
 
-The installer rejects a nonempty disk. Two separate builds of the CD
-must match and produce identical installations on two empty 32 MiB
-disks. The check removes the CDs before booting. On every
-disk boot it looks for these lines in order.
-
-```text
-valvalia: init pid 1
-viewer guest notes ro
-valvalia: read 0, write denied, still 0
-valvalia: reaped editor 137, restarted editor, viewer still running
-editor author notes rw
-valvalia: read 0, write accepted, now 1
-valvalia: reader saw 1, both children exited 0
-```
-
-Init kills the first editor after its initial read and waits for it.
-The status 137 records that termination. The replacement editor and the
-original viewer both exit successfully. The test stops QEMU automatically.
-
-## Follow the two interrupted upgrades
-
-The check runs ten disk boots with one CPU and 512 MiB of memory
-per guest. It removes the temporary disks when the test ends. The BIOS
-loader uses the selector on the installed disk to choose a generation.
-The host supplies no kernel or archive at boot.
-
-The builder first refuses `Storage::V2(None)`. The proposed format
-has no replay path. With `Storage::V2(Some(Replay::V1))`, the builder
-keeps the original generation and produces a new initramfs.
-
-1. The original editor writes to the disk, reads back its change and
-   exits. The four single-byte records now read `1a0Z`. The test saves
-   a to-do list, an alias and a prompt on the serial console. Init receives
-   `upgrade` on the serial console and selects version 2 for the next boot.
-2. Version 2 resets the selector to version 1, saves a snapshot and
-   converts two of the four records in place. The host kills QEMU at
-   that point.
-3. The original generation boots on the same disk. It restores the
-   snapshot and reads back `1a0Z`.
-4. A second upgrade request boots version 2 again. The conversion
-   finishes. Init syncs an old-format replay record, the new data and a commit marker
-   before replying to the editor. The editor verifies the reply and
-   the updated value. The host kills QEMU again.
-5. On a copy of the disk with a damaged replay record, the original
-   generation refuses recovery without changing the disk.
-6. On the intact disk the original generation restores the snapshot
-   with the acknowledged write applied. Look for these two lines.
-
-```text
-valvalia: v1 restored snapshot and replayed write
-valvalia: v1 records 1a1Z
-```
-
-7. The next boot reads `1a1Z`, the saved settings and the to-do list.
-   Cancelling an edit preserves the list.
-8. On a copy with a damaged home, declining a reset leaves the disk
-   unchanged.
-9. Confirming the reset on that copy clears only the saved home edits.
-10. On the original disk the test removes the list and restores both
-    settings. The host compares all disk bytes against an independent
-    expectation after every boot.
-
-A successful check ends with `2/2 interruptions, 10/10 disk boots`.
-These two QEMU process interruptions cover a single writer and one
-replay record. Host power loss, torn sectors and failure before version 2
-resets the selector remain untested.
+- [Use the console](console.html) to keep notes, change settings and move your home to
+  a new installation.
+- {: #try-a-refused-edit}[Declaration fields](fields.html) lists every value you can change and
+  [why a selection is refused](declaration.html#when-a-selection-is-refused).
+- [Console commands](commands.html) lists all commands, editor commands and limits.
+- {: #read-the-declaration}[From description to disk](design.html) explains the declaration, the build, the
+  disk layout and the start of the system.
+- {: #follow-the-two-interrupted-upgrades}[Interrupted upgrades](upgrades.html) follows two upgrades that are stopped halfway
+  and recovered.
 
 ## What is not covered
 
-The test covers one declared pair of services in QEMU. General rollback,
-hardware installation and a graphical interface are not available yet.
+ValvaliaOS is a test system. It has not been run on real hardware, with UEFI or
+through a power loss. It has no general rollback, no packages from other projects and
+no graphical interface. [What is not proven](limits.html) lists what the tests show
+and where they stop.

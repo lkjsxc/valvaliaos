@@ -1,5 +1,6 @@
 ---
 title: Install ValvaliaOS in QEMU
+description: Build the ISO, install it on a virtual disk and start the system
 ---
 
 # Install ValvaliaOS in QEMU
@@ -10,9 +11,8 @@ images disconnected.
 
 ## Build the ISO
 
-Follow the [setup instructions](./#boot-a-test-guest) through the two
-`export` commands. In the repository, run this command in place of
-`./check` to keep the ISO after the tests pass.
+[Set up the compiler and paths](setup.html) first. In the repository, run the
+check with a file name to keep the ISO after the tests pass.
 
 ```sh
 ./check --iso target/installer.iso
@@ -81,33 +81,7 @@ Press **Ctrl+A**, then **X** to stop the VM.
 
 ## What gets installed
 
-The [installation declaration](https://github.com/lkjsxc/valvaliaos/blob/main/src/system.vva)
-names the loader and installer, the target disk and the storage formats.
-
-```rust
-pub fn media_defaults() -> Installation {
-    Installation {
-        boot: Boot { quiet: true, panic_seconds: 1 },
-        bootloader: "bios.s",
-        installer: "install.vva",
-        disk: DiskLayout { device: "sda", sectors: 65536, data: 63488, home: 63504 },
-        previous: Storage::V1,
-        upgrade: Storage::V2(Some(Replay::V1)),
-    }
-}
-```
-
-The builder writes the declared kernel options into both boot loaders.
-A [selection](declaration.html#what-you-can-declare) can change them.
-
-The disk uses 512-byte sectors. The loader occupies the first four,
-including the generation selector in sector 1. The shared kernel and
-two initramfs archives follow. The final MiB starts at sector 63488
-and holds the records, snapshot and replay entry. The 16 KiB home record
-occupies sectors 63504 through 63535.
-
-The [installer](https://github.com/lkjsxc/valvaliaos/blob/main/src/install.vva)
-and [ISO writer](https://github.com/lkjsxc/valvaliaos/blob/main/src/iso.vva)
-are written in valvalia. The [loader](https://github.com/lkjsxc/valvaliaos/blob/main/src/bios.s)
-uses x86 assembly. This test covers BIOS boot in QEMU. Real hardware,
-UEFI, host power loss and torn sectors remain untested.
+The disk holds a boot loader, the kernel, version 1 and version 2 of the system and your
+saved files. [From description to disk](design.html#the-disk) shows the declaration and
+the position of each part. The test covers BIOS boot in QEMU only. See
+[what is not proven](limits.html).

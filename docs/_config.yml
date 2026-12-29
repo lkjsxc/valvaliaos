@@ -1,0 +1,18 @@
+title: ValvaliaOS
+description: A small Linux system described in one language, with its own init, installer and console
+url: https://lkjsxc.github.io
+baseurl: /valvaliaos
+repository: lkjsxc/valvaliaos
+lang: en
+theme: null
+markdown: kramdown
+kramdown:
+  input: GFM
+  hard_wrap: false
+  syntax_highlighter_opts:
+    disable: true
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default

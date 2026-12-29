@@ -1,0 +1,111 @@
+---
+title: From description to disk
+description: How ValvaliaOS turns one description into programs, an ISO, a disk and a running system
+---
+
+# From description to disk
+
+The builder, installer and init all compile the same description, so they agree on
+the services, the home and the disk. This page follows it through the build, the
+installed disk and the start of the system.
+
+## The declaration
+
+The [defaults function](https://github.com/lkjsxc/valvaliaos/blob/main/src/system.vva)
+pairs each executable with a user and a request for access to the same note.
+
+```rust
+pub fn defaults() -> System {
+    let viewer = package("viewer");
+    let editor = package("editor");
+    let guest = user("guest");
+    let author = user("author");
+    let change = keep_grants();
+
+    System {
+        reader: service(viewer.out, guest, read(Notes), change.reader),
+        home: profile(),
+        writer: service(editor.out, author, read_write(Notes), change.writer),
+        storage: media_defaults().previous,
+    }
+}
+```
+
+The viewer can read. The editor can read and write. `keep_grants()` is the policy. A
+request that differs from it has another type, so the compiler refuses it.
+The [profile](https://github.com/lkjsxc/valvaliaos/blob/main/src/profile.vva)
+supplies the console settings.
+
+[Your selection](declaration.html) receives these defaults and returns the system
+to build.
+
+## The build
+
+The [builder](https://github.com/lkjsxc/valvaliaos/blob/main/src/build.vva) compiles
+init, the viewer and the editor in separate directories. It keeps each result in a
+[local store](https://github.com/lkjsxc/valvaliaos/blob/main/src/store.vva) under a
+digest of its name, mode and bytes. If only the editor changes, init and the viewer
+are reused. A damaged or missing file in the store stops the build.
+
+The [packer](https://github.com/lkjsxc/valvaliaos/blob/main/src/pack.vva) writes the
+programs to an initramfs. There is one for each version of the system. The
+[media builder](https://github.com/lkjsxc/valvaliaos/blob/main/src/media.vva) joins the
+kernel and both archives in a disk image, adds the installer and writes a bootable ISO.
+
+## The disk
+
+The installation has its own part of the declaration.
+
+```rust
+pub fn media_defaults() -> Installation {
+    Installation {
+        boot: Boot { quiet: true, panic_seconds: 1 },
+        bootloader: "bios.s",
+        installer: "install.vva",
+        disk: DiskLayout { device: "sda", sectors: 65536, data: 63488, home: 63504 },
+        previous: Storage::V1,
+        upgrade: Storage::V2(Some(Replay::V1)),
+    }
+}
+```
+
+The disk has 65,536 sectors of 512 bytes, which is 32 MiB.
+
+| Sectors | Contents |
+|---|---|
+| 0 to 3 | Boot loader. Sector 1 selects the version to start. |
+| From 4 | Linux kernel, then the two initramfs archives |
+| 63488 to 63498 | Records of the storage test, with their snapshot and replay entry |
+| 63504 to 63535 | Saved home edits |
+
+The [installer](https://github.com/lkjsxc/valvaliaos/blob/main/src/install.vva) writes
+only to a blank disk. If any byte is not zero, it stops before it opens the disk for writing.
+It writes the boot sector last. The builder writes the declared kernel options into both
+boot loaders.
+
+The [loader](https://github.com/lkjsxc/valvaliaos/blob/main/src/bios.s) is x86 assembly
+for BIOS. The other parts, including the
+[ISO writer](https://github.com/lkjsxc/valvaliaos/blob/main/src/iso.vva), are valvalia.
+
+## What init does at each start
+
+[Init](https://github.com/lkjsxc/valvaliaos/blob/main/src/init.vva) is the first
+process. It starts both services and connects each one through its own pair of pipes.
+Init owns the shared note. It knows a service by its pipes, so a service cannot claim
+another name. User names exist only within init and are not Linux accounts.
+
+1. The viewer reads `0`. Init denies its write and the value stays `0`.
+2. Init stops the editor after its first read and starts another one. The viewer
+   keeps running.
+3. The new editor reads `0`, writes `1` and reads back `1`.
+4. The viewer reads `1`. Both services end successfully.
+
+Then init runs the storage test. Version 1 opens the [console](console.html) after it.
+
+## The home
+
+The declared files are the starting point at every boot. The
+[home store](https://github.com/lkjsxc/valvaliaos/blob/main/src/home.vva) keeps only new
+and changed files in one record with a checksum, and applies them over the declared files.
+Removing an edit therefore restores the default. There is one copy of this record, so an
+interrupted change can make all saved edits unreadable.
