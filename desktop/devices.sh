@@ -1,14 +1,12 @@
-mount -t sysfs sysfs /sys
-mount -t devtmpfs devtmpfs /dev
 mkdir -p /dev/pts /dev/shm /run/user/1000 /var/tmp /var/cache /var/log "/home/$1"
 mount -t devpts -o gid=5,mode=620 devpts /dev/pts
 mount -t tmpfs tmpfs /dev/shm
 chmod 1777 /tmp /var/tmp /dev/shm
 ln -s /proc/self/fd /dev/fd
-ln -s /run /var/run
+test -e /var/run || ln -s /run /var/run
 hostname valvalia
 printf '127.0.0.1 localhost valvalia\n' >/etc/hosts
-printf 'root:x:0:0:root:/root:/bin/sh\n%s:x:1000:1000::/home/%s:/bin/sh\n' "$1" "$1" >/etc/passwd
+printf 'root:!:0:0:root:/root:/bin/sh\n%s:!:1000:1000::/home/%s:/bin/sh\n' "$1" "$1" >/etc/passwd
 printf 'root:x:0:\ntty:x:5:\nvideo:x:27:%s\ninput:x:28:%s\nrender:x:29:%s\n%s:x:1000:\n' "$1" "$1" "$1" "$1" >/etc/group
 chown 1000:1000 /run/user/1000 "/home/$1"
 chmod 700 /run/user/1000 "/home/$1"

@@ -1,0 +1,12 @@
+#!/bin/bash
+# QEMU monitor screendump produces packed RGB. Comparing pixels one place
+# apart rejects any single colour, including a black frame before scanout.
+set -euo pipefail
+file=${1:?QEMU monitor capture}
+bytes=$((1024 * 768 * 3))
+[[ $(stat -c %s "$file") -eq $((16 + bytes)) ]]
+printf 'P6\n1024 768\n255\n' | cmp -s -n 16 - "$file"
+status=0
+cmp -s -i 16:19 -n "$((bytes - 3))" "$file" "$file" || status=$?
+[[ $status == 1 ]]
+sha256sum "$file"

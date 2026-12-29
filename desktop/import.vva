@@ -43,7 +43,13 @@ fn run(world: &mut World) -> Result<(), &'static str> {
     }
     if !listing {
         let mut work = world.directory(".").unwrap();
-        for name in ["init", "NOTICE"] {
+        let mut files = vec!["init", "NOTICE"];
+        if plan.includes("plasma") {
+            files.push("os-release");
+            files.push("valvaliaos.svg");
+            files.push("valvaliaos-symbolic.svg");
+        }
+        for name in files {
             let mut file = work.open_regular(name).unwrap();
             let mode = if name == "init" { 0o100755usize } else { 0o100644usize };
             let object = store::install(&mut objects, name, mode, &file.read_to_end().unwrap())?;

@@ -24,7 +24,7 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Users and groups | Both services run with their declared user and group numbers, and Linux reports the same numbers back. |
 | Echo test | One service exchanges a message with an [isolated test server](echo.html). Init refuses the other service. |
 | Linux program | One unmodified program, jq 1.8.1, [runs from the console](program.html) with a declared input. |
-| Graphical session | A [separate image](desktop.html) with borrowed packages starts a terminal window and receives typed keys. |
+| Graphical session | A [separate image](desktop.html) with borrowed packages starts a KDE Plasma desktop. A virtual keyboard opens its launcher and starts a calculator. |
 
 For a selection with other services or home files, the check boots two installations and
 reads back every declared file. The upgrade tests run only with the default services and home files. The prompt and boot settings may differ.

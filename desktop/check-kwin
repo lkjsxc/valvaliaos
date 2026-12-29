@@ -1,0 +1,47 @@
+#!/bin/bash
+# Exercise a native Wayland client after the VT login.
+set -euo pipefail
+image=$(realpath -e -- "${1:?image directory}")
+log="$image/serial.log"
+: > "$log"
+rm -f -- "$image/screen.ppm"
+n=0
+trap 'code=$?; if (( code == 0 && n == 12 )); then result=complete; else result="failed exit=$code"; fi; echo "$n/12 KWin checks, $n results $result"' EXIT
+{
+    for ((i=0; i<600; i++)); do
+        if grep -qF 'valvalia: session exit' "$log"; then break; fi
+        if grep -Eq 'wl_keyboard[#@][0-9]+\.enter\(' "$log"; then
+            sleep 3
+            # 6 * 7 and Enter on the default US keymap.
+            for key in 6 shift-8 7 ret; do
+                printf "sendkey %s 100\n" "$key"
+                sleep .5
+            done
+            for ((j=0; j<60; j++)); do
+                if grep -Eq 'wl_keyboard[#@][0-9]+\.key\(.*, 28, 1\)' "$log"; then break; fi
+                sleep .5
+            done
+            sleep 5
+            break
+        fi
+        sleep .5
+    done
+    for ((i=0; i<10; i++)); do
+        printf 'screendump "%s"\n' "$image/screen.ppm"
+        sleep 1
+        if "$(dirname -- "$0")/check-frame" "$image/screen.ppm" >/dev/null; then break; fi
+    done
+    printf 'quit\n'
+} | timeout 380 "$(dirname -- "$0")/run" "$image" --monitor > "$image/monitor.log" 2>&1
+for pattern in 'valvalia: desktop init pid 1' 'uid=1000' 'seat0 tty1 active' 'runtime=/run/user/1000 type=wayland' \
+    'kwin_wayland_drm: .*/dev/dri/card[0-9]+' 'xdg_toplevel.*set_app_id\("org.kde.kcalc"\)' \
+    'wl_surface[#@][0-9]+\.attach\(wl_buffer' '^Active=yes' 'session process kwin_wayland .* uid=1000' 'session process kcalc .* uid=1000'; do
+    grep -E -m1 "$pattern" "$log"
+    (( n+=1 ))
+done
+codes=$(sed -En 's/.*wl_keyboard[#@][0-9]+\.key\([^,]+, [0-9]+, ([0-9]+), 1\).*/\1/p' "$log" | paste -sd " ")
+[[ $codes == "7 42 9 8 28" ]]
+(( n+=1 ))
+! grep -qF 'valvalia: session exit' "$log" || exit 1
+"$(dirname -- "$0")/check-frame" "$image/screen.ppm"
+(( n+=1 ))
