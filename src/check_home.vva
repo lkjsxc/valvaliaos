@@ -1,0 +1,57 @@
+// Exercise the guest file store on an anonymous file and empty directories.
+mod disk;
+mod home;
+mod profile;
+mod system;
+
+fn reopen(root: &mut Directory, image: &mut File, name: &str) -> home::Home {
+    root.create_directory(name).unwrap();
+    let dir = root.open_directory(name).unwrap();
+    let output = image.duplicate().unwrap();
+    let defaults = [profile::Seed { name: "sample", text: "seed\n" }];
+    home::Home::load(dir, image, output, &system::installation().disk, &defaults).unwrap()
+}
+
+pub fn main(mut root: Directory, mut temps: TemporaryFiles) {
+    let mut settings = profile::profile();
+    settings.validate().unwrap();
+    settings.prompt = "  ";
+    assert!(settings.validate().is_err());
+    settings.prompt = "ok";
+    settings.aliases = "bad name = files";
+    assert!(settings.validate().is_err());
+    let mut image = temps.temporary_file().unwrap();
+    image.truncate(system::installation().disk.sectors * 512).unwrap();
+    let mut files = reopen(&mut root, &mut image, "first");
+    assert!(files.read("sample").unwrap().unwrap().as_slice() == b"seed\n");
+    assert!(files.read("new").unwrap().is_none());
+    for name in ["", ".", "..", "../data", "/init", "a/b", "a b"] {
+        assert!(files.read(name).is_err());
+        assert!(files.save(name, b"test").is_err());
+    }
+    assert!(files.save("sample", b"\x00").is_err());
+    files.save("new", b"first edit\n").unwrap();
+    files.save("sample", b"override\n").unwrap();
+    assert!(files.is_declared("sample") && files.is_edited("sample"));
+    files.remove("sample").unwrap();
+    assert!(files.read("sample").unwrap().unwrap().as_slice() == b"seed\n");
+    assert!(!files.is_declared("new") && files.is_edited("new"));
+    files.remove("new").unwrap();
+    assert!(files.read("new").unwrap().is_none());
+    disk::seek(&mut image, system::installation().disk.home);
+    let mut blank = [0u8; system::HOME_BYTES];
+    disk::read(&mut image, &mut blank);
+    assert!(blank == [0u8; system::HOME_BYTES]);
+    files.save("sample", b"override\n").unwrap();
+    files.save("new", b"x").unwrap();
+    assert!(files.save("new", &[b'x'; 16384]).is_err());
+    for i in 0usize..30 {
+        files.save(&format!("f{}", i), b"").unwrap();
+    }
+    assert!(files.save("extra", b"x").is_err());
+    assert_eq!(files.names().len(), 32usize);
+    let mut restored = reopen(&mut root, &mut image, "second");
+    assert_eq!(restored.names().len(), 32usize);
+    assert!(restored.read("new").unwrap().unwrap().as_slice() == b"x");
+    assert!(restored.read("sample").unwrap().unwrap().as_slice() == b"override\n");
+}

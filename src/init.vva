@@ -1,5 +1,9 @@
+mod console;
+mod lines;
 mod system;
+mod profile;
 mod disk;
+mod home;
 mod recovery;
 use system::Service;
 

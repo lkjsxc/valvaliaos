@@ -1,4 +1,5 @@
 mod system;
+mod profile;
 mod store;
 mod pack;
 
@@ -61,6 +62,10 @@ impl Builder {
         if name == "init" {
             sources.push("recovery");
             sources.push("disk");
+            sources.push("profile");
+            sources.push("home");
+            sources.push("lines");
+            sources.push("console");
         }
         for stem in sources {
             let file = format!("{}.vva", stem);
@@ -68,6 +73,9 @@ impl Builder {
             let bytes = source.read_to_end().unwrap();
             if stem == "system" && bytes.as_slice() != include_bytes!("system.vva") {
                 return Err("system declaration changed since builder compilation");
+            }
+            if stem == "profile" && bytes.as_slice() != include_bytes!("profile.vva") {
+                return Err("profile changed since builder compilation");
             }
             field(&mut recipe, file.as_bytes());
             field(&mut recipe, hex_digest(&bytes).as_bytes());
@@ -96,6 +104,7 @@ impl Builder {
         self.compiler.rewind().unwrap();
         let plan = system::system();
         let storage = plan.storage.transition()?;
+        plan.home.validate()?;
         let init = self.executable("init", "system")?;
         let viewer = self.executable(plan.reader.executable, "client")?;
         let editor = self.executable(plan.writer.executable, "client")?;

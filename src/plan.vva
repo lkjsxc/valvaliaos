@@ -1,0 +1,15 @@
+mod profile;
+mod system;
+use system::{system, installation};
+
+pub fn main(mut out: Stdout) {
+    let plan = system();
+    out.write(plan.reader.describe().as_bytes());
+    out.write(plan.writer.describe().as_bytes());
+    plan.home.validate().unwrap();
+    out.write(plan.home.prompt.as_bytes());
+    let media = installation();
+    media.disk.validate();
+    out.write(format!("{} {} {} {} {} {}\n", media.bootloader, media.installer, media.disk.device,
+                      media.disk.sectors, media.disk.data, media.disk.home).as_bytes());
+}

@@ -1,0 +1,179 @@
+use crate::home::{Home, LIMIT};
+use crate::profile;
+
+// Read through LF even on a rejected line. No tail can become another command.
+pub fn read(input: &mut Stdin, out: &mut Stdout, prompt: &str, editing: Option<&str>) -> Option<String> {
+    let editor = editing.is_some();
+    let mut empty = 0usize;
+    loop {
+        out.write(prompt.as_bytes());
+        out.write(b" ");
+        let mut bytes = Vec::new();
+        let mut again = false;
+        loop {
+            let mut byte = [0u8; 1];
+            if input.read(&mut byte).unwrap() == 0 {
+                empty += 1;
+                if empty == 10 {
+                    out.write(b"\n");
+                    if let Some(name) = editing {
+                        out.write(format!("Closed {} without saving.\n", name).as_bytes());
+                    }
+                    out.write(b"Input closed. To stop QEMU, press Ctrl+A, then X.\n");
+                    return None;
+                }
+                if bytes.is_empty() {
+                    if editor {
+                        out.write(b"\nType .save to finish or .cancel to close without saving.\n");
+                    } else {
+                        out.write(b"\nCtrl+D does not close the console. Type help for the commands.\n");
+                    }
+                    again = true;
+                    break;
+                }
+                continue;
+            }
+            empty = 0;
+            if byte[0] == b'\n' { break; }
+            if bytes.len() <= 1000 { bytes.push(byte[0]); }
+        }
+        if again { continue; }
+        if bytes.len() > 1000 {
+            out.write(b"Line too long. The limit is 1000 characters. ");
+        } else if !profile::text(&bytes) {
+            out.write(b"Unsupported key or character. ");
+        } else {
+            return Some(String::from_utf8(bytes).unwrap());
+        }
+        if editor { out.write(b"The line was not used.\n"); }
+        else { out.write(b"The command was not run.\n"); }
+    }
+}
+
+pub fn count(n: usize) -> String {
+    if n == 1 { "1 line".to_string() } else { format!("{} lines", n) }
+}
+
+pub fn numbered(out: &mut Stdout, lines: &[String]) {
+    for (i, line) in lines.iter().enumerate() {
+        let number = (i + 1).to_string();
+        for _ in number.len()..4usize { out.write(b" "); }
+        out.write(format!("{}  {}\n", number, line).as_bytes());
+    }
+}
+
+fn change(out: &mut Stdout, lines: &mut Vec<String>, cmd: &str, args: &str) -> bool {
+    let delete = cmd == ".delete";
+    let (number, text) = args.split_once(' ').unwrap_or((args, ""));
+    if number.is_empty() || number.len() > 5 || !number.bytes().all(|c| c.is_ascii_digit()) ||
+       (delete && args != number) || (!delete && args == number) {
+        let suffix = if delete { "" } else { " TEXT" };
+        out.write(format!("Usage: {} NUMBER{}\n", cmd, suffix).as_bytes());
+        return false;
+    }
+    let n = number.parse::<usize>().unwrap();
+    if n == 0 || n > lines.len() {
+        out.write(format!("There is no line {}. The file has {}.\n", n, count(lines.len())).as_bytes());
+        return false;
+    }
+    let action = match cmd {
+        ".delete" => { lines.remove(n - 1); "deleted" }
+        ".change" => { lines[n - 1] = text.to_string(); "changed" }
+        _ => { lines.insert(n - 1, text.to_string()); "inserted" }
+    };
+    out.write(format!("Line {} {}.\n", n, action).as_bytes());
+    true
+}
+
+// None means the input closed. Some(true) means a completed disk sync.
+pub fn edit(input: &mut Stdin, out: &mut Stdout, home: &mut Home, name: &str) -> Option<bool> {
+    let mut lines: Vec<String> = Vec::new();
+    let existing = home.contains(name);
+    if let Some(body) = home.read(name).unwrap() {
+        let text = String::from_utf8(body).unwrap();
+        for line in text.lines() { lines.push(line.to_string()); }
+        out.write(format!("Editing {}, {}.\n", name, count(lines.len())).as_bytes());
+        numbered(out, &lines);
+    } else {
+        if home.names().len() == LIMIT {
+            out.write(b"Home already has 32 files. Remove one marked yours first.\n");
+            return Some(false);
+        }
+        out.write(format!("New file {}.\n", name).as_bytes());
+    }
+    out.write(b"Type text to add a line, .save to finish or .help for more.\n");
+    let mut dirty = false;
+    loop {
+        let line = read(input, out, "edit>", Some(name))?;
+        if !line.starts_with('.') || line.starts_with("..") {
+            lines.push(line.strip_prefix('.').unwrap_or(line.as_str()).to_string());
+            dirty = true;
+            continue;
+        }
+        let (cmd, args) = line.split_once(' ').unwrap_or((line.as_str(), ""));
+        match cmd {
+            ".change" | ".insert" | ".delete" => {
+                if change(out, &mut lines, cmd, args) { dirty = true; }
+            }
+            ".save" | ".cancel" | ".help" | ".list" => {
+                if cmd != line.as_str() {
+                    out.write(format!("Usage: {}\n", cmd).as_bytes());
+                } else if cmd == ".list" {
+                    if lines.is_empty() { out.write(b"The file is empty.\n"); }
+                    numbered(out, &lines);
+                } else if cmd == ".help" {
+                    out.write(EDITOR_HELP);
+                } else if existing && !dirty {
+                    out.write(format!("Closed {}. Nothing changed.\n", name).as_bytes());
+                    return Some(false);
+                } else if cmd == ".cancel" {
+                    out.write(format!("Closed {} without saving.\n", name).as_bytes());
+                    return Some(false);
+                } else {
+                    let mut body = Vec::new();
+                    for item in &lines {
+                        body.extend_from_slice(item.as_bytes());
+                        body.push(b'\n');
+                    }
+                    match home.save(name, &body) {
+                        Ok(()) => {
+                            out.write(format!("Saved {}, {}.\n", name, count(lines.len())).as_bytes());
+                            return Some(true);
+                        }
+                        Err(reason) => {
+                            assert_eq!(reason, "home full");
+                            out.write(b"Not saved. Home has no space left. Delete some lines and try again.\nIf you use .cancel, your changes are lost.\n");
+                        }
+                    }
+                }
+            }
+            _ => out.write(format!("Unknown editor command: {}. Type .help for the list.\n", cmd).as_bytes()),
+        }
+    }
+}
+
+const EDITOR_HELP: &[u8] = b"Editor commands
+  .list                  Show every line with its number
+  .change NUMBER TEXT    Replace a line
+  .insert NUMBER TEXT    Add a line before that number
+  .delete NUMBER         Delete a line
+  .save                  Save and close
+  .cancel                Close without saving
+  .help                  Show this list
+
+Any other text is added as a new last line. Enter alone adds an empty line.
+To add a line that begins with a period, type two periods.
+If output stops after Ctrl+S, press Ctrl+Q.
+";
+
+// A reset accepts one complete, exact answer. Reject long replies and EOF.
+pub fn confirm_reset(input: &mut Stdin, out: &mut Stdout) -> bool {
+    out.write(b"Delete all saved edits? Type yes: ");
+    let mut answer = Vec::new();
+    loop {
+        let mut byte = [0u8; 1];
+        if input.read(&mut byte).unwrap() == 0 { out.write(b"\n"); return false; }
+        if byte[0] == b'\n' { return answer.as_slice() == b"yes"; }
+        if answer.len() < 4 { answer.push(byte[0]); }
+    }
+}

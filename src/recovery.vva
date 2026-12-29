@@ -1,7 +1,7 @@
 // Addresses below are relative to the declared data region. Sector 0
 // identifies the installation, 1 holds commit state, 2..5 the live records,
 // 6..9 the V1 snapshot and 10 the single V1 replay record.
-use crate::disk;
+use crate::{console, disk, home, profile};
 use crate::system::{self, Service, Storage, Replay};
 use std::sha256::digest;
 
@@ -190,6 +190,7 @@ pub fn boot(world: &mut World, out: &mut Stdout) {
     match plan.storage {
         Storage::V1 => {
             let mut disk = open(world, 1);
+            let path = profile::path(plan.writer.user);
             if disk.sector(1) == [0u8; 512] {
                 disk.initialize(world, plan.writer, out);
             } else if let Err(reason) = disk.restore(out) {
@@ -198,9 +199,17 @@ pub fn boot(world: &mut World, out: &mut Stdout) {
             }
             disk.report(out, 1);
             out.write(b"valvalia: type upgrade to try v2 once\n");
-            if disk::confirm(world, b"upgrade\n") {
+            let directory = world.directory(&format!("/{}", path)).unwrap();
+            let output = disk.output.duplicate().unwrap();
+            let files = home::Home::load(directory, &mut disk.input, output,
+                                         &system::installation().disk, &plan.home.files());
+            if console::run(world.stdin(), out, files) {
                 disk.next_boot(2);
                 out.write(b"valvalia: next boot v2\n");
+                out.write(b"The console is closed. To stop QEMU, press Ctrl+A, then X.\n");
+                out.write(b"Start it again to run version 2 once. Version 2 has no console.\n");
+                out.write(b"When it shows \"v2 converted 2/4\", type y and press Enter to continue.\n");
+                out.write(b"The start after that returns to version 1.\n");
             }
         }
         Storage::V2(Some(Replay::V1)) => {

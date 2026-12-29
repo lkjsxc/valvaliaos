@@ -1,0 +1,188 @@
+// The first 11 sectors of the data region belong to the service migration.
+// A separate 16 KiB record holds only new and edited home files. Reapply
+// them over the declared defaults each time the console starts.
+use crate::disk;
+use crate::profile::{text, valid, Seed};
+use crate::system::{DiskLayout, HOME_BYTES};
+use std::sha256::digest;
+
+const END: usize = HOME_BYTES - 32;
+pub const LIMIT: usize = 32;
+
+struct Document {
+    name: String,
+    body: Vec<u8>,
+}
+
+pub struct Home {
+    directory: Directory,
+    output: File,
+    start: usize,
+    names: Vec<String>,
+    seeds: Vec<Seed>,
+    edits: Vec<Document>,
+    damaged: bool,
+}
+
+fn decode(bytes: &[u8]) -> Result<Vec<Document>, &'static str> {
+    let mut result: Vec<Document> = Vec::new();
+    if bytes == &[0u8; HOME_BYTES] { return Ok(result); }
+    if &bytes[..4] != b"VVH1" || bytes[4] == 0 || bytes[4] as usize > LIMIT ||
+       &bytes[END..] != &digest(&bytes[..END]) {
+        return Err("invalid home");
+    }
+    let mut offset = 5usize;
+    for _ in 0usize..bytes[4] as usize {
+        if offset + 3 > END { return Err("invalid home"); }
+        let start = offset + 3;
+        let middle = start + bytes[offset] as usize;
+        offset = middle + u16::from_le_bytes([bytes[offset + 1], bytes[offset + 2]]) as usize;
+        if offset > END { return Err("invalid home"); }
+        let name = match String::from_utf8(bytes[start..middle].to_vec()) {
+            Ok(name) => name,
+            Err(_) => return Err("invalid home"),
+        };
+        let body = bytes[middle..offset].to_vec();
+        if !valid(&name) || !text(&body) { return Err("invalid home"); }
+        for other in &result {
+            if other.name == name { return Err("invalid home"); }
+        }
+        result.push(Document { name, body });
+    }
+    for byte in &bytes[offset..END] {
+        if *byte != 0 { return Err("invalid home"); }
+    }
+    Ok(result)
+}
+
+fn append(bytes: &mut Vec<u8>, name: &str, body: &[u8]) -> Result<(), &'static str> {
+    if bytes.len() + 3 + name.len() + body.len() > END { return Err("home full"); }
+    bytes.push(name.len() as u8);
+    bytes.extend_from_slice(&(body.len() as u16).to_le_bytes());
+    bytes.extend_from_slice(name.as_bytes());
+    bytes.extend_from_slice(body);
+    bytes[4] += 1;
+    Ok(())
+}
+
+impl Home {
+    pub fn load(directory: Directory, input: &mut File, output: File,
+                layout: &DiskLayout, seeds: &[Seed]) -> Result<Home, &'static str> {
+        layout.validate();
+        let start = layout.home;
+        disk::seek(input, start);
+        let mut bytes = [0u8; HOME_BYTES];
+        disk::read(input, &mut bytes);
+        // Keep the directory and disk handle for an explicit reset. Until
+        // then no file access or edit is allowed on a damaged record.
+        let decoded = decode(&bytes);
+        let damaged = decoded.is_err();
+        let edits = decoded.unwrap_or(Vec::new());
+        let mut home = Home {
+            directory, output, start, damaged, names: Vec::new(), seeds: Vec::new(), edits: Vec::new(),
+        };
+        for seed in seeds {
+            if !valid(seed.name) || !text(seed.text.as_bytes()) || home.contains(seed.name) {
+                return Err("invalid home declaration");
+            }
+            home.materialize(seed.name, seed.text.as_bytes())?;
+            home.seeds.push(Seed { name: seed.name, text: seed.text });
+        }
+        for edit in &edits { home.materialize(&edit.name, &edit.body)?; }
+        home.edits = edits;
+        Ok(home)
+    }
+
+    pub fn damaged(&self) -> bool { self.damaged }
+
+    pub fn reset(&mut self) {
+        assert!(self.damaged && self.edits.is_empty());
+        disk::seek(&mut self.output, self.start);
+        self.output.write_all(&[0u8; HOME_BYTES]).unwrap();
+        self.output.sync().unwrap();
+        self.damaged = false;
+    }
+
+    pub fn names(&self) -> &[String] { &self.names }
+
+    pub fn is_declared(&self, name: &str) -> bool {
+        self.seeds.iter().any(|seed| seed.name == name)
+    }
+
+    pub fn is_edited(&self, name: &str) -> bool {
+        self.edits.iter().any(|edit| edit.name.as_str() == name)
+    }
+
+    pub fn contains(&self, name: &str) -> bool {
+        for entry in &self.names {
+            if entry.as_str() == name { return true; }
+        }
+        false
+    }
+
+    fn materialize(&mut self, name: &str, body: &[u8]) -> Result<(), &'static str> {
+        if !self.contains(name) {
+            if self.names.len() == LIMIT { return Err("home full"); }
+            self.names.push(name.to_string());
+            self.names.sort();
+        }
+        let mut file = self.directory.create(name).unwrap();
+        file.write_all(body).unwrap();
+        Ok(())
+    }
+
+    pub fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, &'static str> {
+        if self.damaged { return Err("invalid home"); }
+        if !valid(name) { return Err("invalid name"); }
+        if !self.contains(name) { return Ok(None); }
+        let mut file = self.directory.open(name).unwrap();
+        Ok(Some(file.read_to_end().unwrap()))
+    }
+
+    pub fn save(&mut self, name: &str, body: &[u8]) -> Result<(), &'static str> {
+        if self.damaged { return Err("invalid home"); }
+        if !valid(name) { return Err("invalid name"); }
+        if !text(body) { return Err("invalid text"); }
+        if !self.contains(name) && self.names.len() == LIMIT { return Err("home full"); }
+        self.replace(name, Some(body))?;
+        self.materialize(name, body)
+    }
+
+    pub fn remove(&mut self, name: &str) -> Result<(), &'static str> {
+        if self.damaged { return Err("invalid home"); }
+        if !valid(name) || !self.contains(name) { return Err("invalid name"); }
+        if !self.is_edited(name) { return Ok(()); }
+        self.replace(name, None)?;
+        for seed in &self.seeds {
+            if seed.name == name {
+                let mut file = self.directory.create(name).unwrap();
+                file.write_all(seed.text.as_bytes()).unwrap();
+                return Ok(());
+            }
+        }
+        self.directory.remove(name).unwrap();
+        self.names.retain(|n| n.as_str() != name);
+        Ok(())
+    }
+
+    fn replace(&mut self, name: &str, body: Option<&[u8]>) -> Result<(), &'static str> {
+        let mut bytes = b"VVH1\x00".to_vec();
+        for edit in &self.edits {
+            if edit.name.as_str() != name { append(&mut bytes, &edit.name, &edit.body)?; }
+        }
+        if let Some(text) = body { append(&mut bytes, name, text)?; }
+        if bytes[4] == 0 {
+            bytes = [0u8; HOME_BYTES].to_vec();
+        } else {
+            bytes.extend_from_slice(&[0u8; END][bytes.len()..]);
+            let checksum = digest(&bytes);
+            bytes.extend_from_slice(&checksum);
+        }
+        let edits = decode(&bytes)?;
+        disk::seek(&mut self.output, self.start);
+        self.output.write_all(&bytes).unwrap();
+        self.output.sync().unwrap();
+        self.edits = edits;
+        Ok(())
+    }
+}

@@ -1,4 +1,5 @@
 mod system;
+mod profile;
 mod disk;
 
 fn install(world: &mut World, out: &mut Stdout) -> Result<(), &'static str> {

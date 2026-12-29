@@ -1,6 +1,7 @@
 // Build the nested disk image, installer initramfs and no-emulation boot CD.
 // The same BIOS code loads each. Only the block geometry and payload differ.
 mod system;
+mod profile;
 mod pack;
 mod iso;
 

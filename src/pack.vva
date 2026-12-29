@@ -39,7 +39,9 @@ pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice:
     entry(&mut bytes, 7, plan.writer.executable, 0o100755, editor);
     entry(&mut bytes, 8, "NOTICE", 0o100644, notice);
     entry(&mut bytes, 9, "dev/sda", 0o060600, b"");
-    entry(&mut bytes, 10, "TRAILER!!!", 0, b"");
+    entry(&mut bytes, 10, "home", 0o040755, b"");
+    entry(&mut bytes, 11, &crate::profile::path(plan.writer.user), 0o040700, b"");
+    entry(&mut bytes, 12, "TRAILER!!!", 0, b"");
     bytes
 }
 

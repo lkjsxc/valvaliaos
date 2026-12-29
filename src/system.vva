@@ -1,4 +1,5 @@
 use self::Data::Notes;
+use crate::profile::{profile, Profile};
 
 pub fn system() -> System {
     let viewer = package("viewer");
@@ -9,6 +10,7 @@ pub fn system() -> System {
 
     System {
         reader: service(viewer.out, guest, read(Notes), change.reader),
+        home: profile(),
         writer: service(editor.out, author, read_write(Notes), change.writer),
         storage: installation().previous,
     }
@@ -20,7 +22,7 @@ pub fn installation() -> Installation {
     Installation {
         bootloader: "bios.s",
         installer: "install.vva",
-        disk: DiskLayout { device: "sda", sectors: 65536, data: 63488 },
+        disk: DiskLayout { device: "sda", sectors: 65536, data: 63488, home: 63504 },
         previous: Storage::V1,
         upgrade: Storage::V2(Some(Replay::V1)),
     }
@@ -38,18 +40,23 @@ pub struct DiskLayout {
     pub device: &'static str,
     pub sectors: usize,
     pub data: usize,
+    pub home: usize,
 }
+
+pub const HOME_BYTES: usize = 16384;
 
 impl DiskLayout {
     pub fn validate(&self) {
         assert_eq!(self.device, "sda");
-        assert!(self.data > 4 && self.data + 11 <= self.sectors);
+        assert!(self.data > 4 && self.data + 11 <= self.home);
+        assert!(self.home + HOME_BYTES / 512 <= self.sectors);
     }
 }
 
 pub struct System {
     pub reader: Service,
     pub writer: Service,
+    pub home: Profile,
     pub storage: Storage,
 }
 
@@ -112,14 +119,4 @@ impl Service {
         let mode = if self.writable { "rw" } else { "ro" };
         format!("{} {} {} {}\n", self.executable, self.user, self.file, mode)
     }
-}
-
-pub fn main(mut out: Stdout) {
-    let plan = system();
-    out.write(plan.reader.describe().as_bytes());
-    out.write(plan.writer.describe().as_bytes());
-    let media = installation();
-    media.disk.validate();
-    out.write(format!("{} {} {} {} {}\n", media.bootloader, media.installer, media.disk.device,
-                      media.disk.sectors, media.disk.data).as_bytes());
 }

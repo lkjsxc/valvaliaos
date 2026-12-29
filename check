@@ -17,9 +17,10 @@ SRC = ROOT / "src"
 COMPILER_SHA256 = "35610f67629d45ddb4c287f54d872ad4c7d62f2318a055357ce6028e2a0570f8"
 ENGINES = ("interpreter", "native")
 PLAN = b"viewer guest notes ro\neditor author notes rw\n"
-MEDIA = b"bios.s install.vva sda 65536 63488\n"
+MEDIA = b"bios.s install.vva sda 65536 63488 63504\n"
 SECTORS = 65536
 DATA = 63488
+HOME = 63504
 SERIAL = (b"valvalia: init pid 1\n"
           b"viewer guest notes ro\n"
           b"valvalia: read 0, write denied, still 0\n"
@@ -36,35 +37,53 @@ def replace(source, before, after):
 
 
 def check_plan(compiler, work):
-    source = SRC / "system.vva"
-    good = source.read_text()
+    source = SRC / "plan.vva"
+    good = (SRC / "system.vva").read_text()
+    edit = work / "system.vva"
+    candidate = work / source.name
+    shutil.copyfile(source, candidate)
+    shutil.copyfile(SRC / "profile.vva", work / "profile.vva")
     subprocess.run([compiler, "check", source], timeout=45, check=True)
-    edit = work / source.name
     wider = replace(good, "read(Notes)", "read_write(Notes)")
     for code, expected in [
-        (replace(good, "viewer.out", "viewer.dev"), "11:25: E_TYPE unknown field"),
+        (replace(good, "viewer.out", "viewer.dev"), "12:25: E_TYPE unknown field"),
         (replace(good, "read(Notes)", '"notes"'),
-         "11:17: E_TYPE type mismatch: expected Grant<_>, found &str"),
-        (wider, "11:17: E_TYPE inference requires different declaration identities: ReadOnly and ReadWrite"),
+         "12:17: E_TYPE type mismatch: expected system::Grant<_>, found &str"),
+        (wider, "12:17: E_TYPE inference requires different declaration identities: system::ReadOnly and system::ReadWrite"),
     ]:
         edit.write_text(code)
-        bad = subprocess.run([compiler, "check", edit], text=True, capture_output=True, timeout=45)
+        bad = subprocess.run([compiler, "check", candidate], text=True, capture_output=True, timeout=45)
         if bad.returncode != 1 or f"system.vva:{expected}" not in bad.stderr + bad.stdout:
             raise AssertionError((bad.returncode, bad.stdout, bad.stderr))
         print(f"refused at system.vva:{expected}", flush=True)
-    edit.write_text(replace(wider, "keep_grants();", "allow_reader_write();"))
-    subprocess.run([compiler, "check", edit], check=True, timeout=45)
+    approved = replace(wider, "keep_grants();", "allow_reader_write();")
+    edit.write_text(replace(approved, "home: profile(),",
+                            r'home: Profile { prompt: "author>\n", ..profile() },'))
+    subprocess.run([compiler, "check", candidate], check=True, timeout=45)
     declaration = None
     for engine in ENGINES:
-        for program, expected in [(source, PLAN), (edit, PLAN.replace(b" ro\n", b" rw\n"))]:
+        for program, expected in [(source, PLAN + b"valvaliaos>\n"),
+                                  (candidate, PLAN.replace(b" ro\n", b" rw\n") + b"author>\n")]:
             result = subprocess.check_output(
                 [compiler, "run", program, "--engine", engine, "--grant", "out"], timeout=90)
             if result != expected + MEDIA:
                 raise AssertionError((engine, result))
             if program == source:
                 declaration = result.splitlines()[-1].decode("ascii").split()
-        print(f"{engine} matched original and declared expansion", flush=True)
+        print(f"{engine} matched original, declared expansion and prompt override", flush=True)
     return declaration
+
+
+def check_home(compiler, work):
+    root = work / "homes"
+    root.mkdir()
+    subprocess.run([compiler, "run", SRC / "check_home.vva", "--engine", "native",
+                    "--grant", f"root={root}", "--grant", "temps"], check=True, timeout=90)
+    expected = {f"f{i}": b"" for i in range(30)}
+    expected.update({"sample": b"override\n", "new": b"x"})
+    if snapshot(root / "first") != expected or snapshot(root / "second") != expected:
+        raise AssertionError("reloaded home differs")
+    print("home reloaded 32/32 files, refused invalid names, bytes and overflows", flush=True)
 
 
 def digest(data):
@@ -78,7 +97,8 @@ def recipe_key(source, name):
         args.extend(["--grant", "input", "--grant", "output"])
     args.extend(["-o", f"scratch/{name}/program"])
     fields = [COMPILER_SHA256, name, *args]
-    sources = ("init", "system", "recovery", "disk") if name == "init" else (name, "client")
+    sources = (("init", "system", "recovery", "disk", "profile", "home", "lines", "console")
+               if name == "init" else (name, "client"))
     for stem in sources:
         file = f"{stem}.vva"
         fields.extend([file, digest((source / "src" / file).read_bytes())])
@@ -186,6 +206,14 @@ def check_store(compiler, work):
     changed = work / "changed"
     shutil.copytree(SRC, changed / "src")
     shutil.copyfile(ROOT / "NOTICE", changed / "NOTICE")
+    profile = changed / "src" / "profile.vva"
+    original_profile = profile.read_bytes()
+    profile.write_bytes(original_profile + b"\n")
+    run_builder(work, first, changed, "stale-profile",
+                refusal="profile changed since builder compilation")
+    if baseline != snapshot(first):
+        raise AssertionError("stale profile changed the store")
+    profile.write_bytes(original_profile)
     editor = changed / "src" / "editor.vva"
     editor.write_text(replace(editor.read_text(), 'b"E"', 'b"X"'))
     variant = run_builder(work, first, changed, "edit", reuse=("init", "viewer"))
@@ -229,7 +257,8 @@ def verify_archive(data, files, *, installer=False):
     if installer:
         expected["image"] = (0o100400, files["image"])
     else:
-        expected.update({"data": (0o40700, b""), "data/notes": (0o100600, b"0"),
+        expected.update({"home": (0o40755, b""), "home/author": (0o40700, b""),
+                         "data": (0o40700, b""), "data/notes": (0o100600, b"0"),
                          "viewer": (0o100755, files["viewer"]), "editor": (0o100755, files["editor"])})
     offset = 0
     while True:
@@ -344,8 +373,8 @@ def verify_iso(iso, program, payload):
 
 
 def build_media(compiler, work, declaration, kernel, original, upgrade):
-    assembly, installer, device, sectors, data = declaration
-    if (device, int(sectors), int(data)) != ("sda", SECTORS, DATA):
+    assembly, installer, device, sectors, data, home = declaration
+    if (device, int(sectors), int(data), int(home)) != ("sda", SECTORS, DATA, HOME):
         raise AssertionError("unexpected disk declaration")
     files = work / "inputs"
     files.mkdir()
@@ -375,7 +404,7 @@ INSTALL = b"valvalia: type install for the empty virtual disk\n"
 UPGRADE = b"valvalia: type upgrade to try v2 once\n"
 
 
-def boot(qemu, disk, expected, *, iso=None, request=None, cut=False):
+def boot(qemu, disk, expected, *, iso=None, requests=(), cut=False):
     # No kernel, command line or archive is passed to QEMU. The only
     # additional device on the first two boots is the read-only installer.
     image = str(disk).replace(",", ",,")
@@ -394,7 +423,7 @@ def boot(qemu, disk, expected, *, iso=None, request=None, cut=False):
         prefix = SERIAL
     deadline = time.monotonic() + int(os.environ.get("VALVALIA_BOOT_TIMEOUT", "180"))
     log = bytearray()
-    sent = False
+    sent = cursor = 0
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT) as vm, selectors.DefaultSelector() as poll:
         try:
@@ -404,22 +433,26 @@ def boot(qemu, disk, expected, *, iso=None, request=None, cut=False):
                 if not chunk:
                     break
                 log.extend(chunk.replace(b"\r", b""))
-                if request and not sent and request[0] in log:
-                    vm.stdin.write(request[1])
-                    vm.stdin.flush()
-                    sent = True
-                if expected in log and prefix in log:
-                    if bool(request) != sent:
-                        raise AssertionError("guest skipped the serial request")
+                # Consume each prompt only once, waiting for the preceding
+                # response before sending the next line to the terminal.
+                if sent < len(requests):
+                    prompt, answer = requests[sent]
+                    if log.find(prompt, cursor) >= 0:
+                        cursor = len(log)
+                        vm.stdin.write(answer)
+                        vm.stdin.flush()
+                        sent += 1
+                elif log.find(expected, cursor) >= 0 and prefix in log:
                     if cut:
                         vm.kill()
                         if vm.wait(timeout=5) != -signal.SIGKILL:
                             raise AssertionError("guest escaped the requested interruption")
-                    print(log[log.index(prefix):].decode(errors="replace"), end="", flush=True)
+                    print(log[log.index(prefix):].decode(errors="replace").rstrip(), flush=True)
                     return
                 if time.monotonic() >= deadline or len(log) > 1_000_000:
                     break
-            raise RuntimeError("guest did not complete\n" + log[-4096:].decode(errors="replace"))
+            waiting = requests[sent][0] if sent < len(requests) else expected
+            raise RuntimeError(f"guest did not reach {waiting!r}\n" + log[-4096:].decode(errors="replace"))
         finally:
             if vm.poll() is None:
                 vm.terminate()
@@ -458,19 +491,46 @@ def check_install(qemu, work, iso, payload):
         image.seek(size - 1)
         image.write(b"X")
     consent = (INSTALL, b"install\n")
-    boot(qemu, disk, b"valvalia: refused disk not empty\n", iso=iso, request=consent)
+    boot(qemu, disk, b"valvalia: refused disk not empty\n", iso=iso, requests=[consent])
     compare_disk(disk, bytes(size - 1) + b"X")
     disk.unlink()
     with disk.open("xb") as image:
         image.truncate(size)
-    boot(qemu, disk, b"valvalia: installed v1 and v2\n", iso=iso, request=consent)
+    boot(qemu, disk, b"valvalia: installed v1 and v2\n", iso=iso, requests=[consent])
     installed = payload.ljust(DATA * 512, b"\0") + b"valvaliaos installed data 1\n".ljust(512, b"\0")
     compare_disk(disk, installed.ljust(size, b"\0"))
     iso.unlink()
     return disk, installed
 
 
+def home_record(edits):
+    header = b"VVH1" + bytes([len(edits)])
+    for name, body in edits:
+        header += struct.pack("<BH", len(name), len(body)) + name + body
+    content = header.ljust(16384 - 32, b"\0")
+    return content + hashlib.sha256(content).digest()
+
+
+PROMPT = b"valvaliaos> "
+GREETING = b"ValvaliaOS console. Type help for the commands.\n"
+AUTHOR = b"author> "
+TODO = b"Review the declared services\n  indented detail\n"
+ALIASES = (b"# NAME = COMMAND. Words typed after NAME are added to COMMAND.\n"
+           b"ll = files\nls = files\ncat = show\nvi = edit\nnano = edit\nrm = remove\n"
+           b"h = history\ntodo = edit todo\nfiles = show\n")
+WARNING = b"aliases line 10 was ignored. files is a console command.\n"
+LIST = (b"aliases   10 lines  changed\ngreeting  1 line    default\n"
+        b"prompt    1 line    changed\ntodo      2 lines   yours\n")
+SERVICES = (b"viewer  user guest   can read notes\n"
+            b"editor  user author  can read and replace notes\n")
+NEXT = (b"valvalia: next boot v2\nThe console is closed. To stop QEMU, press Ctrl+A, then X.\n"
+        b"Start it again to run version 2 once. Version 2 has no console.\n"
+        b'When it shows "v2 converted 2/4", type y and press Enter to continue.\n'
+        b"The start after that returns to version 1.\n")
+
+
 def check_recovery(qemu, work, disk, installed):
+    edits = home_record([(b"todo", TODO), (b"aliases", ALIASES), (b"prompt", b"author>\n")])
     initial = b"1a0Z"
     updated = b"1a1Z"
     saved = b"".join(record(i, v) for i, v in enumerate(initial))
@@ -485,20 +545,51 @@ def check_recovery(qemu, work, disk, installed):
             image += saved
         if replay:
             image += record(2, updated[2])
+        image = image.ljust(HOME * 512, b"\0") + edits
         compare_disk(disk, image.ljust(SECTORS * 512, b"\0"))
 
-    def request_upgrade(result):
-        boot(qemu, disk, b"valvalia: next boot v2\n", request=(result + UPGRADE, b"upgrade\n"))
-
-    request_upgrade(b"valvalia: v1 editor acknowledged and stopped\nvalvalia: v1 records 1a0Z\n")
+    start = b"valvalia: v1 editor acknowledged and stopped\nvalvalia: v1 records 1a0Z\n"
+    edit = b"edit> "
+    boot(qemu, disk, NEXT, requests=[
+        (start + UPGRADE + GREETING + PROMPT, b"\x04"),
+        (b"Ctrl+D does not close the console. Type help for the commands.\n" + PROMPT,
+         b"upgrade\x15servicex\x7fs\n"),
+        (SERVICES + PROMPT, b"upgrade now\n"),
+        (b"Usage: upgrade\n" + PROMPT, b"show a/b\n"),
+        (b"Invalid name. Use 1 to 63 letters, digits, dots, dashes or underscores.\n" + PROMPT,
+         b"todo\n"),
+        (b"New file todo.\nType text to add a line, .save to finish or .help for more.\n" + edit,
+         b"Review the service list\n"),
+        (edit, b"  indented detail\n"),
+        (edit, b".change 1 Review the declared services\n"),
+        (b"Line 1 changed.\n" + edit, b".save\n"),
+        (b"Saved todo, 2 lines.\n" + PROMPT, b"cat todo\n"),
+        (TODO + PROMPT, b"edit aliases\n"),
+        (edit, b".insert 2 ll = files\n"),
+        (b"Line 2 inserted.\n" + edit, b"files = show\n"),
+        (edit, b".save\n"),
+        (b"Saved aliases, 10 lines.\n" + WARNING + PROMPT, b"edit prompt\n"),
+        (edit, b".change 1 author>\n"),
+        (b"Line 1 changed.\n" + edit, b".save\n"),
+        (b"Saved prompt, 1 line.\n" + AUTHOR, b"ll\n"),
+        (LIST + AUTHOR, b"upgrade\n"),
+    ])
     compare(b"1", initial, snapshot=False, next_slot=2)
     boot(qemu, disk, MIDPOINT, cut=True)
     compare(b"M", initial, converted=2)
-    request_upgrade(b"valvalia: v1 restored snapshot\nvalvalia: v1 records 1a0Z\n")
+    restored = b"valvalia: v1 restored snapshot\nvalvalia: v1 records 1a0Z\n"
+    returning = UPGRADE + GREETING + WARNING + AUTHOR
+    boot(qemu, disk, NEXT, requests=[
+        (restored + returning, b" history\n"),
+        (b"No commands yet.\n" + AUTHOR, b"cat todo\n"),
+        (TODO + AUTHOR, b"cat todo\n"),
+        (TODO + AUTHOR, b"h\n"),
+        (b"   1  cat todo\n   2  h\n" + AUTHOR, b"upgrade\n"),
+    ])
     compare(b"1", initial, next_slot=2)
 
     boot(qemu, disk, b"valvalia: v2 editor acknowledged and stopped\n"
-         b"valvalia: v2 records 1a1Z\n", request=(MIDPOINT, b"y\n"), cut=True)
+         b"valvalia: v2 records 1a1Z\n", requests=[(MIDPOINT, b"y\n")], cut=True)
     compare(b"A", updated, converted=4, replay=True)
     # A damaged replay must never cause a silent return to older data.
     broken = work / "broken.raw"
@@ -507,11 +598,49 @@ def check_recovery(qemu, work, disk, installed):
     broken.write_bytes(data)
     boot(qemu, broken, b"valvalia: refused invalid replay\n")
     compare_disk(broken, data)
-    boot(qemu, disk, b"valvalia: v1 restored snapshot and replayed write\n"
-         b"valvalia: v1 records 1a1Z\n")
+    final = b"valvalia: v1 records 1a1Z\n"
+    boot(qemu, disk, TODO + AUTHOR, requests=[
+        (b"valvalia: v1 restored snapshot and replayed write\n" + final + returning, b"ll\n"),
+        (LIST + AUTHOR, b"cat todo\n"),
+    ])
     compare(b"1", updated, replay=True)
-    boot(qemu, disk, b"valvalia: v1 records 1a1Z\n")
+    boot(qemu, disk, TODO + AUTHOR, requests=[
+        (final + returning, b"vi todo\n"),
+        (edit, b".delete 1\n"),
+        (b"Line 1 deleted.\n" + edit, b".cancel\n"),
+        (b"Closed todo without saving.\n" + AUTHOR, b"cat todo\n"),
+    ])
     compare(b"1", updated, replay=True)
+
+    # Damage only the home on a copy. Denial must preserve the entire disk.
+    data = bytearray(disk.read_bytes())
+    data[HOME * 512 + 8] ^= 1
+    broken.write_bytes(data)
+    damaged = (b"valvalia: home not opened, the saved edits are damaged\n"
+               b"The disk was not changed. The commands help, services, history and upgrade still work.\n"
+               b"Type reset home to delete all saved edits and use the defaults.\n")
+    confirm = b"Delete all saved edits? Type yes: "
+    boot(qemu, broken, b"Nothing was changed.\n" + PROMPT, requests=[
+        (damaged + PROMPT, b"files\n"),
+        (b"Home is not available. Nothing was changed.\n" + PROMPT, b"reset home\n"),
+        (confirm, b"no\n"),
+    ])
+    compare_disk(broken, data)
+    boot(qemu, broken, b"No file named todo. Type files for the list.\n" + PROMPT, requests=[
+        (damaged + PROMPT, b"reset home\n"),
+        (confirm, b"yes\n"),
+        (b"Home reset. The defaults are in use.\n" + PROMPT, b"cat todo\n"),
+    ])
+    data[HOME * 512:HOME * 512 + len(edits)] = bytes(len(edits))
+    compare_disk(broken, data)
+    boot(qemu, disk, b"No file named todo. Type files for the list.\n" + PROMPT, requests=[
+        (final + returning, b"rm prompt\n"),
+        (b"Restored the default prompt.\n" + PROMPT, b"rm prompt\n"),
+        (b"prompt is already the default.\n" + PROMPT, b"rm todo\n"),
+        (b"Removed todo.\n" + PROMPT, b"rm aliases\n"),
+        (b"Restored the default aliases.\n" + PROMPT, b"cat todo\n"),
+    ])
+    compare_disk(disk, data)
 
 
 def main():
@@ -528,6 +657,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=target) as tmp:
         work = Path(tmp)
         declaration = check_plan(compiler, work)
+        check_home(compiler, work)
         archive = check_store(compiler, work)
         print(f"initramfs {digest(archive.read_bytes())}", flush=True)
         upgrade = generations(compiler, work, archive)
@@ -555,4 +685,4 @@ if __name__ == "__main__":
     print("System check complete, 3/3 grant and package refusals, 2/2 plan engines, "
           "2/2 clean builds, 3/3 store refusals, 1/1 restart, 2/2 services, "
           "1/1 ISO install, 1/1 nonempty disk refused, 2/2 recovery refusals, "
-          "2/2 interruptions, 7/7 disk boots")
+          "1/1 console edit and reboot, 2/2 home reset decisions, 2/2 interruptions, 10/10 disk boots")

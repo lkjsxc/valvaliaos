@@ -1,0 +1,106 @@
+// The imported defaults and local changes are ordinary valvalia data.
+pub struct Seed {
+    pub name: &'static str,
+    pub text: &'static str,
+}
+
+pub struct Profile {
+    pub prompt: &'static str,
+    pub greeting: &'static str,
+    pub aliases: &'static str,
+}
+
+pub fn profile() -> Profile {
+    Profile {
+        prompt: "valvaliaos>\n",
+        greeting: "ValvaliaOS console. Type help for the commands.\n",
+        aliases: "# NAME = COMMAND. Words typed after NAME are added to COMMAND.\nls = files\ncat = show\nvi = edit\nnano = edit\nrm = remove\nh = history\ntodo = edit todo\n",
+    }
+}
+
+pub fn valid(name: &str) -> bool {
+    if name.is_empty() || name.len() > 63 || name == "." || name == ".." { return false; }
+    for c in name.as_bytes() {
+        if !c.is_ascii_alphanumeric() && *c != b'_' && *c != b'-' && *c != b'.' {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn path(user: &str) -> String {
+    assert!(valid(user));
+    format!("home/{}", user)
+}
+
+pub fn builtin(name: &str) -> bool {
+    match name {
+        "help" | "files" | "show" | "edit" | "remove" | "services" | "history" | "upgrade" => true,
+        _ => false,
+    }
+}
+
+pub fn prompt(text: &str) -> Option<String> {
+    let first = text.lines().next().unwrap_or("").trim();
+    if first.is_empty() || first.len() > 40 { return None; }
+    Some(first.to_string())
+}
+
+pub struct Alias {
+    pub name: String,
+    pub command: String,
+}
+
+pub enum Problem { Syntax, InvalidName, Builtin(String), Duplicate(String) }
+
+pub fn aliases(text: &str) -> (Vec<Alias>, Vec<(usize, Problem)>) {
+    let mut entries: Vec<Alias> = Vec::new();
+    let mut issues = Vec::new();
+    for (i, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') { continue; }
+        let (left, right) = match line.split_once('=') {
+            Some(parts) => parts,
+            None => { issues.push((i + 1, Problem::Syntax)); continue; }
+        };
+        let name = left.trim();
+        let command = right.trim();
+        if name.is_empty() || command.is_empty() {
+            issues.push((i + 1, Problem::Syntax));
+        } else if name.len() > 20 || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
+            issues.push((i + 1, Problem::InvalidName));
+        } else if builtin(name) {
+            issues.push((i + 1, Problem::Builtin(name.to_string())));
+        } else if entries.iter().any(|a| a.name.as_str() == name) {
+            issues.push((i + 1, Problem::Duplicate(name.to_string())));
+        } else {
+            entries.push(Alias { name: name.to_string(), command: command.to_string() });
+        }
+    }
+    (entries, issues)
+}
+
+pub fn text(body: &[u8]) -> bool {
+    for c in body {
+        if (*c < 32 || *c > 126) && *c != b'\n' && *c != b'\t' { return false; }
+    }
+    true
+}
+
+impl Profile {
+    pub fn files(&self) -> Vec<Seed> {
+        vec![Seed { name: "prompt", text: self.prompt },
+             Seed { name: "greeting", text: self.greeting },
+             Seed { name: "aliases", text: self.aliases }]
+    }
+
+    pub fn validate(&self) -> Result<(), &'static str> {
+        for seed in self.files() {
+            if !text(seed.text.as_bytes()) { return Err("invalid home declaration"); }
+        }
+        if prompt(self.prompt).is_none() { return Err("invalid declared prompt"); }
+        let (_, issues) = aliases(self.aliases);
+        if !issues.is_empty() { return Err("invalid declared aliases"); }
+        Ok(())
+    }
+}

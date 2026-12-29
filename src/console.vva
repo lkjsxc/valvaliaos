@@ -1,0 +1,243 @@
+
+const HELP: &[u8] = b"Commands
+  files          List the files in your home
+  show NAME      Print a file
+  edit NAME      Change a file or create a new one
+  remove NAME    Remove your file or restore a default
+  services       List the declared services and their access
+  history        List the last 50 commands
+  upgrade        Select version 2 for the next start only
+  help           Show this list
+
+The files prompt, greeting and aliases hold the console settings.
+Use edit to change them. Type show aliases to see the short names.
+If output stops after Ctrl+S, press Ctrl+Q.
+To stop the virtual machine in QEMU, press Ctrl+A, then X.
+";
+
+use crate::home::Home;
+use crate::profile::{self, Alias, Problem};
+use crate::{lines, system};
+
+struct Settings {
+    prompt: String,
+    aliases: Vec<Alias>,
+}
+
+fn read(home: &mut Home, name: &str) -> String {
+    let bytes = home.read(name).unwrap().unwrap();
+    String::from_utf8(bytes).unwrap()
+}
+
+impl Settings {
+    fn refresh(&mut self, out: &mut Stdout, home: &mut Home, name: &str) {
+        match name {
+            "greeting" => out.write(b"The new greeting appears at the next start.\n"),
+            "prompt" => {
+                let text = read(home, name);
+                self.prompt = match profile::prompt(&text) {
+                    Some(value) => {
+                        if text.lines().count() > 1 {
+                            out.write(b"Only the first line of prompt is used. To replace it, edit prompt and type .change 1 TEXT.\n");
+                        }
+                        value
+                    }
+                    None => {
+                        out.write(b"The prompt file was ignored. Its first line must have 1 to 40 characters.\n");
+                        "valvaliaos>".to_string()
+                    }
+                };
+            }
+            "aliases" => {
+                let (entries, issues) = profile::aliases(&read(home, name));
+                self.aliases = entries;
+                for (n, problem) in issues {
+                    let reason = match problem {
+                        Problem::Syntax => "Write it as NAME = COMMAND.".to_string(),
+                        Problem::InvalidName => "A name has 1 to 20 letters, digits or dashes.".to_string(),
+                        Problem::Builtin(key) => format!("{} is a console command.", key),
+                        Problem::Duplicate(key) => format!("{} is already defined.", key),
+                    };
+                    out.write(format!("aliases line {} was ignored. {}\n", n, reason).as_bytes());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn expand(&self, line: &str) -> (String, Option<String>) {
+        let first = line.split_ascii_whitespace().next().unwrap();
+        for alias in &self.aliases {
+            if alias.name.as_str() == first {
+                return (format!("{}{}", alias.command, &line[first.len()..]), Some(alias.name.clone()));
+            }
+        }
+        (line.to_string(), None)
+    }
+}
+
+fn table(out: &mut Stdout, rows: &[(String, String, String)]) {
+    let mut first = 0usize;
+    let mut second = 0usize;
+    for (a, b, _) in rows {
+        first = first.max(a.len());
+        second = second.max(b.len());
+    }
+    for (a, b, c) in rows {
+        out.write(a.as_bytes());
+        for _ in a.len()..first + 2 { out.write(b" "); }
+        out.write(b.as_bytes());
+        for _ in b.len()..second + 2 { out.write(b" "); }
+        out.write(c.as_bytes());
+        out.write(b"\n");
+    }
+}
+
+fn services(out: &mut Stdout) {
+    let plan = system::system();
+    let mut rows = Vec::new();
+    for service in [plan.reader, plan.writer] {
+        let mode = if service.writable { "can read and replace" } else { "can read" };
+        rows.push((service.executable.to_string(), format!("user {}", service.user),
+                   format!("{} {}", mode, service.file)));
+    }
+    table(out, &rows);
+}
+
+fn files(out: &mut Stdout, home: &mut Home) {
+    let mut rows = Vec::new();
+    if home.names().is_empty() { out.write(b"No files.\n"); }
+    for i in 0usize..home.names().len() {
+        let name = home.names()[i].clone();
+        let kind = if !home.is_declared(&name) { "yours" }
+            else if home.is_edited(&name) { "changed" } else { "default" };
+        let count = lines::count(read(home, &name).lines().count());
+        rows.push((name, count, kind.to_string()));
+    }
+    table(out, &rows);
+}
+
+fn unavailable(out: &mut Stdout, error: &str) {
+    let reason = match error {
+        "invalid home" => "the saved edits are damaged",
+        "invalid home declaration" => "a declared file is not valid",
+        "home full" => "there are more than 32 files",
+        _ => panic!("unknown home error"),
+    };
+    out.write(format!("valvalia: home not opened, {}\n", reason).as_bytes());
+    out.write(b"The disk was not changed. The commands help, services, history and upgrade still work.\n");
+}
+
+// Only the exact upgrade operation returns true. The caller owns the
+// generation selector. This module has the terminal and the home API.
+pub fn run(mut input: Stdin, out: &mut Stdout, result: Result<Home, &'static str>) -> bool {
+    let mut settings = Settings { prompt: "valvaliaos>".to_string(), aliases: Vec::new() };
+    let mut damaged = false;
+    let mut state = match result {
+        Err(reason) => { unavailable(out, reason); None }
+        Ok(mut home) => {
+            damaged = home.damaged();
+            if damaged {
+                unavailable(out, "invalid home");
+                out.write(b"Type reset home to delete all saved edits and use the defaults.\n");
+            } else {
+                out.write(read(&mut home, "greeting").as_bytes());
+                settings.refresh(out, &mut home, "prompt");
+                settings.refresh(out, &mut home, "aliases");
+            }
+            Some(home)
+        }
+    };
+    let mut history: Vec<String> = Vec::new();
+    while let Some(raw) = lines::read(&mut input, out, &settings.prompt, None) {
+        let line = raw.trim();
+        if line.is_empty() { continue; }
+        if !raw.starts_with(' ') && !raw.starts_with('\t') {
+            history.retain(|old| old != &raw);
+            history.push(raw.clone());
+            if history.len() > 50 { history.remove(0); }
+        }
+        let (command, alias) = settings.expand(line);
+        let words: Vec<&str> = command.split_ascii_whitespace().collect();
+        let cmd = words[0];
+        if damaged && cmd == "reset" {
+            if words.len() != 2 || words[1] != "home" {
+                out.write(b"Usage: reset home\n");
+            } else if lines::confirm_reset(&mut input, out) {
+                let home = state.as_mut().unwrap();
+                home.reset();
+                damaged = false;
+                out.write(b"Home reset. The defaults are in use.\n");
+                settings.refresh(out, home, "prompt");
+                settings.refresh(out, home, "aliases");
+            } else {
+                out.write(b"Nothing was changed.\n");
+            }
+            continue;
+        }
+        if !profile::builtin(cmd) {
+            if let Some(key) = alias {
+                out.write(format!("The alias {} runs {}, which is not a command. Type help for the list.\n", key, cmd).as_bytes());
+            } else {
+                out.write(format!("Unknown command: {}. Type help for the list.\n", cmd).as_bytes());
+            }
+            continue;
+        }
+        let named = cmd == "show" || cmd == "edit" || cmd == "remove";
+        if words.len() != (if named { 2usize } else { 1usize }) {
+            let suffix = if named { " NAME" } else { "" };
+            out.write(format!("Usage: {}{}\n", cmd, suffix).as_bytes());
+            continue;
+        }
+        match cmd {
+            "upgrade" => return true,
+            "help" => { out.write(HELP); continue; }
+            "services" => { services(out); continue; }
+            "history" => {
+                if history.is_empty() { out.write(b"No commands yet.\n"); }
+                lines::numbered(out, &history);
+                continue;
+            }
+            _ => {}
+        }
+        if damaged || state.is_none() {
+            out.write(b"Home is not available. Nothing was changed.\n");
+            continue;
+        }
+        let home = state.as_mut().unwrap();
+        if cmd == "files" { files(out, home); continue; }
+        let name = words[1];
+        if name == "." || name == ".." {
+            out.write(b"The names . and .. are reserved.\n");
+        } else if !profile::valid(name) {
+            out.write(b"Invalid name. Use 1 to 63 letters, digits, dots, dashes or underscores.\n");
+        } else if cmd == "edit" {
+            match lines::edit(&mut input, out, home, name) {
+                Some(true) => settings.refresh(out, home, name),
+                Some(false) => {}
+                None => return false,
+            }
+        } else if !home.contains(name) {
+            out.write(format!("No file named {}. Type files for the list.\n", name).as_bytes());
+        } else if cmd == "show" {
+            let text = read(home, name);
+            if text.is_empty() {
+                out.write(format!("{} is empty.\n", name).as_bytes());
+            } else {
+                out.write(text.as_bytes());
+                if !text.ends_with('\n') { out.write(b"\n"); }
+            }
+        } else if !home.is_edited(name) {
+            out.write(format!("{} is already the default.\n", name).as_bytes());
+        } else {
+            home.remove(name).unwrap();
+            if home.is_declared(name) {
+                out.write(format!("Restored the default {}.\n", name).as_bytes());
+                settings.refresh(out, home, name);
+            } else {
+                out.write(format!("Removed {}.\n", name).as_bytes());
+            }
+        }
+    }
+    false
+}
