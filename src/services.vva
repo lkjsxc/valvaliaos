@@ -1,0 +1,28 @@
+// Both clients have exactly two pipe ends. A read request is '?' and a
+// replacement is '!' followed by its value. The supervisor owns the file.
+fn receive(input: &mut Stdin) -> u8 {
+    let mut byte = [0u8; 1];
+    assert_eq!(input.read(&mut byte).unwrap(), 1usize);
+    byte[0]
+}
+
+fn probe(input: &mut Stdin, output: &mut Stdout, verdict: u8, expected: u8) {
+    output.write(b"?");
+    assert_eq!(receive(input), b'0');
+    output.write(b"!1");
+    assert_eq!(receive(input), verdict);
+    output.write(b"?");
+    assert_eq!(receive(input), expected);
+}
+
+pub fn viewer(mut input: Stdin, mut output: Stdout) {
+    probe(&mut input, &mut output, b'-', b'0');
+    output.write(b"?");
+    assert_eq!(receive(&mut input), b'1');
+    output.write(b"V");
+}
+
+pub fn editor(mut input: Stdin, mut output: Stdout) {
+    probe(&mut input, &mut output, b'+', b'1');
+    output.write(b"E");
+}

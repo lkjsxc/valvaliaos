@@ -1,0 +1,51 @@
+// Linux newc initramfs. One archive, no compression or host filesystem metadata.
+mod system;
+
+fn hex(bytes: &mut Vec<u8>, value: usize) {
+    let digits = b"0123456789abcdef";
+    assert!(value <= 0xffffffffusize);
+    for n in 0usize..8 {
+        let shift = ((7usize - n) * 4usize) as u64;
+        bytes.push(digits[(value >> shift) & 15usize]);
+    }
+}
+
+fn align(bytes: &mut Vec<u8>) {
+    while bytes.len() % 4usize != 0usize { bytes.push(0u8); }
+}
+
+fn entry(bytes: &mut Vec<u8>, inode: usize, name: &str, mode: usize, body: &[u8]) {
+    bytes.extend_from_slice(b"070701");
+    let major = if name == "dev/console" { 5usize } else { 0usize };
+    let minor = if name == "dev/console" { 1usize } else { 0usize };
+    for field in [inode, mode, 0, 0, 1, 0, body.len(), 0, 0, major, minor, name.len() + 1, 0] {
+        hex(bytes, field);
+    }
+    bytes.extend_from_slice(name.as_bytes());
+    bytes.push(0u8);
+    align(bytes);
+    bytes.extend_from_slice(body);
+    align(bytes);
+}
+
+fn executable(bytes: &mut Vec<u8>, files: &mut ReadDirectory, ino: usize, name: &str) {
+    let mut file = files.open(name).unwrap();
+    let body = file.read_to_end().unwrap();
+    entry(bytes, ino, name, 0o100755, &body);
+}
+
+pub fn main(mut files: ReadDirectory, mut out: Stdout) {
+    let plan = system::system();
+    let mut bytes: Vec<u8> = Vec::new();
+    entry(&mut bytes, 1, "dev", 0o040755, b"");
+    entry(&mut bytes, 2, "dev/console", 0o020600, b"");
+    entry(&mut bytes, 3, "data", 0o040700, b"");
+    entry(&mut bytes, 4, "data/notes", 0o100600, b"0");
+    executable(&mut bytes, &mut files, 5, "init");
+    executable(&mut bytes, &mut files, 6, plan.reader.executable);
+    executable(&mut bytes, &mut files, 7, plan.writer.executable);
+    let mut notice = files.open("NOTICE").unwrap();
+    entry(&mut bytes, 8, "NOTICE", 0o100644, &notice.read_to_end().unwrap());
+    entry(&mut bytes, 9, "TRAILER!!!", 0, b"");
+    out.write(&bytes);
+}

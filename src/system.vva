@@ -1,0 +1,73 @@
+use self::Data::Notes;
+
+pub fn system() -> System {
+    let viewer = package("viewer");
+    let editor = package("editor");
+    let guest = user("guest");
+    let author = user("author");
+    let change = keep_grants();
+
+    System {
+        reader: service(viewer.out, guest, read(Notes), change.reader),
+        writer: service(editor.out, author, read_write(Notes), change.writer),
+    }
+}
+
+pub struct System {
+    pub reader: Service,
+    pub writer: Service,
+}
+
+pub struct Service {
+    pub executable: &'static str,
+    pub user: &'static str,
+    pub file: &'static str,
+    pub writable: bool,
+}
+
+struct Package { out: Output }
+struct Output { name: &'static str }
+struct User { name: &'static str }
+
+fn package(name: &'static str) -> Package { Package { out: Output { name } } }
+fn user(name: &'static str) -> User { User { name } }
+
+enum Data { Notes }
+struct ReadOnly {}
+struct ReadWrite {}
+struct Grant<M> { data: Data, mode: M }
+struct Change<M> { reader: M, writer: ReadWrite }
+
+fn keep_grants() -> Change<ReadOnly> {
+    Change { reader: ReadOnly {}, writer: ReadWrite {} }
+}
+
+fn allow_reader_write() -> Change<ReadWrite> {
+    Change { reader: ReadWrite {}, writer: ReadWrite {} }
+}
+
+fn read(data: Data) -> Grant<ReadOnly> { Grant { data, mode: ReadOnly {} } }
+fn read_write(data: Data) -> Grant<ReadWrite> { Grant { data, mode: ReadWrite {} } }
+
+trait Access { fn writable(&self) -> bool; }
+impl Access for ReadOnly { fn writable(&self) -> bool { false } }
+impl Access for ReadWrite { fn writable(&self) -> bool { true } }
+
+// The declaration and the request must agree even in an unselected branch.
+fn service<M: Access>(out: Output, owner: User, request: Grant<M>, _approved: M) -> Service {
+    let file = match request.data { Notes => "notes" };
+    Service { executable: out.name, user: owner.name, file, writable: request.mode.writable() }
+}
+
+impl Service {
+    pub fn describe(&self) -> String {
+        let mode = if self.writable { "rw" } else { "ro" };
+        format!("{} {} {} {}\n", self.executable, self.user, self.file, mode)
+    }
+}
+
+pub fn main(mut out: Stdout) {
+    let plan = system();
+    out.write(plan.reader.describe().as_bytes());
+    out.write(plan.writer.describe().as_bytes());
+}

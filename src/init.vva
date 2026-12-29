@@ -1,0 +1,97 @@
+mod system;
+use system::Service;
+
+struct Client {
+    service: Service,
+    child: Child,
+    requests: File,
+    replies: File,
+}
+
+fn start(world: &mut World, service: Service) -> Client {
+    let exe = world.open_executable(&format!("/{}", service.executable)).unwrap();
+    let (stdin, replies) = world.pipe().unwrap();
+    let (requests, stdout) = world.pipe().unwrap();
+    let sink = world.temporary_file().unwrap();
+    let args: Vec<Vec<u8>> = Vec::new();
+    let mut process = world.process();
+    let child = process.spawn_file(&exe, &args, &stdin, &stdout, &sink, &sink).unwrap();
+    Client { service, child, requests, replies }
+}
+
+impl Client {
+    fn receive(&mut self) -> u8 {
+        let mut byte = [0u8; 1];
+        assert_eq!(self.requests.read(&mut byte).unwrap(), 1usize);
+        byte[0]
+    }
+
+    // There is no user or path field on the wire. The private pipe selects
+    // the service, its identity, its resource and its access mode together.
+    fn serve(&mut self, data: &mut Directory) -> u8 {
+        let reply = match self.receive() {
+            b'?' => {
+                let mut file = data.open(self.service.file).unwrap();
+                let bytes = file.read_to_end().unwrap();
+                assert_eq!(bytes.len(), 1usize);
+                bytes[0]
+            }
+            b'!' => {
+                let value = self.receive();
+                if self.service.writable {
+                    let mut file = data.create(self.service.file).unwrap();
+                    file.write_all(&[value]).unwrap();
+                    b'+'
+                } else {
+                    b'-'
+                }
+            }
+            _ => panic!("unknown request"),
+        };
+        self.replies.write_all(&[reply]).unwrap();
+        reply
+    }
+
+    fn finish(&mut self, ack: u8) {
+        assert_eq!(self.receive(), ack);
+        assert_eq!(self.child.wait().unwrap(), 0i64);
+    }
+}
+
+pub fn main(mut world: World) {
+    let mut stop = world.stop().unwrap();
+    assert_eq!(stop.target().unwrap(), 1u32);
+    let mut console = world.stdout();
+    console.write(b"valvalia: init pid 1\n");
+    let plan = system::system();
+    let mut data = world.directory("/data").unwrap();
+    let mut reader = start(&mut world, plan.reader);
+    let mut writer = start(&mut world, plan.writer);
+
+    // Schedule the probes so both clients read the original value before
+    // the first successful replacement. Each client also checks every reply.
+    assert_eq!(reader.serve(&mut data), b'0');
+    assert_eq!(reader.serve(&mut data), b'-');
+    assert_eq!(reader.serve(&mut data), b'0');
+    console.write(reader.service.describe().as_bytes());
+    console.write(b"valvalia: read 0, write denied, still 0\n");
+    assert_eq!(writer.serve(&mut data), b'0');
+    assert_eq!(writer.serve(&mut data), b'+');
+    assert_eq!(writer.serve(&mut data), b'1');
+    writer.finish(b'E');
+    console.write(writer.service.describe().as_bytes());
+    console.write(b"valvalia: read 0, write accepted, now 1\n");
+    assert_eq!(reader.serve(&mut data), b'1');
+    reader.finish(b'V');
+    console.write(b"valvalia: reader saw 1, both children exited 0\n");
+
+    // PID 1 must remain alive until the test host stops this disposable VM.
+    let mut clock = world.clock();
+    let mut ready = world.readiness().unwrap();
+    ready.watch_stop(&mut stop, 1usize).unwrap();
+    loop {
+        let deadline = clock.nanoseconds().unwrap() + 60000000000usize;
+        ready.wait(&mut clock, deadline).unwrap();
+        stop.requested().unwrap();
+    }
+}
