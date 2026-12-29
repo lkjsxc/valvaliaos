@@ -55,6 +55,7 @@ valvaliaos> etc
 hostname     1 line   generated
 hosts        2 lines  generated
 resolv.conf  1 line   generated
+os-release   6 lines  generated
 app.conf     2 lines  declared
 valvaliaos> etc app.conf
 color=off
@@ -64,6 +65,9 @@ retries=3
 ValvaliaOS generates the first three files from the declared host name and
 [network](network.html). The preview shows those values instead of the generated files.
 
+`os-release` holds the name and web address of ValvaliaOS and the name of its icon. Programs such as fastfetch read it
+to identify the system. It is the same in every selection.
+
 ## Rules
 
 | Item | Rule |
@@ -71,7 +75,7 @@ ValvaliaOS generates the first three files from the declared host name and
 | Host name | 1 to 63 lowercase letters, digits or dashes. It cannot begin or end with a dash. |
 | Number of files | Up to 32, in addition to the generated files |
 | File name | 1 to 63 letters, digits, dots, dashes or underscores. No subdirectories. |
-| Reserved names | `hostname`, `passwd`, `group`, `hosts`, `resolv.conf`, `timezone`, `localtime` and `locale.conf` |
+| Reserved names | `hostname`, `passwd`, `group`, `hosts`, `resolv.conf`, `timezone`, `localtime`, `locale.conf` and `os-release` |
 | Contents | Printable ASCII, tabs and line feeds. All files together hold up to 16 KiB. |
 | Mode | 0644, so every user can read them |
 

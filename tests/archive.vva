@@ -16,7 +16,8 @@ fn field(data: &[u8], index: usize) -> usize {
     number
 }
 
-pub fn verify(plan: &Selection, data: &[u8], init: &[u8], notice: &[u8], viewer: &[u8], editor: &[u8], image: Option<&[u8]>) {
+pub fn verify(plan: &Selection, data: &[u8], init: &[u8], notice: &[u8], viewer: &[u8], editor: &[u8],
+              logos: &[(String, Vec<u8>)], image: Option<&[u8]>) {
     let home = format!("home/{}", plan.author);
     let paths: Vec<String> = plan.etc.iter().map(|(name, _)| format!("etc/{}", name)).collect();
     let mut expected: Vec<(&str, usize, &[u8])> = Vec::new();
@@ -40,6 +41,14 @@ pub fn verify(plan: &Selection, data: &[u8], init: &[u8], notice: &[u8], viewer:
         expected.push(("etc", 0o40755, &b""[..]));
         for (i, (_, body)) in plan.etc.iter().enumerate() {
             expected.push((paths[i].as_str(), 0o100644, body.as_bytes()));
+        }
+        for path in ["usr", "usr/share", "usr/share/fastfetch", "usr/share/fastfetch/logos",
+                     "usr/share/fastfetch/logos/valvaliaos"] {
+            expected.push((path, 0o40755, &b""[..]));
+        }
+        assert_eq!(logos.len(), 4usize);
+        for (path, body) in logos {
+            expected.push((path.as_str(), 0o100644, body.as_slice()));
         }
         if let Some(app) = &plan.program {
             expected.push((app.name.as_str(), 0o100755, app.bytes.as_slice()));
@@ -162,7 +171,7 @@ fn iso(plan: &Selection, data: &[u8], kernel: &[u8], program: &[u8], expected: &
     let options = plan.command.split(" hostname=").next().unwrap().as_bytes();
     install[..options.len()].copy_from_slice(options);
     assert!(data[start + 1760..start + 2048] == install);
-    verify(plan, &data[archive..archive + size], program, notice, b"", b"", Some(expected));
+    verify(plan, &data[archive..archive + size], program, notice, b"", b"", &[], Some(expected));
 }
 
 pub fn build(rig: &mut Rig, plan: &Selection, fallback: &Selection, original: &[u8], upgrade: &[u8], saved: &[u8]) -> Vec<u8> {

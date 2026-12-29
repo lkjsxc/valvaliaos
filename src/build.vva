@@ -140,6 +140,14 @@ impl Builder {
         for (name, text) in plan.configuration() {
             manifest.push_str(&format!("etc/{} {}\n", name, hex_digest(text.as_bytes())));
         }
+        let mut logos = Vec::new();
+        for name in ["normal.txt", "small.txt", "ascii.txt", "config.jsonc"] {
+            let mut input = self.source.open(&format!("fastfetch-{}", name)).unwrap();
+            let data = input.read_to_end().unwrap();
+            let path = format!("usr/share/fastfetch/logos/valvaliaos/{}", name);
+            manifest.push_str(&format!("{} {}\n", path, hex_digest(&data)));
+            logos.push((path, data));
+        }
         if let Some(program) = &plan.program {
             let object = store::install(&mut self.store, program.name, 0o100755, supplied)?;
             manifest.push_str(&format!("program {} {} {}\n", program.name, object.id, program.input));
@@ -147,7 +155,7 @@ impl Builder {
         }
         let generation = store::generation(&mut self.store, &manifest)?;
         self.log.write(format!("generation {}\n", generation).as_bytes());
-        Ok(pack::archive(plan, &init.body, &viewer.body, &editor.body, &notice.body, &body))
+        Ok(pack::archive(plan, &init.body, &viewer.body, &editor.body, &notice.body, &body, &logos))
     }
 
     fn generation(&mut self) -> Result<Vec<u8>, String> {

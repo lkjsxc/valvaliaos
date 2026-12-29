@@ -124,8 +124,17 @@ fn run(rig: &mut Rig, plan: &plans::Selection, label: &str, reused: &[&str], ver
     let notice_id = object("NOTICE", &notice);
     assert!(read(&mut store, &format!("object-{}", notice_id)) == notice);
     manifest.push_str(&format!("NOTICE {}\n", notice_id));
+    let release = read(&mut rig.root, "branding/os-release");
     for (name, body) in &plan.etc {
+        if name == "os-release" { assert!(body.as_bytes() == release.as_slice()); }
         manifest.push_str(&format!("etc/{} {}\n", name, hex_digest(body.as_bytes())));
+    }
+    let mut logos = Vec::new();
+    for name in ["normal.txt", "small.txt", "ascii.txt", "config.jsonc"] {
+        let data = read(&mut rig.root, &format!("branding/fastfetch/{}", name));
+        let path = format!("usr/share/fastfetch/logos/valvaliaos/{}", name);
+        manifest.push_str(&format!("{} {}\n", path, hex_digest(&data)));
+        logos.push((path, data));
     }
     let mut entries = 8usize;
     if let Some(app) = &plan.program {
@@ -141,7 +150,7 @@ fn run(rig: &mut Rig, plan: &plans::Selection, label: &str, reused: &[&str], ver
     log.push_str(&format!("generation {}\n", id));
     assert_eq!(log, result.log);
     if reused.is_empty() { assert_eq!(store.list().unwrap().len(), entries); }
-    archive::verify(plan, &result.output, &files[0], &notice, &files[1], &files[2], None);
+    archive::verify(plan, &result.output, &files[0], &notice, &files[1], &files[2], &logos, None);
     result.output
 }
 

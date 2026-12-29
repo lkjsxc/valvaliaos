@@ -284,7 +284,7 @@ fn changes(out: &mut Stdout, plan: &System, media: &Installation, base: &System,
 
 fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System) {
     out.write(format!("\nSystem\n  host name   {}\n", plan.hostname).as_bytes());
-    if plan.etc.is_empty() { out.write(b"  /etc files  3, none declared\n"); }
+    if plan.etc.is_empty() { out.write(b"  /etc files  4, none declared\n"); }
     else { out.write(format!("  /etc files  {}, with {} declared\n", plan.configuration().len(), plan.etc.len()).as_bytes()); }
     out.write(b"\nServices\n");
     let mut services = Report::new();

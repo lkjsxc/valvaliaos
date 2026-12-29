@@ -147,7 +147,7 @@ impl Program {
 
 pub fn reserved(name: &str) -> bool {
     match name {
-        "dev" | "data" | "home" | "etc" | "init" | "NOTICE" | "TRAILER!!!" => true,
+        "dev" | "data" | "home" | "etc" | "usr" | "init" | "NOTICE" | "TRAILER!!!" => true,
         _ => false,
     }
 }
@@ -338,7 +338,7 @@ impl System {
             if !crate::profile::valid(seed.name) {
                 issues.push(HostIssue::Name(i));
             } else if ["hostname", "passwd", "group", "hosts", "resolv.conf", "timezone", "localtime",
-                       "locale.conf"].contains(&seed.name) {
+                       "locale.conf", "os-release"].contains(&seed.name) {
                 issues.push(HostIssue::Reserved(i));
             } else if self.etc[..i].iter().any(|old| old.name == seed.name) {
                 issues.push(HostIssue::Duplicate(i));
@@ -362,6 +362,7 @@ impl System {
         }
         files.push(("hosts", hosts));
         files.push(("resolv.conf", resolvers));
+        files.push(("os-release", OS_RELEASE.to_string()));
         for seed in &self.etc {
             files.push((seed.name, seed.text.to_string()));
         }
@@ -392,6 +393,14 @@ impl Storage {
         }
     }
 }
+
+const OS_RELEASE: &str = "NAME=\"ValvaliaOS\"
+ID=valvaliaos
+PRETTY_NAME=\"ValvaliaOS\"
+HOME_URL=\"https://lkjsxc.github.io/valvaliaos/\"
+LOGO=valvaliaos
+ANSI_COLOR=\"38;2;79;192;140\"
+";
 
 pub struct Service {
     pub executable: &'static str,

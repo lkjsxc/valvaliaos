@@ -21,10 +21,10 @@ a { color: var(--link); text-underline-offset: 0.18em; }
 .skip:focus { left: 1rem; top: 0.5rem; padding: 0.5rem 0.75rem; background: var(--ground); }
 header, footer, .frame, .phone-menu { max-width: 84rem; margin: 0 auto; padding: 0 1.25rem; }
 header {
-  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
   gap: 0 1.5rem; padding-top: 0.9rem; padding-bottom: 0.9rem;
 }
-.name { font: 600 1.1rem/1.6 var(--mono); color: var(--ink); text-decoration: none; }
+.name { display: flex; align-items: center; gap: 0.6rem; font: 600 1.1rem/1.6 var(--mono); color: var(--ink); text-decoration: none; }
 
 /* Menu */
 .menu, .menu ul, .toc ul { list-style: none; margin: 0; padding: 0; }

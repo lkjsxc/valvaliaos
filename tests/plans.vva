@@ -105,10 +105,10 @@ impl Records {
             assert!(fields.next().is_none());
             assert!(!name.contains('/') && name != "." && name != ".." && name.len() <= 63);
             assert!(!etc.iter().any(|(key, _)| key == name));
-            if etc.len() >= 3 { total += len; }
+            if etc.len() >= 4 { total += len; }
             etc.push((name.to_string(), self.take(len)));
         }
-        assert!(etc.len() <= 35 && total <= 16384);
+        assert!(etc.len() <= 36 && total <= 16384);
         assert_eq!(etc[0].0.as_str(), "hostname");
         assert_eq!(etc[0].1, format!("{}\n", hostname));
         let network = self.line();
@@ -160,6 +160,7 @@ impl Records {
         assert_eq!(etc[1].1, hosts);
         assert_eq!(etc[2].0.as_str(), "resolv.conf");
         assert_eq!(etc[2].1, resolvers);
+        assert_eq!(etc[3].0.as_str(), "os-release");
         let test = if self.bytes[self.pos..].starts_with("echo ") { Some(self.line()) } else { None };
         assert_eq!(self.line(), "storage v1 -> v2 replay-v1".to_string());
         let (reader, _, first) = self.service("viewer");

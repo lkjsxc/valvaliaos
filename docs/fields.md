@@ -32,7 +32,7 @@ Set these in `select`, for example `defaults.reader.user = "visitor";`.
 | `allow_viewer_to_replace_notes()` | Lets the reader replace `notes` as well as read it. Call it on `defaults`. |
 
 Names have 1 to 63 letters, digits, dots, dashes or underscores. The program names
-`dev`, `data`, `home`, `etc`, `init`, `NOTICE` and `TRAILER!!!` are reserved.
+`dev`, `data`, `home`, `etc`, `usr`, `init`, `NOTICE` and `TRAILER!!!` are reserved.
 
 ## Home
 
