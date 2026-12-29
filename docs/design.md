@@ -82,9 +82,9 @@ The disk has 65,536 sectors of 512 bytes, which is 32 MiB.
 
 The [installer](https://github.com/lkjsxc/valvaliaos/blob/main/src/install.vva) writes
 only to a blank disk. If any byte is not zero, it stops before it opens the disk for writing.
-It writes the boot sector last. The builder writes the declared kernel options into the boot loaders of the
-ISO and the disk. A declared [network](network.html) adds an address option
-to the disk only. A [selection](declaration.html#what-you-can-declare) can change them.
+It writes the boot sector last. The builder writes the kernel options from your
+[selection](declaration.html#what-you-can-declare) into the boot loaders of the ISO and the disk.
+A declared [network](network.html) adds an address option to the disk only.
 
 The [loader](https://github.com/lkjsxc/valvaliaos/blob/main/src/bios.s) is x86 assembly
 for BIOS. The other parts, including the
