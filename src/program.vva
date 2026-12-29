@@ -7,10 +7,9 @@ use crate::home::Home;
 const LIMIT: usize = 64 * 1024;
 
 pub fn list(out: &mut Stdout) {
-    match &system::system().program {
-        Some(program) => out.write(format!("{}\n", program.describe()).as_bytes()),
-        None => out.write(b"No programs are declared.\n"),
-    }
+    let programs = system::system().program_rows();
+    if programs.is_empty() { out.write(b"No programs are declared.\n"); }
+    for row in &programs { out.write(format!("{}\n", row).as_bytes()); }
 }
 
 struct Stream {
@@ -119,9 +118,9 @@ fn execute(world: &mut World, out: &mut Stdout, name: &str, data: &[u8]) -> Resu
 }
 
 pub fn run(world: &mut World, out: &mut Stdout, name: &str, home: Option<&mut Home>) {
-    let plan = system::system();
-    let app = match &plan.program {
-        Some(app) if app.name == name => app,
+    let programs = system::system().programs();
+    let app = match programs.iter().find(|app| app.name == name) {
+        Some(app) => app,
         _ => {
             out.write(format!("No program named {}. Type programs for the list.\n", name).as_bytes());
             return;

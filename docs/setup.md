@@ -70,6 +70,7 @@ editor on purpose and starts another. Status 137 records that stop.
 | Setting | Effect |
 |---|---|
 | `./check --iso FILE` | Writes the tested ISO to a new file and [keeps the build](storage.html) |
+| `./check --fetch` | Downloads the [declared programs](tools.html) and checks their digests |
 | `./check --space` | Shows the saved builds and their size |
 | `./check --clean` | Removes builds over the declared number now |
 | `./check --restore NUMBER FILE` | Writes a saved ISO to a new file |

@@ -36,6 +36,7 @@ pub fn defaults() -> System {
             test: None,
         }),
         program: None,
+        tools: Vec::new(),
         keep_builds: 3,
         users: Vec::new(),
         groups: vec![Group { name: "users", gid: 100, members: Vec::new() }],

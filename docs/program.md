@@ -7,7 +7,7 @@ description: Add one static Linux program that you trust and run it from the con
 
 A selection can include one static x86-64 Linux program that you supply. The
 declaration names its file, its SHA-256 digest and the home file that it
-receives as standard input.
+receives as standard input. For jq, `sort` and `wc` there is a [shorter way](tools.html). Both ways can be combined.
 
 **Use only a program that you trust, on a disposable virtual disk.** The program
 runs with full privileges in the guest. It can read and change other files,

@@ -103,6 +103,7 @@ same network. Write IPv4 addresses as four numbers without leading zeros.
 
 | Field | Value |
 |---|---|
+| `tools` | Up to one each of `Tool::Jq("FILE")`, `Tool::Sort("FILE")` and `Tool::Wc("FILE")`. `FILE` is a declared home file. None by default. See [Use jq, sort and wc](tools.html). |
 | `program` | One [static Linux program](program.html) with its file, digest and input. None by default. |
 
 ## Fixed in this version

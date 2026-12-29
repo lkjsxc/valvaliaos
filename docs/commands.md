@@ -30,8 +30,8 @@ Commands
   network           Show the network settings
   lookup HOST       Find the IPv4 address of a host
   fetch URL NAME    Save a text page from the network as a new file
-  programs          List the declared program and its input
-  run NAME          Run the declared program
+  programs          List the declared programs and their input
+  run NAME          Run a declared program
   history [TEXT]    List recent commands, or only those with TEXT
   !!  !NUMBER       Run the last command or one from history again
   boot SYSTEM       Use the current or previous system from the next start

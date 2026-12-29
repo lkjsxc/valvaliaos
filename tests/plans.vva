@@ -17,6 +17,7 @@ pub struct Connection {
 }
 
 pub struct Program {
+    pub tool: bool,
     pub name: String,
     pub file: String,
     pub digest: String,
@@ -31,7 +32,7 @@ pub struct Selection {
     pub keep: usize,
     pub hostname: String,
     pub etc: Vec<(String, String)>,
-    pub program: Option<Program>,
+    pub programs: Vec<Program>,
     pub echo: Option<Connection>,
     pub settings: String,
     pub interface: String,
@@ -240,11 +241,13 @@ impl Records {
             serial.push_str(&format!("valvalia: reaped {0} 137, restarted {0}, {1} still running\n", writer, reader));
         }
         serial.push_str(&format!("{}\nvalvalia: read 0, write accepted, now 1\nvalvalia: reader saw 1, both children exited 0\n", second));
-        let program = if self.bytes[self.pos..].starts_with("program ") {
+        let mut programs: Vec<Program> = Vec::new();
+        while self.bytes[self.pos..].starts_with("program ") || self.bytes[self.pos..].starts_with("tool ") {
             assert!(base.is_some());
             let row = self.line();
             let mut fields = row.split_whitespace();
-            assert_eq!(fields.next().unwrap(), "program");
+            let tool = fields.next().unwrap() == "tool";
+            assert!(tool || programs.is_empty());
             let name = fields.next().unwrap();
             assert!(name != reader && name != writer);
             let file = fields.next().unwrap().strip_prefix("target/").unwrap();
@@ -253,9 +256,10 @@ impl Records {
             assert!(digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
             let input = fields.next().unwrap();
             assert!(fields.next().is_none());
-            Some(Program { name: name.to_string(), file: file.to_string(),
-                           digest: digest.to_string(), input: input.to_string(), bytes: Vec::new() })
-        } else { None };
+            assert!(programs.len() < 4 && !programs.iter().any(|old| old.name == name));
+            programs.push(Program { tool, name: name.to_string(), file: file.to_string(),
+                           digest: digest.to_string(), input: input.to_string(), bytes: Vec::new() });
+        }
         let mut files = Vec::new();
         let prefix = format!("/home/{}/", author);
         while self.bytes[self.pos..].starts_with("file ") {
@@ -283,7 +287,7 @@ impl Records {
         for (i, key) in ["prompt", "greeting", "aliases", "startup"].iter().enumerate() {
             assert_eq!(files[i].0.as_str(), *key);
         }
-        if let Some(app) = &program {
+        for app in &programs {
             assert!(files.iter().any(|(key, _)| *key == app.input));
         }
         let template = files[0].1.lines().next().unwrap().trim();
@@ -295,7 +299,7 @@ impl Records {
                     assert_eq!(self.line(), format!("remove /home/{}/{}", old.author, name));
                 }
             }
-            program.is_none() && echo.is_none() && settings == old.settings && grants == PLAN && etc == old.etc && serial == old.serial &&
+            programs.is_empty() && echo.is_none() && settings == old.settings && grants == PLAN && etc == old.etc && serial == old.serial &&
                 files[1..] == old.files[1..] && !template.contains('{')
         } else {
             assert_eq!(grants.as_str(), PLAN);
@@ -304,7 +308,7 @@ impl Records {
             assert_eq!(prompt.as_str(), "valvaliaos> ");
             true
         };
-        Selection { uid, gid, localtime, keep, hostname, etc, program, echo, settings, interface, prompt, assembly, installer, command, reader, writer, author, grants, serial, files, standard }
+        Selection { uid, gid, localtime, keep, hostname, etc, programs, echo, settings, interface, prompt, assembly, installer, command, reader, writer, author, grants, serial, files, standard }
     }
 }
 

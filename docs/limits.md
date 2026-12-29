@@ -24,7 +24,7 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Saved builds | Old builds are removed without harming the others, and a [restored ISO](storage.html) is identical to the original. Damaged or missing data stops the cleanup. |
 | Users and groups | Both services run with their declared user and group numbers, and Linux reports the same numbers back. |
 | Echo test | One service exchanges a message with an [isolated test server](echo.html). Init refuses the other service. |
-| Linux program | One unmodified program, jq 1.8.1, [runs from the console](program.html) with a declared input. |
+| Linux programs | Unmodified jq 1.8.1, and `sort` and `wc` from BusyBox 1.36.1, [run from the console](tools.html) with a declared input. |
 | Graphical session | A [separate image](desktop.html) with borrowed packages starts a KDE Plasma desktop. A virtual keyboard opens its launcher and starts a calculator. |
 
 For a selection with other services or home files, the check boots two installations and
@@ -46,8 +46,8 @@ The host compares the whole disk with an independent expectation after each boot
   users, but the test does not show that Linux would stop a hostile program.
 - **Time zone and locale in programs.** The test compares the generated files. Whether a program follows them
   depends on the program.
-- **Isolation of the Linux program.** It runs with full privileges in the guest. The declaration chooses its input
-  and does not limit what it can do.
+- **Isolation of Linux programs.** They run with full privileges in the guest. The declaration chooses their input
+  and does not limit what they can do.
 - **Internet access.** The check keeps its guests off the internet. A name lookup and a download from one
   public page were tried by hand.
 - **Trust in the store.** Digests detect damage. Someone who can write to the store can

@@ -52,7 +52,7 @@ pub fn verify(plan: &Selection, data: &[u8], init: &[u8], notice: &[u8], viewer:
         for (path, body) in logos {
             expected.push((path.as_str(), 0o100644, body.as_slice()));
         }
-        if let Some(app) = &plan.program {
+        for app in &plan.programs {
             expected.push((app.name.as_str(), 0o100755, app.bytes.as_slice()));
         }
     }

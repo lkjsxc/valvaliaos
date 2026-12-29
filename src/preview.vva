@@ -186,9 +186,7 @@ fn check(plan: &System, media: &Installation, shipped: &Installation) -> Report 
     for (field, reason) in plan.account_issues() { report.add(&[&field, &reason]); }
     check_host(&mut report, plan);
     check_home(&mut report, plan);
-    if let Some(program) = &plan.program {
-        for (field, reason) in program.issues(plan) { report.add(&[field, &reason]); }
-    }
+    for (field, reason) in plan.program_issues() { report.add(&[&field, &reason]); }
     for (field, reason) in plan.network_issues() { report.add(&[&field, &reason]); }
     if let Some(level) = media.boot.log_level {
         if level < 1 || level > 8 { report.add(&["boot.log_level", "Use 1 to 8."]); }
@@ -307,14 +305,16 @@ fn changes(out: &mut Stdout, plan: &System, media: &Installation, base: &System,
         compare(&mut report, "network", &network(base), &network(plan));
     }
     let mut rows = Vec::new();
-    if let Some(old) = &base.program {
-        if !plan.program.as_ref().is_some_and(|new| new.name == old.name) {
+    let before = base.programs();
+    let after = plan.programs();
+    for old in &before {
+        if !after.iter().any(|new| new.name == old.name) {
             rows.push(format!("  program {} removed\n", old.name));
         }
     }
-    if let Some(new) = &plan.program {
-        match &base.program {
-            Some(old) if old.name == new.name => {
+    for new in &after {
+        match before.iter().find(|old| old.name == new.name) {
+            Some(old) => {
                 if old.path != new.path || old.sha256 != new.sha256 || old.input != new.input {
                     rows.push(format!("  program {} changed\n", new.name));
                 }
@@ -380,8 +380,22 @@ fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System
                        &format!("restart {}", service.retry())]);
     }
     services.print(out);
-    if let Some(program) = &plan.program {
-        out.write(format!("\nProgram\n  {}\n  sha256 {}\n", program.describe(), program.sha256).as_bytes());
+    let programs = plan.programs();
+    let rows = plan.program_rows();
+    if programs.len() == 1 {
+        out.write(format!("\nProgram\n  {}\n  sha256 {}\n", rows[0], programs[0].sha256).as_bytes());
+    }
+    if programs.len() > 1 {
+        out.write(b"\nPrograms\n");
+        for row in &rows { out.write(format!("  {}\n", row).as_bytes()); }
+        out.write(b"\nProgram files\n");
+        let mut files = Report::new();
+        for (i, app) in programs.iter().enumerate() {
+            if !programs[..i].iter().any(|old| old.path == app.path && old.sha256 == app.sha256) {
+                files.add(&[app.path, &format!("sha256 {}", app.sha256)]);
+            }
+        }
+        files.print(out);
     }
     out.write(format!("\nHome of {}\n", plan.writer.user).as_bytes());
     let mut home = Report::new();

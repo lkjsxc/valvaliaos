@@ -22,6 +22,7 @@ pub fn defaults() -> System {
             test: None,
         }),
         program: None,
+        tools: Vec::new(),
         keep_builds: 3,
         users: Vec::new(),
         groups: vec![Group { name: "users", gid: 100, members: Vec::new() }],
@@ -111,6 +112,7 @@ pub struct System {
     pub storage: Storage,
     pub network: Option<Network>,
     pub program: Option<Program>,
+    pub tools: Vec<Tool>,
     pub keep_builds: usize,
     pub users: Vec<Account>,
     pub groups: Vec<Group>,
@@ -213,11 +215,84 @@ pub struct Program {
     pub input: &'static str,
 }
 
-impl Program {
-    pub fn describe(&self) -> String {
-        format!("{}  static Linux program  receives {}  full guest privileges", self.name, self.input)
+pub enum Tool {
+    Jq(&'static str),
+    Sort(&'static str),
+    Wc(&'static str),
+}
+
+impl Tool {
+    pub fn program(&self) -> Program {
+        let busybox = "dbac288c29ba568459550a2da9e7ae0ded6b1fc728ee9fad3044c44e62d6ac14";
+        match self {
+            Tool::Jq(input) => Program {
+                name: "jq", path: "target/jq-linux-amd64", input,
+                sha256: "020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d",
+            },
+            Tool::Sort(input) => Program { name: "sort", path: "target/busybox", input, sha256: busybox },
+            Tool::Wc(input) => Program { name: "wc", path: "target/busybox", input, sha256: busybox },
+        }
+    }
+}
+
+impl System {
+    pub fn programs(&self) -> Vec<Program> {
+        let mut programs = Vec::new();
+        if let Some(app) = &self.program {
+            programs.push(Program { name: app.name, path: app.path, sha256: app.sha256, input: app.input });
+        }
+        for tool in &self.tools { programs.push(tool.program()); }
+        programs
     }
 
+    pub fn program_issues(&self) -> Vec<(String, String)> {
+        let mut issues = Vec::new();
+        if let Some(app) = &self.program {
+            for (field, reason) in app.issues(self) { issues.push((field.to_string(), reason)); }
+        }
+        let mut names = Vec::new();
+        for (i, tool) in self.tools.iter().enumerate() {
+            let app = tool.program();
+            let field = format!("tools, entry {}", i + 1);
+            if names.contains(&app.name) {
+                issues.push((field.clone(), format!("{} is already declared.", app.name)));
+            } else if self.program.as_ref().is_some_and(|own| own.name == app.name) {
+                issues.push((field.clone(), format!("{} is also the name in program. Remove one of the two.", app.name)));
+            } else if app.name == self.reader.executable || app.name == self.writer.executable {
+                issues.push((field.clone(), format!("{} is already the name of a service. Rename the service.", app.name)));
+            }
+            names.push(app.name);
+            if !self.home.files().iter().any(|seed| seed.name == app.input) {
+                issues.push((field, format!("There is no declared home file named {}.", app.input)));
+            }
+        }
+        issues
+    }
+
+    // One line for each program. With one program the columns need no padding.
+    pub fn program_rows(&self) -> Vec<String> {
+        let programs = self.programs();
+        let mut name = 0usize;
+        let mut input = 0usize;
+        for app in &programs {
+            name = name.max(app.name.len());
+            input = input.max(app.input.len());
+        }
+        let mut rows = Vec::new();
+        for app in &programs {
+            let mut row = app.name.to_string();
+            for _ in app.name.len()..name { row.push(' '); }
+            row.push_str("  static Linux program  receives ");
+            row.push_str(app.input);
+            for _ in app.input.len()..input { row.push(' '); }
+            row.push_str("  full guest privileges");
+            rows.push(row);
+        }
+        rows
+    }
+}
+
+impl Program {
     pub fn issues(&self, plan: &System) -> Vec<(&'static str, String)> {
         use crate::profile::{valid, builtin};
         let mut issues = Vec::new();
@@ -641,9 +716,7 @@ impl System {
                 _ => return Err("etc"),
             }
         }
-        if let Some(program) = &self.program {
-            if !program.issues(self).is_empty() { return Err("invalid service"); }
-        }
+        if !self.program_issues().is_empty() { return Err("invalid service"); }
         if !self.network_issues().is_empty() { return Err("invalid service"); }
         self.storage.transition()?;
         if self.reader.source != "viewer" || self.writer.source != "editor" ||

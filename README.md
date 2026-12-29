@@ -60,8 +60,10 @@ files that they share only once. `./check --space` shows their size and
 [Try the console](https://lkjsxc.github.io/valvaliaos/console.html)
 on the installed disk. The version 1 supervisor runs the [shell](src/console.vva)
 and [line editor](src/lines.vva) after the service checks. The console
-operates on text files under `/home/author`. It runs its own commands and one
-[declared Linux program](https://lkjsxc.github.io/valvaliaos/program.html).
+operates on text files under `/home/author`. It runs its own commands and
+declared Linux programs. [jq, sort and wc](https://lkjsxc.github.io/valvaliaos/tools.html)
+can be added by name, and [one program](https://lkjsxc.github.io/valvaliaos/program.html)
+can be your own. `./check --fetch` downloads the first three from their publishers.
 The [home store](src/home.vva) saves new and changed files in a checksummed
 16 KiB area on the virtual disk and reapplies them over defaults at boot.
 It supports up to 32 files including the settings. Names are single ASCII

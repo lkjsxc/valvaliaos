@@ -3,7 +3,39 @@ mod profile;
 mod system;
 mod selection;
 
+fn programs() {
+    use crate::system::Tool;
+    let mut plan = system::defaults();
+    assert!(plan.programs().is_empty());
+    plan.tools = vec![Tool::Jq("aliases"), Tool::Sort("prompt"), Tool::Wc("greeting")];
+    assert!(plan.validate().is_ok());
+    let apps = plan.programs();
+    assert_eq!(apps.len(), 3usize);
+    assert_eq!(apps[0].name, "jq");
+    assert_eq!(apps[1].name, "sort");
+    assert_eq!(apps[2].name, "wc");
+    assert_eq!(apps[1].path, apps[2].path);
+    assert_eq!(apps[1].sha256, apps[2].sha256);
+    assert!(apps[1].input != apps[2].input);
+    let mut supplied = Tool::Jq("aliases").program();
+    supplied.name = "json";
+    plan.program = Some(supplied);
+    assert!(plan.validate().is_ok());
+    assert_eq!(plan.programs()[0].name, "json");
+    plan.program = Some(Tool::Jq("aliases").program());
+    plan.writer.executable = "wc";
+    plan.tools.push(Tool::Sort("missing"));
+    let issues = plan.program_issues();
+    assert_eq!(issues.len(), 4usize);
+    assert_eq!(issues[0].0.as_str(), "tools, entry 1");
+    assert_eq!(issues[1].0.as_str(), "tools, entry 3");
+    assert_eq!(issues[2].0.as_str(), "tools, entry 4");
+    assert_eq!(issues[3].0.as_str(), "tools, entry 4");
+    assert!(plan.validate().is_err());
+}
+
 pub fn main() {
+    programs();
     let mut plan = system::defaults();
     assert!(!plan.writer_first());
     assert_eq!(plan.reader.retry(), "never");

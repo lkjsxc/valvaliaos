@@ -1,0 +1,22 @@
+// Only built-in choices supply downloads. A manually declared program
+// never supplies a URL or chooses the destination of a download.
+mod profile;
+mod system;
+mod selection;
+mod previous;
+
+pub fn main(mut out: Stdout) {
+    let current = system::system();
+    let previous = previous::select(system::defaults());
+    let mut paths = Vec::new();
+    for selection in [&current, &previous] {
+        selection.validate().unwrap();
+        for tool in &selection.tools {
+            let program = tool.program();
+            if !paths.contains(&program.path) {
+                paths.push(program.path);
+                out.write(format!("{} {}\n", program.path, program.sha256).as_bytes());
+            }
+        }
+    }
+}

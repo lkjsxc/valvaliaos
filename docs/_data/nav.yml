@@ -15,6 +15,7 @@
     - { url: /storage.html, name: Control disk use }
     - { url: /console.html, name: Use the console }
     - { url: /network.html, name: Set up the network }
+    - { url: /tools.html, name: 'Use jq, sort and wc' }
     - { url: /program.html, name: Run a Linux program }
     - { url: /desktop.html, name: Start a graphical session }
     - { url: /echo.html, name: Run the echo test }

@@ -34,8 +34,9 @@ fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System
         out.write(format!("package {} {}\n", service.source(), service.executable).as_bytes());
         out.write(format!("grant {}", service.describe()).as_bytes());
     }
-    if let Some(program) = &plan.program {
-        out.write(format!("program {} {} {} {}\n", program.name, program.path,
+    for (i, program) in plan.programs().iter().enumerate() {
+        let kind = if i == 0 && plan.program.is_some() { "program" } else { "tool" };
+        out.write(format!("{} {} {} {} {}\n", kind, program.name, program.path,
                           program.sha256, program.input).as_bytes());
     }
     let original = base.home.files();

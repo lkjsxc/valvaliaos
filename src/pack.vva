@@ -32,7 +32,7 @@ fn owned(bytes: &mut Vec<u8>, inode: usize, name: &str, mode: usize, body: &[u8]
     align(bytes);
 }
 
-pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice: &[u8], program: &[u8],
+pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice: &[u8], programs: &[Vec<u8>],
                launch: &[u8], logos: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut bytes: Vec<u8> = Vec::new();
     entry(&mut bytes, 1, "dev", 0o040755, b"");
@@ -64,8 +64,10 @@ pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice:
         entry(&mut bytes, last, name, 0o100644, body);
         last += 1;
     }
-    if let Some(app) = &plan.program {
-        entry(&mut bytes, last, app.name, 0o100755, program);
+    let apps = plan.programs();
+    assert_eq!(apps.len(), programs.len());
+    for (i, app) in apps.iter().enumerate() {
+        entry(&mut bytes, last, app.name, 0o100755, &programs[i]);
         last += 1;
     }
     entry(&mut bytes, last, "TRAILER!!!", 0, b"");

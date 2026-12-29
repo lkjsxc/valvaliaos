@@ -27,9 +27,9 @@ fn field(recipe: &mut Vec<u8>, value: &[u8]) {
     recipe.extend_from_slice(value);
 }
 
-fn supplied(source: &mut ReadDirectory, plan: &system::System) -> Result<Vec<u8>, String> {
-    let program = match &plan.program { None => return Ok(Vec::new()), Some(value) => value };
-    let missing = format!("program {} was not found at {}", program.name, program.path);
+fn supplied(source: &mut ReadDirectory, program: &system::Program, tool: bool) -> Result<Vec<u8>, String> {
+    let mut missing = format!("program {} was not found at {}", program.name, program.path);
+    if tool { missing.push_str(", run ./check --fetch"); }
     let mut file = source.open(program.path).map_err(|_| missing.clone())?;
     let bytes = file.read_to_end().map_err(|_| missing)?;
     if hex_digest(&bytes) != program.sha256 {
@@ -120,7 +120,7 @@ impl Builder {
         Ok(object)
     }
 
-    fn build(&mut self, plan: &system::System, supplied: &[u8]) -> Result<Vec<u8>, &'static str> {
+    fn build(&mut self, plan: &system::System, supplied: &[Vec<u8>]) -> Result<Vec<u8>, &'static str> {
         if hex_digest(&self.compiler.read_to_end().unwrap()) != COMPILER {
             return Err("unexpected valvalia compiler");
         }
@@ -138,7 +138,7 @@ impl Builder {
             plan.reader.describe(), plan.writer.describe(), storage, init.id,
             plan.reader.executable, viewer.id, plan.writer.executable, editor.id, notice.id,
         );
-        let mut body = Vec::new();
+        let mut bodies = Vec::new();
         manifest.push_str(&format!("launch {}\netc/localtime {}\n", launch.id, hex_digest(&plan.localtime())));
         for (name, text) in plan.configuration() {
             manifest.push_str(&format!("etc/{} {}\n", name, hex_digest(text.as_bytes())));
@@ -151,20 +151,23 @@ impl Builder {
             manifest.push_str(&format!("{} {}\n", path, hex_digest(&data)));
             logos.push((path, data));
         }
-        if let Some(program) = &plan.program {
-            let object = store::install(&mut self.store, program.name, 0o100755, supplied)?;
+        for (i, program) in plan.programs().iter().enumerate() {
+            let object = store::install(&mut self.store, program.name, 0o100755, &supplied[i])?;
             manifest.push_str(&format!("program {} {} {}\n", program.name, object.id, program.input));
-            body = object.body;
+            bodies.push(object.body);
         }
         let generation = store::generation(&mut self.store, &manifest)?;
         self.log.write(format!("generation {}\n", generation).as_bytes());
-        Ok(pack::archive(plan, &init.body, &viewer.body, &editor.body, &notice.body, &body, &launch.body, &logos))
+        Ok(pack::archive(plan, &init.body, &viewer.body, &editor.body, &notice.body, &bodies, &launch.body, &logos))
     }
 
     fn generation(&mut self) -> Result<Vec<u8>, String> {
         let plan = system::system();
         plan.validate().map_err(|reason| reason.to_string())?;
-        let bytes = supplied(&mut self.source, &plan)?;
+        let mut bytes = Vec::new();
+        for (i, app) in plan.programs().iter().enumerate() {
+            bytes.push(supplied(&mut self.source, app, i > 0 || plan.program.is_none())?);
+        }
         self.build(&plan, &bytes).map_err(|reason| reason.to_string())
     }
 }

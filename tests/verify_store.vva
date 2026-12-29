@@ -67,9 +67,10 @@ fn run(rig: &mut Rig, plan: &plans::Selection, label: &str, reused: &[&str], ver
     let status = if refusal.is_empty() { 0i64 } else { 1i64 };
     let (code, result) = rig.execute("./builder", &[]);
     if code != status {
-        if (label == "clean-a" || label == "saved-a") && plan.program.is_some() && code == 1 &&
+        if (label == "clean-a" || label == "saved-a") && !plan.programs.is_empty() && code == 1 &&
            result.log.starts_with("refused program ") && result.output.is_empty() {
-            let name = &plan.program.as_ref().unwrap().name;
+            let name = result.log.split_whitespace().nth(2).unwrap();
+            assert!(plan.programs.iter().any(|app| app.name == name));
             if label == "saved-a" {
                 let error = result.log.replace(&format!("refused program {} ", name),
                     &format!("refused program {} of the previous system ", name));
@@ -141,7 +142,7 @@ fn run(rig: &mut Rig, plan: &plans::Selection, label: &str, reused: &[&str], ver
         logos.push((path, data));
     }
     let mut entries = 9usize;
-    if let Some(app) = &plan.program {
+    for app in &plan.programs {
         let id = object(&app.name, &app.bytes);
         assert_eq!(hex_digest(&app.bytes), app.digest);
         assert!(read(&mut store, &format!("object-{}", id)) == app.bytes);
@@ -174,16 +175,19 @@ pub fn build(rig: &mut Rig, plan: &plans::Selection) -> Option<(Vec<u8>, Vec<u8>
     rig.work.rename("store", "second").unwrap();
     rig.work.rename("first", "store").unwrap();
 
-    if let Some(app) = &plan.program {
+    for (i, app) in plan.programs.iter().enumerate() {
+        if plan.programs[..i].iter().any(|old| old.file == app.file) { continue; }
         let path = format!("target/{}", app.file);
         let mut changed = app.bytes.clone();
         changed[0] ^= 1u8;
         write(&mut rig.work, &path, &changed);
         let reason = format!("program {} does not match its declared digest", app.name);
-        run(rig, plan, "changed-input", &[], "", &reason);
+        let suffix = if i == 0 { String::new() } else { format!("-{}", i) };
+        run(rig, plan, &format!("changed-input{}", suffix), &[], "", &reason);
         rig.work.remove(&path).unwrap();
-        let reason = format!("program {} was not found at {}", app.name, path);
-        run(rig, plan, "missing-input", &[], "", &reason);
+        let mut reason = format!("program {} was not found at {}", app.name, path);
+        if app.tool { reason.push_str(", run ./check --fetch"); }
+        run(rig, plan, &format!("missing-input{}", suffix), &[], "", &reason);
         write(&mut rig.work, &path, &app.bytes);
     }
     let selection = read(&mut rig.work, "src/selection.vva");

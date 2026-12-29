@@ -48,6 +48,8 @@ You need x86-64 Linux with QEMU. Use a disposable virtual disk only.
 - [Set up the network](network.html) connects the system and changes its address.
 - [Return to the previous system](rollback.html) keeps an earlier selection on the
   same disk.
+- [Use jq, sort and wc](tools.html) adds ready-made programs, and [Run a Linux program](program.html)
+  adds one of your own.
 - [Use the console](console.html) to keep notes, change settings and move your home to
   a new installation.
 - {: #try-a-refused-edit}[Declaration fields](fields.html) lists every value you can change and

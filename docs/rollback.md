@@ -76,7 +76,7 @@ The choice stays until you change it. `boot current` returns to the current syst
 
 | Item | When you switch |
 |---|---|
-| Host name, `/etc` files, services, network, program and boot settings | Taken from the selection that starts |
+| Host name, `/etc` files, services, network, programs and boot settings | Taken from the selection that starts |
 | Home files | Each system has its own declared files and its own saved edits. Neither changes the other. |
 | Kernel and disk layout | Shared by both systems |
 

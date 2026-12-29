@@ -354,10 +354,24 @@ fn files<'a>(plan: &Selection, commands: &'a [String]) -> (Vec<(String, &'a str)
             i += 1;
         }
     }
-    if let Some(app) = &plan.program {
+    if !plan.programs.is_empty() {
         steps.push((expected, "programs\n"));
-        expected = format!("{}  static Linux program  receives {}  full guest privileges\n{}",
-                           app.name, app.input, plan.prompt);
+        expected = String::new();
+        let mut width = 0usize;
+        let mut column = 0usize;
+        for app in &plan.programs {
+            width = width.max(app.name.len());
+            column = column.max(app.input.len());
+        }
+        for app in &plan.programs {
+            expected.push_str(&app.name);
+            for _ in app.name.len()..width { expected.push(' '); }
+            expected.push_str("  static Linux program  receives ");
+            expected.push_str(&app.input);
+            for _ in app.input.len()..column { expected.push(' '); }
+            expected.push_str("  full guest privileges\n");
+        }
+        expected.push_str(&plan.prompt);
     }
     (steps, expected)
 }

@@ -123,25 +123,28 @@ impl Rig {
 }
 
 fn size(rig: &mut Rig, plan: &plans::Selection) -> usize {
-    if let Some(app) = &plan.program {
+    let mut total = 0usize;
+    for app in &plan.programs {
         if let Ok(mut source) = rig.root.open_directory("target") {
             if let Ok(mut file) = source.open_regular(&app.file) {
-                return file.seek(0, 2).unwrap();
+                total += file.seek(0, 2).unwrap().min(32 * 1024 * 1024);
             }
         }
     }
-    0
+    total
 }
 
 fn stage(rig: &mut Rig, plan: &mut plans::Selection, size: usize) {
-    if let Some(app) = &mut plan.program {
+    let mut total = 0usize;
+    for app in &mut plan.programs {
         let mut source = rig.root.open_directory("target").unwrap();
         if let Ok(mut file) = source.open_regular(&app.file) {
             app.bytes = file.read_to_end().unwrap();
-            assert_eq!(app.bytes.len(), size);
+            total += app.bytes.len();
             write(&mut rig.work, &format!("target/{}", app.file), &app.bytes);
         }
     }
+    assert_eq!(total, size);
 }
 
 pub fn main(mut world: World) {
@@ -167,11 +170,11 @@ pub fn main(mut world: World) {
         return;
     }
     let (mut selection, mut saved) = plans::verify(&mut rig, &preview.output);
-    let program = match &selection.program {
-        Some(app) => app.name.clone(),
-        None => match &saved.program { Some(app) => app.name.clone(), None => String::new() },
+    let program = match (selection.programs.as_slice(), saved.programs.as_slice()) {
+        ([app], []) | ([], [app]) => app.name.clone(),
+        _ => String::new(),
     };
-    if !program.is_empty() {
+    if !selection.programs.is_empty() || !saved.programs.is_empty() {
         let current = size(&mut rig, &selection);
         let previous = size(&mut rig, &saved);
         let same = read(&mut rig.work, "src/selection.vva") == read(&mut rig.work, "src/previous.vva");
