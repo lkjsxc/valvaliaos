@@ -29,6 +29,7 @@ anything is built, a preview shows the change or explains why it is refused.
 ## Start here
 
 You need x86-64 Linux with QEMU. Use a disposable virtual disk only.
+{: #run-valvaliaos-in-qemu}
 
 1. {: #boot-a-test-guest}[Set up and run the check](setup.html) to build the system and test it in QEMU.
 2. [Install in QEMU](install.html) to keep an installed system and use it.
