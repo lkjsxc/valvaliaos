@@ -22,7 +22,7 @@ pub fn main(mut root: Directory, mut temps: TemporaryFiles) {
     settings.aliases = "bad name = files";
     assert!(settings.validate().is_err());
     settings = profile::profile();
-    for name in ["prompt", "greeting", "aliases", "..", "bad/path"] {
+    for name in ["prompt", "greeting", "aliases", "startup", "..", "bad/path"] {
         settings.extra = vec![profile::Seed { name, text: "no" }];
         assert!(settings.validate().is_err());
     }

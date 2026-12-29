@@ -97,22 +97,24 @@ impl Records {
             assert_eq!(action, expected);
             files.push((name.to_string(), body));
         }
-        assert!(files.len() >= 3 && files.len() <= 32);
-        for (i, key) in ["prompt", "greeting", "aliases"].iter().enumerate() {
+        assert!(files.len() >= 4 && files.len() <= 32);
+        for (i, key) in ["prompt", "greeting", "aliases", "startup"].iter().enumerate() {
             assert_eq!(files[i].0.as_str(), *key);
         }
-        let prompt = format!("{} ", files[0].1.lines().next().unwrap().trim());
+        let template = files[0].1.lines().next().unwrap().trim();
+        let prompt = format!("{} ", template.replace("{user}", &author).replace("{version}", "v1")
+                             .replace("{edits}", "0"));
         let standard = if let Some(old) = base {
             if author != old.author {
                 for (name, _) in &old.files {
                     assert_eq!(self.line(), format!("remove /home/{}/{}", old.author, name));
                 }
             }
-            grants == PLAN && files[1..] == old.files[1..] && files[0].1.lines().count() == 1
+            grants == PLAN && files[1..] == old.files[1..] && !template.contains('{')
         } else {
             assert_eq!(grants.as_str(), PLAN);
             assert_eq!(command.as_str(), BOOT);
-            assert_eq!(files.len(), 3usize);
+            assert_eq!(files.len(), 4usize);
             assert_eq!(prompt.as_str(), "valvaliaos> ");
             true
         };
@@ -184,9 +186,9 @@ fn declarations(rig: &mut Rig, actual_preview: &[u8]) -> Selection {
     assert_eq!(sample.grants.as_str(), "reader visitor notes rw\neditor author notes rw\n");
     assert_eq!(sample.command, BOOT.replace("panic=1", "panic=5"));
     assert_eq!(sample.prompt.as_str(), "author> ");
-    assert_eq!(sample.files.len(), 4usize);
-    assert_eq!(sample.files[3].0.as_str(), "readme");
-    assert_eq!(sample.files[3].1.as_str(), "Type services to see the declared access.\n");
+    assert_eq!(sample.files.len(), 5usize);
+    assert_eq!(sample.files[4].0.as_str(), "readme");
+    assert_eq!(sample.files[4].1.as_str(), "Type services to see the declared access.\n");
     rig.out.write(b"both engines matched grants, boot settings and individual file changes\n");
     let actual = output.pop().unwrap();
     let selection = parse(actual);

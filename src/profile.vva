@@ -10,6 +10,7 @@ pub struct Profile {
     pub prompt: &'static str,
     pub greeting: &'static str,
     pub aliases: &'static str,
+    pub startup: &'static str,
     pub extra: Vec<Seed>,
 }
 
@@ -18,7 +19,8 @@ pub fn profile() -> Profile {
         extra: Vec::new(),
         prompt: "valvaliaos>\n",
         greeting: "ValvaliaOS console. Type help for the commands.\n",
-        aliases: "# NAME = COMMAND. Words typed after NAME are added to COMMAND.\nls = files\ncat = show\nvi = edit\nnano = edit\nrm = remove\nh = history\ntodo = edit todo\n",
+        aliases: "# NAME = COMMAND. Words typed after NAME are added to COMMAND.\nls = files\ncat = show\nvi = edit\nnano = edit\nrm = remove\nh = history\ntodo = edit todo\nll = files\ncp = copy\ngrep = find\ndiff = compare\ntask = add todo\ntasks = number todo\ndone = drop todo\nnote = add inbox\n",
+        startup: "# Commands to run when the console starts.\nstatus\n",
     }
 }
 
@@ -37,11 +39,54 @@ pub fn path(user: &str) -> String {
     format!("home/{}", user)
 }
 
+pub const COMMANDS: [&str; 16] = [
+    "files", "show", "number", "edit", "add", "drop", "copy", "remove", "find",
+    "compare", "declare", "status", "services", "history", "upgrade", "help",
+];
+
 pub fn builtin(name: &str) -> bool {
-    match name {
-        "help" | "files" | "show" | "edit" | "remove" | "services" | "history" | "upgrade" => true,
-        _ => false,
+    COMMANDS.iter().any(|word| *word == name)
+}
+
+pub fn expand(entries: &[Alias], line: &str) -> (String, Option<String>) {
+    let first = line.split_ascii_whitespace().next().unwrap();
+    for alias in entries {
+        if alias.name.as_str() == first {
+            return (format!("{}{}", alias.command, &line[first.len()..]), Some(alias.name.clone()));
+        }
     }
+    (line.to_string(), None)
+}
+
+pub enum Startup {
+    Run(String),
+    Skip(usize, String),
+    Overflow,
+}
+
+// Expand once, before the allowlist. A startup alias can never cause
+// another lookup in a different command context.
+pub fn startup(text: &str, entries: &[Alias]) -> Vec<Startup> {
+    let mut actions = Vec::new();
+    for (i, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') { continue; }
+        if actions.len() == 10 {
+            actions.push(Startup::Overflow);
+            break;
+        }
+        let (command, _) = expand(entries, line);
+        let name = command.split_ascii_whitespace().next().unwrap();
+        match name {
+            "files" | "show" | "number" | "find" | "compare" | "status" | "services" =>
+                actions.push(Startup::Run(command)),
+            _ => {
+                let reason = if builtin(name) { "cannot run at startup" } else { "is not a command" };
+                actions.push(Startup::Skip(i + 1, format!("{} {}.", name, reason)));
+            }
+        }
+    }
+    actions
 }
 
 pub fn prompt(text: &str) -> Option<String> {
@@ -95,7 +140,8 @@ impl Profile {
     pub fn files(&self) -> Vec<Seed> {
         let mut files = vec![Seed { name: "prompt", text: self.prompt },
              Seed { name: "greeting", text: self.greeting },
-             Seed { name: "aliases", text: self.aliases }];
+             Seed { name: "aliases", text: self.aliases },
+             Seed { name: "startup", text: self.startup }];
         for seed in &self.extra {
             files.push(Seed { name: seed.name, text: seed.text });
         }
@@ -111,9 +157,16 @@ impl Profile {
                 return Err("invalid home declaration");
             }
         }
-        if prompt(self.prompt).is_none() { return Err("invalid declared prompt"); }
-        let (_, issues) = aliases(self.aliases);
+        if !self.greeting.is_empty() && !self.greeting.ends_with('\n') { return Err("invalid home declaration"); }
+        if self.prompt.lines().count() != 1 || prompt(self.prompt).is_none() { return Err("invalid declared prompt"); }
+        let (entries, issues) = aliases(self.aliases);
         if !issues.is_empty() { return Err("invalid declared aliases"); }
+        for action in startup(self.startup, &entries) {
+            match action {
+                Startup::Run(_) => {}
+                _ => return Err("invalid home declaration"),
+            }
+        }
         Ok(())
     }
 }

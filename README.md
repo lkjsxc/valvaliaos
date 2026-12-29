@@ -4,7 +4,7 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 3,385 lines of valvalia, 159 of x86 assembly and
+The source contains 3,870 lines of valvalia, 159 of x86 assembly and
 26 of Bash, and we exclude the BIOS loader and test launcher from
 GitHub’s chart because it does not yet recognize valvalia.
 
@@ -46,12 +46,12 @@ The [home store](src/home.vva) saves new and changed files in a checksummed
 It supports up to 32 files including the settings. Names are single ASCII
 basenames. Contents may include printable ASCII, tabs and line feeds.
 
-The three settings files are original to ValvaliaOS and covered by its
-[Apache 2.0 license](LICENSE). The separate local changes, aliases and
-in-memory history draw on ideas from [thoughtbot/dotfiles](https://github.com/thoughtbot/dotfiles)
-and [Oh My Zsh](https://github.com/ohmyzsh/ohmyzsh). History holds up to
-50 commands, drops duplicate entries and skips commands beginning with
-a space or tab. The editor does not add text to history.
+The settings files are original to ValvaliaOS and covered by its
+[Apache 2.0 license](LICENSE). Several ideas come from well-known projects.
+Separate local changes follow [thoughtbot/dotfiles](https://github.com/thoughtbot/dotfiles).
+Aliases, history and spelling hints follow [Oh My Zsh](https://github.com/ohmyzsh/ohmyzsh).
+Comparing a home with its declared state follows [chezmoi](https://github.com/twpayne/chezmoi).
+Prompt fields follow [Starship](https://github.com/starship/starship).
 
 Wait for each change to finish before stopping QEMU. An interrupted
 change can make all saved edits unreadable. On a copy with damaged edits

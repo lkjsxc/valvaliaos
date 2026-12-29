@@ -67,6 +67,7 @@ impl Builder {
             sources.push("profile");
             sources.push("home");
             sources.push("lines");
+            sources.push("changes");
             sources.push("console");
         }
         for stem in sources {

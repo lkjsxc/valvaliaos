@@ -12,10 +12,20 @@ const INSTALL: &str = "valvalia: type install for the empty virtual disk\n";
 const MIDPOINT: &str = "valvalia: v2 converted 2/4\n";
 const UPGRADE: &str = "valvalia: type upgrade to try v2 once\n";
 const GREETING: &str = "ValvaliaOS console. Type help for the commands.\n";
+const FIRST: &str = "ValvaliaOS version 1, home of author
+  files        4, all default
+  saved edits  none
+  services     viewer and editor passed their checks
+";
+const RETURNING: &str = "ValvaliaOS version 1, home of author
+  files        5, with 2 changed and 1 yours
+  saved edits  379 of 16352 bytes
+  services     viewer and editor passed their checks
+";
 const TODO: &str = "Review the declared services\n  indented detail\n";
-const WARNING: &str = "aliases line 10 was ignored. files is a console command.\n";
+const WARNING: &str = "aliases line 18 was ignored. files is a console command.\n";
 const ALIASES: &str = "# NAME = COMMAND. Words typed after NAME are added to COMMAND.
-ll = files
+local = files
 ls = files
 cat = show
 vi = edit
@@ -23,11 +33,29 @@ nano = edit
 rm = remove
 h = history
 todo = edit todo
+ll = files
+cp = copy
+grep = find
+diff = compare
+task = add todo
+tasks = number todo
+done = drop todo
+note = add inbox
 files = show
 ";
-const LIST: &str = "aliases   10 lines  changed
+const DECLARED: &str = "// Your home. In src/selection.vva, put this inside select, before the
+// last line. Replace any other line that sets defaults.home.
+    defaults.home = Profile {
+        extra: vec![
+            Seed { name: \"todo\", text: \"Try the upgrade\\n\" },
+        ],
+        ..defaults.home
+    };
+";
+const LIST: &str = "aliases   18 lines  changed
 greeting  1 line    default
 prompt    1 line    changed
+startup   2 lines   default
 todo      2 lines   yours
 author> ";
 const SERVICES: &str = "viewer  user guest   can read notes
@@ -119,23 +147,41 @@ fn edit(rig: &mut Rig, prompt: &str) {
     let start = "valvalia: v1 editor acknowledged and stopped\nvalvalia: v1 records 1a0Z\n";
     let opened = "New file todo.\nType text to add a line, .save to finish or .help for more.\nedit> ";
     boot(rig, DISK, false, &[
-        (format!("{}{}{}{}", start, UPGRADE, GREETING, prompt), "\x04"),
+        (format!("{}{}{}{}{}", start, UPGRADE, GREETING, FIRST, prompt), "\x04"),
         (format!("Ctrl+D does not close the console. Type help for the commands.\n{}", prompt),
          "upgrade\x15servicex\x7fs\n"),
         (format!("{}{}", SERVICES, prompt), "upgrade now\n"),
         (format!("Usage: upgrade\n{}", prompt), "show a/b\n"),
         (format!("Invalid name. Use 1 to 63 letters, digits, dots, dashes or underscores.\n{}", prompt),
-         "todo\n"),
+         "declare\n"),
+        (format!("Your home matches the shipped defaults. There is nothing to declare.\n{}", prompt), "fles\n"),
+        (format!("Unknown command: fles. Did you mean files?\n{}", prompt), "task Review the service list\n"),
+        (format!("Created todo with 1 line.\n{}", prompt), "task Try the upgrade\n"),
+        (format!("Added line 2 to todo.\n{}", prompt), "tasks\n"),
+        (format!("   1  Review the service list\n   2  Try the upgrade\n{}", prompt), "done 1\n"),
+        (format!("Dropped line 1 of todo: Review the service list\n{}", prompt), "add aliases st = status\n"),
+        (format!("Added line 17 to aliases.\n{}", prompt), "compare aliases\n"),
+        (format!("Changes to aliases\n  +  17  st = status\n{}", prompt), "remove aliases\n"),
+        (format!("Restored the default aliases.\n{}", prompt), "declare\n"),
+        (format!("{}{}", DECLARED, prompt), "cp todo today\n"),
+        (format!("Copied todo to today.\n{}", prompt), "copy todo today\n"),
+        (format!("There is already a file named today. Choose another name.\n{}", prompt), "find tRY\n"),
+        (format!("today  1  Try the upgrade\ntodo   1  Try the upgrade\n{}", prompt), "!!\n"),
+        (format!("find tRY\ntoday  1  Try the upgrade\ntodo   1  Try the upgrade\n{}", prompt), "rm today\n"),
+        (format!("Removed today.\n{}", prompt), "rm todo\n"),
+        (format!("Removed todo.\n{}", prompt), "add startup vi todo\n"),
+        (format!("Added line 3 to startup.\nstartup line 3 was skipped. edit cannot run at startup.\nThe new startup file runs at the next start.\n{}", prompt), "remove startup\n"),
+        (format!("Restored the default startup.\nThe new startup file runs at the next start.\n{}", prompt), "todo\n"),
         (opened.to_string(), "Review the service list\n"),
         ("edit> ".to_string(), "  indented detail\n"),
         ("edit> ".to_string(), ".change 1 Review the declared services\n"),
         ("Line 1 changed.\nedit> ".to_string(), ".save\n"),
         (format!("Saved todo, 2 lines.\n{}", prompt), "cat todo\n"),
         (format!("{}{}", TODO, prompt), "edit aliases\n"),
-        ("edit> ".to_string(), ".insert 2 ll = files\n"),
+        ("edit> ".to_string(), ".insert 2 local = files\n"),
         ("Line 2 inserted.\nedit> ".to_string(), "files = show\n"),
         ("edit> ".to_string(), ".save\n"),
-        (format!("Saved aliases, 10 lines.\n{}{}", WARNING, prompt), "edit prompt\n"),
+        (format!("Saved aliases, 18 lines.\n{}{}", WARNING, prompt), "edit prompt\n"),
         ("edit> ".to_string(), ".change 1 author>\n"),
         ("Line 1 changed.\nedit> ".to_string(), ".save\n"),
         ("Saved prompt, 1 line.\nauthor> ".to_string(), "ll\n"),
@@ -186,12 +232,14 @@ fn standard(rig: &mut Rig, mut image: Vec<u8>, prompt: &str) {
     compare(rig, DISK, &image);
 
     let restored = "valvalia: v1 restored snapshot\nvalvalia: v1 records 1a0Z\n";
-    let returning = format!("{}{}{}author> ", UPGRADE, GREETING, WARNING);
+    let returning = format!("{}{}{}{}author> ", UPGRADE, GREETING, WARNING, RETURNING);
     let shown = format!("{}author> ", TODO);
     boot(rig, DISK, false, &[
         (format!("{}{}", restored, returning), " history\n"),
         ("No commands yet.\nauthor> ".to_string(), "cat todo\n"),
-        (shown.clone(), "cat todo\n"),
+        (shown.clone(), "!1\n"),
+        (format!("cat todo\n{}", shown), " history TODO\n"),
+        ("   1  cat todo\nauthor> ".to_string(), "cat todo\n"),
         (shown.clone(), "h\n"),
         ("   1  cat todo\n   2  h\nauthor> ".to_string(), "upgrade\n"),
     ], NEXT, false);
@@ -229,7 +277,7 @@ fn standard(rig: &mut Rig, mut image: Vec<u8>, prompt: &str) {
 fn selected(rig: &mut Rig, mut image: Vec<u8>, plan: &Selection) {
     let commands: Vec<String> = plan.files.iter().map(|(name, _)| format!("show {}\n", name)).collect();
     let mut steps = Vec::new();
-    let mut expected = format!("{}{}{}", UPGRADE, plan.files[1].1, plan.prompt);
+    let mut expected = format!("\n{}", plan.prompt);
     for (i, (name, body)) in plan.files.iter().enumerate() {
         steps.push((expected, commands[i].as_str()));
         let mut shown = if body.is_empty() { format!("{} is empty.\n", name) } else { body.clone() };

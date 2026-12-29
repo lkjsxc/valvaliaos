@@ -101,7 +101,8 @@ apply it to an installed system yet.
 | `home.prompt` | One line of 1 to 40 characters. |
 | `home.greeting` | Text shown when the console starts. |
 | `home.aliases` | One `NAME = COMMAND` per line. |
-| `home.extra` | More home files. The limit is 32 files including the three settings. |
+| `home.startup` | Up to 10 commands to run when the console starts, one per line. |
+| `home.extra` | More home files. The limit is 32 files including the four settings. |
 | `boot.quiet` | `true` shows only kernel errors on the serial port. |
 | `boot.panic_seconds` | Seconds before a restart after a kernel panic, 0 to 600. With 0 it does not restart. The QEMU command in the guide exits instead of restarting. |
 

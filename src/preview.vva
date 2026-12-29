@@ -90,7 +90,7 @@ fn check_home(report: &mut Report, plan: &System) {
     if !home.greeting.is_empty() && !home.greeting.ends_with('\n') {
         report.add(&["home.greeting", "End the text with \\n."]);
     }
-    let (_, issues) = profile::aliases(home.aliases);
+    let (aliases, issues) = profile::aliases(home.aliases);
     for (n, problem) in issues {
         let reason = match problem {
             Problem::Syntax => "Write it as NAME = COMMAND.".to_string(),
@@ -100,6 +100,13 @@ fn check_home(report: &mut Report, plan: &System) {
         };
         report.add(&["home.aliases", &format!("Line {}. {}", n, reason)]);
     }
+    for action in profile::startup(home.startup, &aliases) {
+        match action {
+            profile::Startup::Run(_) => {}
+            profile::Startup::Skip(n, reason) => report.add(&["home.startup", &format!("Line {}. {}", n, reason)]),
+            profile::Startup::Overflow => report.add(&["home.startup", "Use at most 10 commands."]),
+        }
+    }
     let files = home.files();
     if files.len() > profile::LIMIT {
         report.add(&["home.extra", &format!("There are {} files with the settings. The limit is {}.",
@@ -107,8 +114,8 @@ fn check_home(report: &mut Report, plan: &System) {
     }
     for (i, seed) in files.iter().enumerate() {
         // The entry number also identifies a name that cannot be printed.
-        let field = if i < 3 { format!("home.{}", seed.name) }
-                    else { format!("home.extra, entry {}", i - 2) };
+        let field = if i < 4 { format!("home.{}", seed.name) }
+                    else { format!("home.extra, entry {}", i - 3) };
         if !profile::valid(seed.name) {
             report.add(&[&field, "A file name has 1 to 63 letters, digits, dots, dashes or underscores."]);
         } else if files[..i].iter().any(|other| other.name == seed.name) {

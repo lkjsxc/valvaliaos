@@ -55,12 +55,14 @@ pub fn count(n: usize) -> String {
     if n == 1 { "1 line".to_string() } else { format!("{} lines", n) }
 }
 
+pub fn number(out: &mut Stdout, n: usize, line: &str) {
+    let value = n.to_string();
+    for _ in value.len()..4usize { out.write(b" "); }
+    out.write(format!("{}  {}\n", value, line).as_bytes());
+}
+
 pub fn numbered(out: &mut Stdout, lines: &[String]) {
-    for (i, line) in lines.iter().enumerate() {
-        let number = (i + 1).to_string();
-        for _ in number.len()..4usize { out.write(b" "); }
-        out.write(format!("{}  {}\n", number, line).as_bytes());
-    }
+    for (i, line) in lines.iter().enumerate() { number(out, i + 1, line); }
 }
 
 fn change(out: &mut Stdout, lines: &mut Vec<String>, cmd: &str, args: &str) -> bool {

@@ -1,15 +1,23 @@
-
 const HELP: &[u8] = b"Commands
-  files          List the files in your home
-  show NAME      Print a file
-  edit NAME      Change a file or create a new one
-  remove NAME    Remove your file or restore a default
-  services       List the declared services and their access
-  history        List the last 50 commands
-  upgrade        Select version 2 for the next start only
-  help           Show this list
+  files             List the files in your home
+  show NAME         Print a file
+  number NAME       Print a file with line numbers
+  edit NAME         Change a file or create a new one
+  add NAME TEXT     Add a line to a file or create a new one
+  drop NAME NUMBER  Delete one line of a file
+  copy NAME NEW     Copy a file to a new name
+  remove NAME       Remove your file or restore a default
+  find TEXT         Search all files
+  compare NAME      Show your changes to a default file
+  declare           Print your home as valvalia code
+  status            Show the system and the state of your home
+  services          List the declared services and their access
+  history [TEXT]    List recent commands, or only those with TEXT
+  !!  !NUMBER       Run the last command or one from history again
+  upgrade           Select version 2 for the next start only
+  help              Show this list
 
-The files prompt, greeting and aliases hold the console settings.
+The files prompt, greeting, aliases and startup hold the console settings.
 Use edit to change them. Type show aliases to see the short names.
 If output stops after Ctrl+S, press Ctrl+Q.
 To stop the virtual machine in QEMU, press Ctrl+A, then X.
@@ -17,7 +25,7 @@ To stop the virtual machine in QEMU, press Ctrl+A, then X.
 
 use crate::home::Home;
 use crate::profile::{self, Alias, Problem};
-use crate::{lines, system};
+use crate::{changes, lines, system};
 
 struct Settings {
     prompt: String,
@@ -32,6 +40,10 @@ fn read(home: &mut Home, name: &str) -> String {
 impl Settings {
     fn refresh(&mut self, out: &mut Stdout, home: &mut Home, name: &str) {
         match name {
+            "startup" => {
+                startup(out, home, &self.aliases, false);
+                out.write(b"The new startup file runs at the next start.\n");
+            }
             "greeting" => out.write(b"The new greeting appears at the next start.\n"),
             "prompt" => {
                 let text = read(home, name);
@@ -63,16 +75,6 @@ impl Settings {
             }
             _ => {}
         }
-    }
-
-    fn expand(&self, line: &str) -> (String, Option<String>) {
-        let first = line.split_ascii_whitespace().next().unwrap();
-        for alias in &self.aliases {
-            if alias.name.as_str() == first {
-                return (format!("{}{}", alias.command, &line[first.len()..]), Some(alias.name.clone()));
-            }
-        }
-        (line.to_string(), None)
     }
 }
 
@@ -128,6 +130,258 @@ fn unavailable(out: &mut Stdout, error: &str) {
     out.write(b"The disk was not changed. The commands help, services, history and upgrade still work.\n");
 }
 
+fn status(out: &mut Stdout, home: &Home) {
+    let plan = system::system();
+    let mut changed = 0usize;
+    for name in home.names() {
+        if home.is_declared(name) && home.is_edited(name) { changed += 1; }
+    }
+    let (used, limit) = home.saved();
+    out.write(format!("ValvaliaOS version 1, home of {}\n", plan.writer.user).as_bytes());
+    let count = home.names().len();
+    if used == 0 {
+        out.write(format!("  files        {}, all default\n  saved edits  none\n", count).as_bytes());
+    } else {
+        out.write(format!("  files        {}, with {} changed and {} yours\n", count, changed,
+                          home.edits() - changed).as_bytes());
+        out.write(format!("  saved edits  {} of {} bytes\n", used, limit).as_bytes());
+    }
+    out.write(format!("  services     {} and {} passed their checks\n",
+                      plan.reader.executable, plan.writer.executable).as_bytes());
+}
+
+fn find(out: &mut Stdout, home: &mut Home, query: &str) {
+    let needle = query.to_ascii_lowercase();
+    let mut rows = Vec::new();
+    for i in 0usize..home.names().len() {
+        let name = home.names()[i].clone();
+        for (index, line) in read(home, &name).lines().enumerate() {
+            if line.to_ascii_lowercase().contains(&needle) {
+                rows.push((name.clone(), (index + 1).to_string(), line.to_string()));
+            }
+        }
+    }
+    if rows.is_empty() { out.write(format!("No line contains {}.\n", query).as_bytes()); }
+    else { table(out, &rows); }
+}
+
+fn valid(out: &mut Stdout, name: &str) -> bool {
+    if name == "." || name == ".." {
+        out.write(b"The names . and .. are reserved.\n");
+    } else if !profile::valid(name) {
+        out.write(b"Invalid name. Use 1 to 63 letters, digits, dots, dashes or underscores.\n");
+    } else {
+        return true;
+    }
+    false
+}
+
+fn present(out: &mut Stdout, home: &Home, name: &str) -> bool {
+    if home.contains(name) { return true; }
+    out.write(format!("No file named {}. Type files for the list.\n", name).as_bytes());
+    false
+}
+
+fn arguments(out: &mut Stdout, words: &[&str]) -> bool {
+    let n = words.len();
+    let suffix = match words[0] {
+        "show" | "edit" | "remove" | "number" | "compare" => {
+            if n == 2 { return true; }
+            " NAME"
+        }
+        "add" => { if n >= 3 { return true; } " NAME TEXT" }
+        "copy" => { if n == 3 { return true; } " NAME NEW" }
+        "drop" => {
+            if n == 3 && words[2].len() <= 5 && words[2].bytes().all(|b| b.is_ascii_digit()) {
+                return true;
+            }
+            " NAME NUMBER"
+        }
+        "find" => { if n >= 2 { return true; } " TEXT" }
+        "history" => return true,
+        _ => { if n == 1 { return true; } "" }
+    };
+    out.write(format!("Usage: {}{}\n", words[0], suffix).as_bytes());
+    false
+}
+
+// Called only with checked arguments and an open home.
+fn display(out: &mut Stdout, home: &mut Home, words: &[&str], command: &str) {
+    match words[0] {
+        "status" => status(out, home),
+        "services" => services(out),
+        "files" => files(out, home),
+        "find" => find(out, home, &command[5..]),
+        _ => {
+            let name = words[1];
+            if !valid(out, name) || !present(out, home, name) { return; }
+            let text = read(home, name);
+            if words[0] == "compare" {
+                changes::compare(out, home, name, &text);
+            } else if text.is_empty() {
+                out.write(format!("{} is empty.\n", name).as_bytes());
+            } else if words[0] == "number" {
+                let rows: Vec<String> = text.lines().map(|line| line.to_string()).collect();
+                lines::numbered(out, &rows);
+            } else {
+                out.write(text.as_bytes());
+                if !text.ends_with('\n') { out.write(b"\n"); }
+            }
+        }
+    }
+}
+
+fn startup(out: &mut Stdout, home: &mut Home, aliases: &[Alias], run: bool) {
+    for action in profile::startup(&read(home, "startup"), aliases) {
+        match action {
+            profile::Startup::Run(command) => {
+                if run {
+                    let words: Vec<&str> = command.split_ascii_whitespace().collect();
+                    if arguments(out, &words) { display(out, home, &words, &command); }
+                }
+            }
+            profile::Startup::Skip(n, reason) => {
+                out.write(format!("startup line {} was skipped. {}\n", n, reason).as_bytes());
+            }
+            profile::Startup::Overflow => {
+                out.write(b"startup has more than 10 commands. The others were skipped.\n");
+            }
+        }
+    }
+}
+
+fn space(out: &mut Stdout, home: &Home, name: &str) -> bool {
+    if home.contains(name) || home.names().len() < profile::LIMIT { return true; }
+    out.write(b"Home already has 32 files. Remove one marked yours first.\n");
+    false
+}
+
+fn add(out: &mut Stdout, home: &mut Home, name: &str, text: &str) -> bool {
+    if !space(out, home, name) { return false; }
+    let exists = home.contains(name);
+    let mut body = if exists { read(home, name) } else { String::new() };
+    if !body.is_empty() && !body.ends_with('\n') { body.push('\n'); }
+    body.push_str(text);
+    body.push('\n');
+    if home.save(name, body.as_bytes()).is_err() {
+        out.write(b"Not added. Home has no space left. Remove some lines or a file marked yours.\n");
+        return false;
+    }
+    if exists { out.write(format!("Added line {} to {}.\n", body.lines().count(), name).as_bytes()); }
+    else { out.write(format!("Created {} with 1 line.\n", name).as_bytes()); }
+    true
+}
+
+fn drop_line(out: &mut Stdout, home: &mut Home, name: &str, n: usize) -> bool {
+    let text = read(home, name);
+    let mut offset = 0usize;
+    for (i, line) in text.lines().enumerate() {
+        let end = (offset + line.len() + 1).min(text.len());
+        if n == i + 1 {
+            let body = format!("{}{}", &text[..offset], &text[end..]);
+            if home.save(name, body.as_bytes()).is_err() {
+                out.write(b"Not saved. Home has no space left. Delete some lines and try again.\n");
+                return false;
+            }
+            out.write(format!("Dropped line {} of {}: {}\n", n, name, line).as_bytes());
+            return true;
+        }
+        offset = end;
+    }
+    out.write(format!("There is no line {}. The file has {}.\n", n, lines::count(text.lines().count())).as_bytes());
+    false
+}
+
+fn copy_file(out: &mut Stdout, home: &mut Home, name: &str, new: &str) {
+    if home.contains(new) {
+        out.write(format!("There is already a file named {}. Choose another name.\n", new).as_bytes());
+    } else if space(out, home, new) {
+        let bytes = home.read(name).unwrap().unwrap();
+        if home.save(new, &bytes).is_err() {
+            out.write(b"Not copied. Home has no space left. Remove some lines or a file marked yours.\n");
+        } else {
+            out.write(format!("Copied {} to {}.\n", name, new).as_bytes());
+        }
+    }
+}
+
+fn close(a: &[u8], b: &[u8]) -> bool {
+    if a.len() < b.len() { return close(b, a); }
+    if a.len() > b.len() + 1 { return false; }
+    let mut at = 0usize;
+    while at < b.len() && a[at] == b[at] { at += 1; }
+    if a.len() > b.len() { return &a[at + 1..] == &b[at..]; }
+    if at == b.len() { return false; }
+    &a[at + 1..] == &b[at + 1..] ||
+        (at + 1 < b.len() && a[at] == b[at + 1] && a[at + 1] == b[at] &&
+         &a[at + 2..] == &b[at + 2..])
+}
+
+fn suggestion(name: &str, aliases: &[Alias]) -> Option<String> {
+    if name.len() < 3 { return None; }
+    let mut candidate = None;
+    for command in profile::COMMANDS {
+        if close(command.as_bytes(), name.as_bytes()) {
+            if candidate.is_some() { return None; }
+            candidate = Some(command.to_string());
+        }
+    }
+    for alias in aliases {
+        if close(alias.name.as_bytes(), name.as_bytes()) {
+            if candidate.is_some() { return None; }
+            candidate = Some(alias.name.clone());
+        }
+    }
+    candidate
+}
+
+fn recall(out: &mut Stdout, raw: String, history: &[String]) -> Option<String> {
+    let line = raw.trim();
+    let at = if line == "!!" {
+        if history.is_empty() {
+            out.write(b"No commands yet.\n");
+            return None;
+        }
+        history.len()
+    } else if line.starts_with('!') && line.len() > 1 && line[1..].bytes().all(|c| c.is_ascii_digit()) {
+        let n = line[1..].parse::<usize>().unwrap_or(0);
+        if n == 0 || n > history.len() {
+            out.write(format!("There is no command {}. Type history for the list.\n", &line[1..]).as_bytes());
+            return None;
+        }
+        n
+    } else { return Some(raw); };
+    let command = history[at - 1].clone();
+    out.write(format!("{}\n", command).as_bytes());
+    Some(command)
+}
+
+fn previous(out: &mut Stdout, history: &[String], command: &str, recorded: bool) {
+    if command.trim() == "history" {
+        if history.is_empty() { out.write(b"No commands yet.\n"); }
+        lines::numbered(out, history);
+        return;
+    }
+    let query = &command[8..];
+    let needle = query.to_ascii_lowercase();
+    let mut found = false;
+    for (i, line) in history.iter().enumerate() {
+        if recorded && i + 1 == history.len() { break; }
+        if line.to_ascii_lowercase().contains(&needle) {
+            found = true;
+            lines::number(out, i + 1, line);
+        }
+    }
+    if !found { out.write(format!("No command contains {}.\n", query).as_bytes()); }
+}
+
+fn prompt(template: &str, state: &Option<Home>) -> String {
+    if !template.contains('{') { return template.to_string(); }
+    let count = match state { Some(home) => home.edits(), None => 0 };
+    template.replace("{user}", system::system().writer.user).replace("{version}", "v1")
+            .replace("{edits}", &count.to_string())
+}
+
 // Only the exact upgrade operation returns true. The caller owns the
 // generation selector. This module has the terminal and the home API.
 pub fn run(mut input: Stdin, out: &mut Stdout, result: Result<Home, &'static str>) -> bool {
@@ -144,20 +398,22 @@ pub fn run(mut input: Stdin, out: &mut Stdout, result: Result<Home, &'static str
                 out.write(read(&mut home, "greeting").as_bytes());
                 settings.refresh(out, &mut home, "prompt");
                 settings.refresh(out, &mut home, "aliases");
+                startup(out, &mut home, &settings.aliases, true);
             }
             Some(home)
         }
     };
     let mut history: Vec<String> = Vec::new();
-    while let Some(raw) = lines::read(&mut input, out, &settings.prompt, None) {
-        let line = raw.trim();
-        if line.is_empty() { continue; }
-        if !raw.starts_with(' ') && !raw.starts_with('\t') {
+    while let Some(raw) = lines::read(&mut input, out, &prompt(&settings.prompt, &state), None) {
+        if raw.trim().is_empty() { continue; }
+        let recorded = !raw.starts_with(' ') && !raw.starts_with('\t');
+        let raw = match recall(out, raw, &history) { Some(value) => value, None => continue };
+        if recorded {
             history.retain(|old| old != &raw);
             history.push(raw.clone());
             if history.len() > 50 { history.remove(0); }
         }
-        let (command, alias) = settings.expand(line);
+        let (command, alias) = profile::expand(&settings.aliases, raw.trim_start());
         let words: Vec<&str> = command.split_ascii_whitespace().collect();
         let cmd = words[0];
         if damaged && cmd == "reset" {
@@ -178,26 +434,19 @@ pub fn run(mut input: Stdin, out: &mut Stdout, result: Result<Home, &'static str
         if !profile::builtin(cmd) {
             if let Some(key) = alias {
                 out.write(format!("The alias {} runs {}, which is not a command. Type help for the list.\n", key, cmd).as_bytes());
+            } else if let Some(name) = suggestion(cmd, &settings.aliases) {
+                out.write(format!("Unknown command: {}. Did you mean {}?\n", cmd, name).as_bytes());
             } else {
                 out.write(format!("Unknown command: {}. Type help for the list.\n", cmd).as_bytes());
             }
             continue;
         }
-        let named = cmd == "show" || cmd == "edit" || cmd == "remove";
-        if words.len() != (if named { 2usize } else { 1usize }) {
-            let suffix = if named { " NAME" } else { "" };
-            out.write(format!("Usage: {}{}\n", cmd, suffix).as_bytes());
-            continue;
-        }
+        if !arguments(out, &words) { continue; }
         match cmd {
             "upgrade" => return true,
             "help" => { out.write(HELP); continue; }
             "services" => { services(out); continue; }
-            "history" => {
-                if history.is_empty() { out.write(b"No commands yet.\n"); }
-                lines::numbered(out, &history);
-                continue;
-            }
+            "history" => { previous(out, &history, &command, recorded); continue; }
             _ => {}
         }
         if damaged || state.is_none() {
@@ -205,39 +454,41 @@ pub fn run(mut input: Stdin, out: &mut Stdout, result: Result<Home, &'static str
             continue;
         }
         let home = state.as_mut().unwrap();
-        if cmd == "files" { files(out, home); continue; }
+        match cmd {
+            "files" | "show" | "number" | "find" | "compare" | "status" => {
+                display(out, home, &words, &command);
+                continue;
+            }
+            "declare" => { changes::declare(out, home); continue; }
+            _ => {}
+        }
         let name = words[1];
-        if name == "." || name == ".." {
-            out.write(b"The names . and .. are reserved.\n");
-        } else if !profile::valid(name) {
-            out.write(b"Invalid name. Use 1 to 63 letters, digits, dots, dashes or underscores.\n");
-        } else if cmd == "edit" {
-            match lines::edit(&mut input, out, home, name) {
-                Some(true) => settings.refresh(out, home, name),
-                Some(false) => {}
+        if !valid(out, name) || (cmd == "copy" && !valid(out, words[2])) { continue; }
+        if cmd != "edit" && cmd != "add" && !present(out, home, name) { continue; }
+        let refresh = match cmd {
+            "edit" => match lines::edit(&mut input, out, home, name) {
+                Some(saved) => saved,
                 None => return false,
             }
-        } else if !home.contains(name) {
-            out.write(format!("No file named {}. Type files for the list.\n", name).as_bytes());
-        } else if cmd == "show" {
-            let text = read(home, name);
-            if text.is_empty() {
-                out.write(format!("{} is empty.\n", name).as_bytes());
-            } else {
-                out.write(text.as_bytes());
-                if !text.ends_with('\n') { out.write(b"\n"); }
+            "add" => add(out, home, name, &command[cmd.len()..].trim_start()[name.len() + 1..]),
+            "drop" => drop_line(out, home, name, words[2].parse::<usize>().unwrap()),
+            "copy" => { copy_file(out, home, name, words[2]); false }
+            _ => {
+                if !home.is_edited(name) {
+                    out.write(format!("{} is already the default.\n", name).as_bytes());
+                    continue;
+                }
+                home.remove(name).unwrap();
+                if home.is_declared(name) {
+                    out.write(format!("Restored the default {}.\n", name).as_bytes());
+                    true
+                } else {
+                    out.write(format!("Removed {}.\n", name).as_bytes());
+                    false
+                }
             }
-        } else if !home.is_edited(name) {
-            out.write(format!("{} is already the default.\n", name).as_bytes());
-        } else {
-            home.remove(name).unwrap();
-            if home.is_declared(name) {
-                out.write(format!("Restored the default {}.\n", name).as_bytes());
-                settings.refresh(out, home, name);
-            } else {
-                out.write(format!("Removed {}.\n", name).as_bytes());
-            }
-        }
+        };
+        if refresh { settings.refresh(out, home, name); }
     }
     false
 }

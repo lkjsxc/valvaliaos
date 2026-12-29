@@ -73,32 +73,11 @@ valvalia: v1 records 1a0Z
 
 ## Use the console
 
-After the service checks, version 1 opens a console on the serial port. Type `help` for the commands. The home has
-three settings files named `prompt`, `greeting` and `aliases`. Use `edit` to change one and `remove` to restore its default.
-Your edits are saved on the virtual disk and remain after a restart. Wait for the `Saved`, `Removed` or `Restored` line
-before you stop the virtual machine. An interrupted change can make all saved edits unreadable.
+After the service checks, version 1 opens a console on the serial port.
+Type `help` for the commands. The [console guide](console.html) shows how
+to keep notes, change the settings and move your home to a new installation.
 
-```text
-valvaliaos> todo
-New file todo.
-Type text to add a line, .save to finish or .help for more.
-edit> Review the service list
-edit>   indented detail
-edit> .change 1 Review the declared services
-Line 1 changed.
-edit> .save
-Saved todo, 2 lines.
-valvaliaos> cat todo
-Review the declared services
-  indented detail
-```
-
-To change a default for new installations, [edit the selection](declaration.html),
-build a new ISO and install it on a blank disk. Existing installations do not change.
-
-Press **Ctrl+A**, then **X** to stop the VM. The file named by `$disk`
-is your installed test disk. For a guided recovery test, see the
-[two interrupted upgrades](./#follow-the-two-interrupted-upgrades).
+Press **Ctrl+A**, then **X** to stop the VM.
 
 ## What gets installed
 

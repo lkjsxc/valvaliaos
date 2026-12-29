@@ -2,7 +2,7 @@
 use crate::system::{System, Installation};
 use crate::profile::{Profile, Seed};
 
-pub fn select(defaults: System) -> System {
+pub fn select(mut defaults: System) -> System {
     defaults
 }
 

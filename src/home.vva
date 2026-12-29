@@ -104,8 +104,23 @@ impl Home {
 
     pub fn names(&self) -> &[String] { &self.names }
 
+    pub fn original(&self, name: &str) -> Option<&'static str> {
+        for seed in &self.seeds {
+            if seed.name == name { return Some(seed.text); }
+        }
+        None
+    }
+
+    pub fn saved(&self) -> (usize, usize) {
+        let mut used = if self.edits.is_empty() { 0usize } else { 5usize };
+        for edit in &self.edits { used += 3 + edit.name.len() + edit.body.len(); }
+        (used, END)
+    }
+
+    pub fn edits(&self) -> usize { self.edits.len() }
+
     pub fn is_declared(&self, name: &str) -> bool {
-        self.seeds.iter().any(|seed| seed.name == name)
+        self.original(name).is_some()
     }
 
     pub fn is_edited(&self, name: &str) -> bool {
