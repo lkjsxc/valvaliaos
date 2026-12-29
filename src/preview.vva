@@ -368,7 +368,7 @@ fn accounts(out: &mut Stdout, plan: &System) {
 fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System) {
     out.write(format!("\nSystem\n  host name   {}\n", plan.hostname).as_bytes());
     out.write(format!("  time zone   {}\n  locale      {}\n", plan.timezone, plan.locale).as_bytes());
-    if plan.etc.is_empty() { out.write(b"  /etc files  7, none declared\n"); }
+    if plan.etc.is_empty() { out.write(b"  /etc files  8, none declared\n"); }
     else { out.write(format!("  /etc files  {}, with {} declared\n", plan.configuration().len(), plan.etc.len()).as_bytes()); }
     accounts(out, plan);
     out.write(b"\nServices, in start order\n");

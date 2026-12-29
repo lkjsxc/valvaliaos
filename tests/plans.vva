@@ -108,10 +108,10 @@ impl Records {
             assert!(fields.next().is_none());
             assert!(!name.contains('/') && name != "." && name != ".." && name.len() <= 63);
             assert!(!etc.iter().any(|(key, _)| key == name));
-            if etc.len() >= 7 { total += len; }
+            if etc.len() >= 8 { total += len; }
             etc.push((name.to_string(), self.take(len)));
         }
-        assert!(etc.len() <= 39 && total <= 16384);
+        assert!(etc.len() <= 40 && total <= 16384);
         assert_eq!(etc[0].0.as_str(), "hostname");
         assert_eq!(etc[0].1, format!("{}\n", hostname));
         let network = self.line();
@@ -182,6 +182,7 @@ impl Records {
         assert_eq!(etc[4].0.as_str(), "group");
         assert_eq!(etc[5].0.as_str(), "timezone");
         assert_eq!(etc[6].0.as_str(), "locale.conf");
+        assert_eq!(etc[7].0.as_str(), "os-release");
         assert!(etc[6].1 == "LANG=C\n" || etc[6].1 == "LANG=C.UTF-8\n");
         let mut accounts = etc[3].1.lines();
         assert_eq!(accounts.next().unwrap(), "root:x:0:0:root:/:");
@@ -384,8 +385,8 @@ fn declarations(rig: &mut Rig, actual_preview: &[u8]) -> (Selection, Selection) 
     assert_eq!(sample.command, BOOT.replace("quiet panic=1", "loglevel=4 panic=5").replace("valvaliaos", "workstation"));
     assert_eq!(sample.etc[5].1.as_str(), "UTC+09:00\n");
     assert!(sample.etc[4].1.contains("editors:x:150:author\n"));
-    assert_eq!(sample.etc[7].0.as_str(), "app.conf");
-    assert_eq!(sample.etc[7].1.as_str(), "color=off\nretries=3\n");
+    assert_eq!(sample.etc[8].0.as_str(), "app.conf");
+    assert_eq!(sample.etc[8].1.as_str(), "color=off\nretries=3\n");
     assert!(sample.serial.contains("editor started as author\nvalvalia: reader started as visitor\nvalvalia: reaped reader 137"));
     assert_eq!(sample.prompt.as_str(), "author> ");
     assert_eq!(sample.files.len(), 5usize);

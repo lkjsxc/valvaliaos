@@ -108,6 +108,10 @@ impl Rig {
 
     fn prepare(&mut self) {
         self.source("src");
+        for name in ["normal.txt", "small.txt", "ascii.txt", "config.jsonc"] {
+            let content = read(&mut self.root, &format!("branding/fastfetch/{}", name));
+            write(&mut self.work, &format!("fastfetch-{}", name), &content);
+        }
         write(&mut self.work, "NOTICE", &read(&mut self.root, "NOTICE"));
         let mut compiler = self.world.open_executable(&self.args[1]).unwrap();
         let bytes = compiler.read_to_end().unwrap();
