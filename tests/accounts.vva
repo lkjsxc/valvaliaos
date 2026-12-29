@@ -5,6 +5,30 @@ mod selection;
 
 pub fn main() {
     let mut plan = system::defaults();
+    assert!(!plan.writer_first());
+    assert_eq!(plan.reader.retry(), "never");
+    assert_eq!(plan.writer.retry(), "once");
+    plan.writer.after = Some("viewer");
+    assert!(plan.validate().is_ok() && !plan.writer_first());
+    plan.reader.after = Some("editor");
+    assert_eq!(plan.order_issues().len(), 1usize);
+    assert!(plan.validate().is_err());
+    plan.writer.after = None;
+    assert!(plan.validate().is_ok() && plan.writer_first());
+    plan.reader.after = Some("viewer");
+    plan.writer.after = Some("missing");
+    assert_eq!(plan.order_issues().len(), 2usize);
+    assert!(plan.validate().is_err());
+    plan.reader.after = None;
+    plan.writer.after = None;
+    let mut boot = system::media_defaults().boot;
+    assert!(boot.command().contains(" quiet panic="));
+    boot.quiet = false;
+    assert!(boot.command().contains(" rdinit=/init panic="));
+    for level in 1u8..9 {
+        boot.log_level = Some(level);
+        assert!(boot.command().contains(&format!(" loglevel={} panic=", level)));
+    }
     for (zone, seconds) in [("UTC", 0i32), ("UTC+09:00", 32400), ("UTC-03:30", -12600),
                             ("UTC-00:15", -900), ("UTC+05:45", 20700),
                             ("UTC+14:00", 50400), ("UTC-12:00", -43200)] {

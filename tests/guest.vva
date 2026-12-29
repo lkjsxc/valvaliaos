@@ -81,9 +81,18 @@ pub fn boot(rig: &mut Rig, disk: &str, iso: bool, steps: &[(String, &str)], end:
         wait(&mut rig.world, &mut child, 5);
     }
     assert!(complete);
-    let index = log.windows(prefix.len()).position(|part| part == prefix.as_bytes());
-    if index.is_none() { rig.out.write(&log); }
-    let index = index.unwrap();
-    rig.out.write(&log[index..]);
+    // Kernel messages may appear between complete lines of the boot report.
+    let mut offset = 0usize;
+    let mut begin = None;
+    for line in prefix.lines() {
+        let wanted = format!("{}\n", line);
+        let index = log[offset..].windows(wanted.len()).position(|part| part == wanted.as_bytes());
+        if index.is_none() { rig.out.write(&log); }
+        let pos = offset + index.unwrap();
+        if begin.is_none() { begin = Some(pos); }
+        assert!(!log[offset..pos].windows(9).any(|part| part == b"valvalia:"));
+        offset = pos + wanted.len();
+    }
+    rig.out.write(&log[begin.unwrap()..]);
     rig.out.write(b"\n");
 }

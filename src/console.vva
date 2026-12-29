@@ -108,10 +108,14 @@ fn table(out: &mut Stdout, rows: &[(String, String, String)]) {
 fn services(out: &mut Stdout) {
     let plan = system::system();
     let mut rows = Vec::new();
-    for service in [plan.reader, plan.writer] {
+    let pair = if plan.writer_first() { [&plan.writer, &plan.reader] } else { [&plan.reader, &plan.writer] };
+    for (i, service) in pair.iter().enumerate() {
         let mode = if service.writable() { "can read and replace" } else { "can read" };
+        let mut access = format!("{} {}", mode, service.file);
+        for _ in access.len().."can read and replace notes".len() { access.push(' '); }
+        let order = if i == 0 { "first" } else { "second" };
         rows.push((service.executable.to_string(), format!("user {}", service.user),
-                   format!("{} {}", mode, service.file)));
+                   format!("{}  starts {}, restart {}", access, order, service.retry())));
     }
     table(out, &rows);
 }

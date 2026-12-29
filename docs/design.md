@@ -76,7 +76,7 @@ The installation has its own part of the declaration.
 ```rust
 pub fn media_defaults() -> Installation {
     Installation {
-        boot: Boot { quiet: true, panic_seconds: 1 },
+        boot: Boot { quiet: true, log_level: None, panic_seconds: 1 },
         bootloader: "bios.s",
         installer: "install.vva",
         disk: DiskLayout { device: "sda", sectors: 65536, data: 63488, home: 63504 },
@@ -110,14 +110,17 @@ for BIOS. The other parts, including the
 ## What init does at each start
 
 [Init](https://github.com/lkjsxc/valvaliaos/blob/main/src/init.vva) is the first
-process. It starts both services and connects each one through its own pair of pipes.
+process. It starts both services in the declared [order](services.html) and connects each one through
+its own pair of pipes.
 Init owns the shared note. It knows a service by its pipes, so a service cannot claim
 another name. A short helper, `/launch`, sets the Linux user and groups that you
 [declare](accounts.html) and checks them before the program of the service starts.
 
+With the defaults, the services then go through these steps.
+
 1. The viewer reads `0`. Init denies its write and the value stays `0`.
-2. Init stops the editor after its first read and starts another one. The viewer
-   keeps running.
+2. Init stops the editor after its first read and starts another one, because the
+   declaration allows one [restart](services.html#restart). The viewer keeps running.
 3. The new editor reads `0`, writes `1` and reads back `1`.
 4. The viewer reads `1`. Both services end successfully.
 

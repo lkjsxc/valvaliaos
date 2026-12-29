@@ -4,7 +4,7 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 6,942 lines of valvalia, 270 of x86 assembly, 252 of Bash and
+The source contains 7,126 lines of valvalia, 270 of x86 assembly, 252 of Bash and
 30 of shell script for the guest. The assembly and scripts are left out of GitHub's
 language chart, because the chart does not yet recognize valvalia.
 
@@ -22,10 +22,11 @@ setting, the design and [what is not proven](https://lkjsxc.github.io/valvaliaos
 ## Declare a system
 
 Edit [one file](src/selection.vva) to change the host name, files in `/etc`,
-users and groups, the time zone and locale, the services with their users and
-access, the home files, the network and the boot settings. The rest comes from the [system](src/system.vva) and
+users and groups, the time zone and locale, the services with their users,
+access, start order and restart, the home files, the network and the boot
+settings. The rest comes from the [system](src/system.vva) and
 [home](src/profile.vva) defaults. The [example](examples/selection.vva)
-changes a service, the home and a boot setting.
+changes the host, a service, the home and the boot settings.
 
 After [setting up the compiler](#reproduce-the-test), preview the selection.
 
@@ -117,7 +118,8 @@ one CPU and 512 MiB of memory. The check keeps its guests off the internet.
 On every disk boot, [init](src/init.vva) runs as PID 1 and starts the
 [viewer](src/viewer.vva) and [editor](src/editor.vva).
 Each has standard input and output connected to init through its own pipes.
-Init owns the data directory and identifies callers by their pipes.
+Init owns the data directory and identifies callers by their pipes. With the
+default [order and restart](https://lkjsxc.github.io/valvaliaos/services.html):
 
 1. The viewer reads `0`. Init denies its write and the value stays `0`.
 2. Init kills the editor after its first read, reaps it and starts a

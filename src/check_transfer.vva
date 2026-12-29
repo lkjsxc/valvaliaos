@@ -43,7 +43,10 @@ fn declarations() {
     plan.hostname = "abcdefghijklmnopqrstuvwxyz0123456789-abcdefghijklmnopqrstuvwxyz";
     let mut boot = system::media_defaults().boot;
     boot.panic_seconds = 600;
+    boot.quiet = false;
+    boot.log_level = Some(8);
     let options = plan.command(&boot);
+    assert!(options.contains(" loglevel=8 panic=600 "));
     assert!(options.contains(" ip=192.168.255.253::192.168.255.254:255.255.255.252:"));
     assert!(options.len() < 288);
 }

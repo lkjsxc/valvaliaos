@@ -51,6 +51,8 @@ from disk it looks for these lines in order.
 
 ```text
 valvalia: init pid 1
+valvalia: viewer started as guest
+valvalia: editor started as author
 viewer guest notes ro
 valvalia: read 0, write denied, still 0
 valvalia: reaped editor 137, restarted editor, viewer still running

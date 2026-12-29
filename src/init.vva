@@ -17,6 +17,7 @@ struct Client {
     requests: File,
     replies: File,
     initial_read: bool,
+    retry: bool,
 }
 
 fn launch(world: &mut World, service: Service) -> Client {
@@ -27,20 +28,41 @@ fn launch(world: &mut World, service: Service) -> Client {
     let args = system::system().arguments(service.executable, Some(&service));
     let mut process = world.process();
     let child = process.spawn_file(&exe, &args, &stdin, &stdout, &sink, &sink).unwrap();
-    Client { service, child, requests, replies, initial_read: false }
+    Client { service, child, requests, replies, initial_read: false, retry: false }
 }
 
 // Only the child holds the write end now. A failed /launch closes
 // the pipe before the first read request.
-fn start(world: &mut World, service: Service, console: &mut Stdout) -> Client {
+fn connect(world: &mut World, service: Service, console: &mut Stdout, retry: bool) -> Client {
     let mut client = launch(world, service);
     let mut first = [0u8; 1];
-    if client.requests.read(&mut first).unwrap_or(0) != 1 || first[0] != b'?' {
+    let size = client.requests.read(&mut first).unwrap();
+    if size == 0 && retry {
+        client.child.wait().unwrap();
+        console.write(format!("valvalia: {} stopped before its first read, starting it again\n",
+                              client.service.executable).as_bytes());
+        return connect(world, client.service, console, false);
+    }
+    if size != 1 || first[0] != b'?' {
         console.write(format!("valvalia: {} could not start as {}\n",
             client.service.executable, client.service.user).as_bytes());
         panic!("service start failed");
     }
     client.initial_read = true;
+    client.retry = retry;
+    client
+}
+
+// Recovery edits have their own durable protocol and no automatic retry.
+fn start(world: &mut World, service: Service, console: &mut Stdout) -> Client {
+    connect(world, service, console, false)
+}
+
+fn begin(world: &mut World, service: Service, console: &mut Stdout) -> Client {
+    let retry = service.restart == system::Restart::Once;
+    let client = connect(world, service, console, retry);
+    console.write(format!("valvalia: {} started as {}\n",
+                          client.service.executable, client.service.user).as_bytes());
     client
 }
 
@@ -102,6 +124,21 @@ impl Client {
         self.child.terminate().unwrap();
         assert_eq!(self.child.wait().unwrap(), 137i64);
         self.service
+    }
+
+    // Only interrupt before a replacement and with the retry still unused.
+    fn check_read(mut self, other: &mut Client, data: &mut Directory,
+                  world: &mut World, console: &mut Stdout) -> Client {
+        assert_eq!(self.serve(data), b'0');
+        if !self.retry { return self; }
+        let service = self.interrupt();
+        assert!(other.child.try_wait().unwrap().is_none());
+        let mut next = start(world, service, console);
+        assert_eq!(next.serve(data), b'0');
+        assert!(other.child.try_wait().unwrap().is_none());
+        console.write(format!("valvalia: reaped {0} 137, restarted {0}, {1} still running\n",
+                              next.service.executable, other.service.executable).as_bytes());
+        next
     }
 
     fn finish(mut self, ack: u8, grant: Option<(&mut World, &system::Echo)>) -> u8 {
@@ -168,12 +205,17 @@ fn probes(world: &mut World, console: &mut Stdout) -> bool {
     let mut data = world.directory("/data").unwrap();
     let reader_name = plan.reader.executable;
     let writer_name = plan.writer.executable;
-    let mut reader = start(world, plan.reader, console);
-    let mut writer = start(world, plan.writer, console);
+    let (reader, mut writer) = if plan.writer_first() {
+        let writer = begin(world, plan.writer, console);
+        (begin(world, plan.reader, console), writer)
+    } else {
+        let reader = begin(world, plan.reader, console);
+        (reader, begin(world, plan.writer, console))
+    };
 
     // Schedule the probes so both clients read the original value before
     // the first successful replacement. Each client also checks every reply.
-    assert_eq!(reader.serve(&mut data), b'0');
+    let mut reader = reader.check_read(&mut writer, &mut data, world, console);
     console.write(reader.service.describe().as_bytes());
     if reader.service.writable() {
         assert_eq!(reader.serve(&mut data), b'+');
@@ -185,16 +227,7 @@ fn probes(world: &mut World, console: &mut Stdout) -> bool {
         assert_eq!(reader.serve(&mut data), b'0');
         console.write(b"valvalia: read 0, write denied, still 0\n");
     }
-    // Interrupt the editor between reading and replacing the note. Its
-    // replacement gets fresh pipes. The viewer keeps its original pair.
-    assert_eq!(writer.serve(&mut data), b'0');
-    let service = writer.interrupt();
-    assert!(reader.child.try_wait().unwrap().is_none());
-    let mut writer = start(world, service, console);
-    assert_eq!(writer.serve(&mut data), b'0');
-    assert!(reader.child.try_wait().unwrap().is_none());
-    console.write(format!("valvalia: reaped {0} 137, restarted {0}, {1} still running\n",
-                          writer.service.executable, reader.service.executable).as_bytes());
+    let mut writer = writer.check_read(&mut reader, &mut data, world, console);
     assert_eq!(writer.serve(&mut data), b'+');
     assert_eq!(writer.serve(&mut data), b'1');
     console.write(writer.service.describe().as_bytes());

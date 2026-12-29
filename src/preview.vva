@@ -62,8 +62,11 @@ fn network(plan: &System) -> String {
     }
 }
 
-fn messages(media: &Installation) -> &'static str {
-    if media.boot.quiet { "quiet" } else { "normal" }
+fn messages(media: &Installation) -> String {
+    match media.boot.log_level {
+        Some(level) => format!("level {}", level),
+        None => if media.boot.quiet { "quiet".to_string() } else { "normal".to_string() },
+    }
 }
 
 fn check_service(report: &mut Report, field: &str, service: &Service, source: &str) {
@@ -179,6 +182,7 @@ fn check(plan: &System, media: &Installation, shipped: &Installation) -> Report 
         report.add(&["writer.executable",
                      &format!("Both services use {}. Choose two names.", plan.reader.executable)]);
     }
+    for (field, reason) in plan.order_issues() { report.add(&[field, &reason]); }
     for (field, reason) in plan.account_issues() { report.add(&[&field, &reason]); }
     check_host(&mut report, plan);
     check_home(&mut report, plan);
@@ -186,6 +190,10 @@ fn check(plan: &System, media: &Installation, shipped: &Installation) -> Report 
         for (field, reason) in program.issues(plan) { report.add(&[field, &reason]); }
     }
     for (field, reason) in plan.network_issues() { report.add(&[&field, &reason]); }
+    if let Some(level) = media.boot.log_level {
+        if level < 1 || level > 8 { report.add(&["boot.log_level", "Use 1 to 8."]); }
+        if media.boot.quiet { report.add(&["boot.log_level", "Set boot.quiet to false to use a log level."]); }
+    }
     if media.boot.panic_seconds > 600 { report.add(&["boot.panic_seconds", "Use 0 to 600."]); }
     if plan.keep_builds == 0 || plan.keep_builds > 100 { report.add(&["keep_builds", "Use 1 to 100."]); }
     let fixed = "Only the default is supported in this version.";
@@ -279,8 +287,11 @@ fn changes(out: &mut Stdout, plan: &System, media: &Installation, base: &System,
         compare(&mut report, &format!("{} user ID", name), &old.uid.to_string(), &new.uid.to_string());
         compare(&mut report, &format!("{} group", name), old.group, new.group);
         compare(&mut report, &format!("{} access", name), &access(old), &access(new));
+        compare(&mut report, &format!("{} restart", name), old.retry(), new.retry());
     }
-    compare(&mut report, "kernel messages", messages(shipped), messages(media));
+    let order = |plan: &System| if plan.writer_first() { "writer first" } else { "reader first" };
+    compare(&mut report, "start order", order(base), order(plan));
+    compare(&mut report, "kernel messages", &messages(shipped), &messages(media));
     compare(&mut report, "restart on panic", &restart(shipped), &restart(media));
     if !previous {
         compare(&mut report, "saved builds", &format!("newest {}", base.keep_builds),
@@ -360,11 +371,13 @@ fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System
     if plan.etc.is_empty() { out.write(b"  /etc files  7, none declared\n"); }
     else { out.write(format!("  /etc files  {}, with {} declared\n", plan.configuration().len(), plan.etc.len()).as_bytes()); }
     accounts(out, plan);
-    out.write(b"\nServices\n");
+    out.write(b"\nServices, in start order\n");
     let mut services = Report::new();
-    for service in [&plan.reader, &plan.writer] {
+    let pair = if plan.writer_first() { [&plan.writer, &plan.reader] } else { [&plan.reader, &plan.writer] };
+    for service in pair {
         services.add(&[service.executable, &format!("package {}", service.source()),
-                       &format!("user {}", service.user), &access(service)]);
+                       &format!("user {}", service.user), &access(service),
+                       &format!("restart {}", service.retry())]);
     }
     services.print(out);
     if let Some(program) = &plan.program {
@@ -389,7 +402,7 @@ fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System
     let disk = &media.disk;
     install.add(&["target disk", &format!("{}, {} MiB, must be blank", disk.device, disk.sectors / 2048)]);
     install.add(&["generations", "version 1, then version 2 on request"]);
-    install.add(&["kernel messages", messages(media)]);
+    install.add(&["kernel messages", &messages(media)]);
     install.add(&["restart on panic", &restart(media)]);
     install.add(&["saved builds", &format!("newest {}", plan.keep_builds)]);
     install.add(&["kernel options", &plan.command(&media.boot)]);

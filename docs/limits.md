@@ -16,7 +16,8 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Repeatable builds | Two separate builds give identical programs, ISOs and installed disks. |
 | Damaged builds | A damaged or missing file in the store stops the build. |
 | Safe installation | The installer refuses a disk with a single nonzero byte. |
-| Service restart | Init replaces a stopped editor while the viewer keeps running. |
+| Service restart | Init replaces a stopped service once while the other one keeps running. Without a declared restart, a service that ends too early makes the start fail. |
+| Start order | Init starts the services in the declared order, with either one first. |
 | Upgrades | Version 1 recovers after [two interrupted upgrades](upgrades.html). It refuses a damaged replay record. |
 | Home | Edits, restored defaults and the reset of a damaged home are checked after restarts. |
 | Previous system | A disk with a changed selection starts the previous system and [returns to the current one](rollback.html). Each keeps its own home. |
@@ -59,6 +60,7 @@ The host compares the whole disk with an independent expectation after each boot
 - Incoming connections, a firewall and IPv6
 - Encrypted connections in the console
 - A package system for other projects
+- More than two services, and services that keep running while you use the console
 - Applying a new selection to an installed system
 - Return to a system older than the previous one
 - Data migrations other than the tested one

@@ -30,15 +30,27 @@ cp src/selection.vva target/selection.backup
 cp examples/selection.vva src/selection.vva
 ```
 
-The example changes two values of the reader service, approves wider access
-for it, adds a home file and lengthens the restart delay. Every field that
-it leaves out keeps its default.
+The example sets the host name and time zone, and adds a file in `/etc` and a group.
+It renames the reader service and its user, starts it second and approves wider access
+for it. It also changes the prompt, adds a home file, shows kernel errors and lengthens the restart
+delay. Every field that it leaves out keeps its default.
 
 ```rust
 pub fn select(mut defaults: System) -> System {
-    defaults.reader.user = "visitor";
+    // Host, time zone and groups
+    defaults.hostname = "workstation";
+    defaults.timezone = "UTC+09:00";
+    defaults.etc = vec![Seed { name: "app.conf", text: "color=off\nretries=3\n" }];
+    defaults.groups.push(Group { name: "editors", gid: 150, members: vec!["author"] });
+
+    // Services
     defaults.reader.executable = "reader";
+    defaults.reader.user = "visitor";
+    defaults.reader.after = Some("editor");
+    defaults.reader.restart = Restart::Once;
     defaults.allow_viewer_to_replace_notes();
+
+    // Home
     defaults.home = Profile {
         prompt: "author>\n",
         extra: vec![Seed { name: "readme", text: "Type services to see the declared access.\n" }],
@@ -47,8 +59,11 @@ pub fn select(mut defaults: System) -> System {
     defaults
 }
 
-pub fn install(defaults: Installation) -> Installation {
-    Installation { boot: Boot { panic_seconds: 5, ..defaults.boot }, ..defaults }
+pub fn install(mut defaults: Installation) -> Installation {
+    defaults.boot.quiet = false;
+    defaults.boot.log_level = Some(4);
+    defaults.boot.panic_seconds = 5;
+    defaults
 }
 ```
 
@@ -65,10 +80,19 @@ The first part lists what differs from the defaults.
 
 ```text
 Changes from the defaults
+  host name         valvaliaos      -> workstation
+  time zone         UTC             -> UTC+09:00
   reader program    viewer          -> reader
   reader user       guest           -> visitor
   reader access     can read notes  -> can read and replace notes
+  reader restart    never           -> once
+  start order       reader first    -> writer first
+  kernel messages   quiet           -> level 4
   restart on panic  after 1 second  -> after 5 seconds
+  group editors added, GID 150, members author
+  /etc/app.conf added, 2 lines
+     1  color=off
+     2  retries=3
   prompt changed, 1 line
      1  author>
   readme added, 1 line
@@ -103,8 +127,9 @@ apply it to an installed system yet.
 | [Users and groups](accounts.html) | Names, numbers and groups of the Linux users |
 | [Time zone and locale](accounts.html#time-zone) | A fixed offset from UTC, and `C` or `C.UTF-8` |
 | [Services](fields.html#services) | Program names, users and access of the two services |
+| [Order and restart](services.html) | Which service starts first, and whether init may start it again |
 | [Home](fields.html#home) | Console settings and your own files |
-| [Boot](fields.html#boot) | Kernel messages and the restart after a kernel panic |
+| [Boot](fields.html#boot) | [Kernel messages](services.html#kernel-messages) and the restart after a kernel panic |
 | [Network](network.html) | Interface, address, gateway and name servers, or DHCP |
 | [Saved builds](storage.html) | How many builds to keep before the oldest are removed |
 | [Program](program.html) | One static Linux program with its digest and input |

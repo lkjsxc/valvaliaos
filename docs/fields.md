@@ -31,10 +31,13 @@ Set these in `select`, for example `defaults.reader.user = "visitor";`.
 |---|---|
 | `reader.executable`, `writer.executable` | Program name in the guest. The two must differ. |
 | `reader.user`, `writer.user` | The Linux user that runs the service. See [Users and groups](#users-and-groups). |
+| `reader.after`, `writer.after` | `Some("NAME")` with the program name of the service that must start first, or `None`. Only one of the two can be set. The default is `None` for both, and the reader starts first. |
+| `reader.restart`, `writer.restart` | `crate::system::Restart::Once` or `Never`. The defaults are `Never` for the reader and `Once` for the writer. |
 | `allow_viewer_to_replace_notes()` | Lets the reader replace `notes` as well as read it. Call it on `defaults`. |
 
 Program names have 1 to 63 letters, digits, dots, dashes or underscores. The names
 `dev`, `data`, `home`, `etc`, `init`, `launch`, `NOTICE` and `TRAILER!!!` are reserved.
+[Service order and restart](services.html) explains `after` and `restart`.
 
 ## Users and groups
 
@@ -71,7 +74,8 @@ Set these in `install`.
 
 | Field | Value |
 |---|---|
-| `boot.quiet` | `true` hides most kernel messages on the serial port. |
+| `boot.quiet` | `true` hides most kernel messages on the serial port. This is the default. |
+| `boot.log_level` | `Some(1)` to `Some(8)`. A higher [level](services.html#kernel-messages) shows more kernel messages. It needs `boot.quiet = false`. The default is `None`. |
 | `boot.panic_seconds` | Seconds before a restart after a kernel panic, 0 to 600. With 0 it does not restart. The QEMU command in the guide exits instead of restarting. |
 
 ## Network

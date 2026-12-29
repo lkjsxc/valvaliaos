@@ -28,6 +28,8 @@ fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System
     } else { out.write(b"network off\n"); }
     out.write(format!("storage {} -> {}\n", media.previous.transition().unwrap(),
                       media.upgrade.transition().unwrap()).as_bytes());
+    let first = if plan.writer_first() { "writer" } else { "reader" };
+    out.write(format!("start {} {} {}\n", first, plan.reader.retry(), plan.writer.retry()).as_bytes());
     for service in [&plan.reader, &plan.writer] {
         out.write(format!("package {} {}\n", service.source(), service.executable).as_bytes());
         out.write(format!("grant {}", service.describe()).as_bytes());

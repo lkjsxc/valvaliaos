@@ -34,7 +34,7 @@ pub fn defaults() -> System {
 // builder and both generations of init. Addresses are in 512-byte sectors.
 pub fn media_defaults() -> Installation {
     Installation {
-        boot: Boot { quiet: true, panic_seconds: 1 },
+        boot: Boot { quiet: true, log_level: None, panic_seconds: 1 },
         bootloader: "bios.s",
         installer: "install.vva",
         disk: DiskLayout { device: "sda", sectors: 65536, data: 63488, home: 63504 },
@@ -55,13 +55,20 @@ pub fn system() -> System {
 
 pub struct Boot {
     pub quiet: bool,
+    pub log_level: Option<u8>,
     pub panic_seconds: usize,
 }
 
 impl Boot {
     pub fn command(&self) -> String {
         assert!(self.panic_seconds <= 600);
-        let option = if self.quiet { " quiet" } else { "" };
+        if let Some(level) = self.log_level {
+            assert!(!self.quiet && level >= 1 && level <= 8);
+        }
+        let option = match self.log_level {
+            Some(level) => format!(" loglevel={}", level),
+            None => if self.quiet { " quiet".to_string() } else { String::new() },
+        };
         format!("console=ttyS0,115200 rdinit=/init{} panic={} scsi_mod.scan=sync",
                 option, self.panic_seconds)
     }
@@ -566,12 +573,17 @@ impl Storage {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Restart { Never, Once }
+
 pub struct Service {
     pub executable: &'static str,
     pub user: &'static str,
     pub uid: u32,
     pub group: &'static str,
     pub file: &'static str,
+    pub after: Option<&'static str>,
+    pub restart: Restart,
     writable: bool,
     source: &'static str,
 }
@@ -603,13 +615,16 @@ impl Access for ReadWrite { fn writable(&self) -> bool { true } }
 fn service<M: Access>(out: Output, owner: Account, request: Grant<M>, _approved: M) -> Service {
     let file = match request.data { Notes => "notes" };
     Service { source: out.name, executable: out.name, user: owner.name, uid: owner.uid, group: owner.group,
-              file, writable: request.mode.writable() }
+              file, after: None,
+              restart: if request.mode.writable() { Restart::Once } else { Restart::Never },
+              writable: request.mode.writable() }
 }
 
 impl System {
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.keep_builds == 0 || self.keep_builds > 100 { return Err("keep_builds"); }
         self.home.validate()?;
+        if !self.order_issues().is_empty() { return Err("invalid service"); }
         if !self.account_issues().is_empty() { return Err("invalid service"); }
         for issue in self.host_issues() {
             match issue {
@@ -641,7 +656,38 @@ impl System {
     }
 }
 
+impl System {
+    pub fn writer_first(&self) -> bool {
+        self.reader.after.is_some()
+    }
+
+    pub fn order_issues(&self) -> Vec<(&'static str, String)> {
+        let mut issues = Vec::new();
+        let reader = self.reader.executable;
+        let writer = self.writer.executable;
+        if reader == writer { return issues; }
+        for (field, name, own, other) in [("reader.after", self.reader.after, reader, writer),
+                                          ("writer.after", self.writer.after, writer, reader)] {
+            if let Some(wanted) = name {
+                if wanted == own {
+                    issues.push((field, format!("A service cannot start after itself. Use {}.", other)));
+                } else if wanted != other {
+                    issues.push((field, format!("There is no service named {}. Use {}.", wanted, other)));
+                }
+            }
+        }
+        if self.reader.after == Some(writer) && self.writer.after == Some(reader) {
+            issues.push(("writer.after", format!("{} already starts after {}. Remove one of the two settings.", reader, writer)));
+        }
+        issues
+    }
+}
+
 impl Service {
+    pub fn retry(&self) -> &'static str {
+        match self.restart { Restart::Never => "never", Restart::Once => "once" }
+    }
+
     pub fn source(&self) -> &'static str { self.source }
     pub fn writable(&self) -> bool { self.writable }
 

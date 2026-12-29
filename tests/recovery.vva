@@ -70,8 +70,8 @@ prompt    1 line    changed
 startup   2 lines   default
 todo      2 lines   yours
 author> ";
-const SERVICES: &str = "viewer  user guest   can read notes
-editor  user author  can read and replace notes
+const SERVICES: &str = "viewer  user guest   can read notes              starts first, restart never
+editor  user author  can read and replace notes  starts second, restart once
 ";
 const NEXT: &str = "valvalia: next boot v2
 The console is closed. To stop QEMU, press Ctrl+A, then X.

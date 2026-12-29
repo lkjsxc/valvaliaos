@@ -1,11 +1,22 @@
 // Copy to src/selection.vva for a different disposable installation.
-use crate::system::{System, Installation, Boot};
+use crate::system::{System, Installation, Group, Restart};
 use crate::profile::{Profile, Seed};
 
 pub fn select(mut defaults: System) -> System {
-    defaults.reader.user = "visitor";
+    // Host, time zone and groups
+    defaults.hostname = "workstation";
+    defaults.timezone = "UTC+09:00";
+    defaults.etc = vec![Seed { name: "app.conf", text: "color=off\nretries=3\n" }];
+    defaults.groups.push(Group { name: "editors", gid: 150, members: vec!["author"] });
+
+    // Services
     defaults.reader.executable = "reader";
+    defaults.reader.user = "visitor";
+    defaults.reader.after = Some("editor");
+    defaults.reader.restart = Restart::Once;
     defaults.allow_viewer_to_replace_notes();
+
+    // Home
     defaults.home = Profile {
         prompt: "author>\n",
         extra: vec![Seed { name: "readme", text: "Type services to see the declared access.\n" }],
@@ -14,6 +25,9 @@ pub fn select(mut defaults: System) -> System {
     defaults
 }
 
-pub fn install(defaults: Installation) -> Installation {
-    Installation { boot: Boot { panic_seconds: 5, ..defaults.boot }, ..defaults }
+pub fn install(mut defaults: Installation) -> Installation {
+    defaults.boot.quiet = false;
+    defaults.boot.log_level = Some(4);
+    defaults.boot.panic_seconds = 5;
+    defaults
 }
