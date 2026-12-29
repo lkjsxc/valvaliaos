@@ -1,6 +1,6 @@
 // Keep the graphical session optional on a serial installation.
-pub enum Session { Shell, Cage }
-pub enum Seat { None, Seatd }
+pub enum Session { Shell, Cage, KWin, Plasma }
+pub enum Seat { None, Seatd, Elogind }
 pub enum Program { Jq }
 
 pub struct Desktop {
@@ -31,6 +31,7 @@ impl Desktop {
         let valid = match self.session {
             Session::Shell => matches!(self.seat, Seat::None),
             Session::Cage => matches!(self.seat, Seat::Seatd),
+            Session::KWin | Session::Plasma => matches!(self.seat, Seat::Elogind),
         };
         if !valid { issues.push("desktop.seat".to_string()); }
         if self.programs.len() > 1 { issues.push("desktop.programs".to_string()); }
@@ -41,6 +42,8 @@ impl Desktop {
         match self.session {
             Session::Shell => "off",
             Session::Cage => "cage",
+            Session::KWin => "kwin",
+            Session::Plasma => "plasma",
         }
     }
 
@@ -48,6 +51,7 @@ impl Desktop {
         match self.seat {
             Seat::None => "off",
             Seat::Seatd => "seatd",
+            Seat::Elogind => "elogind",
         }
     }
 
@@ -56,6 +60,8 @@ impl Desktop {
             "shell" | "kernel" => true,
             "jq" => self.programs.iter().any(|p| matches!(p, Program::Jq)),
             "cage" => !matches!(self.session, Session::Shell),
+            "kwin" => matches!(self.session, Session::KWin | Session::Plasma),
+            "plasma" => matches!(self.session, Session::Plasma),
             _ => panic!("unknown package set"),
         }
     }
