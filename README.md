@@ -4,9 +4,9 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source has 1,853 lines of valvalia, 157 of x86 assembly and 696 of
-Python test code, but GitHub only charts the assembly because it does
-not yet recognize valvalia and the test driver is excluded.
+Of the 2,731 lines of valvalia, 157 of x86 assembly and 26 of Bash,
+GitHub counts only the assembly because it does not yet recognize
+valvalia and the Bash test launcher is excluded.
 
 [The declaration](src/system.vva) names two packages, two users and the
 access each service requests to a shared note. The viewer can read the
@@ -69,9 +69,10 @@ generations into a disk image. It puts that image and the
 [ISO 9660 CD](src/iso.vva). The CD and disk share a small
 [BIOS loader](src/bios.s) written in x86 assembly.
 
-The Python test independently checks the store, archives, ISO directory,
-boot catalog and disk contents. It boots the CD in QEMU, confirms that
-a single nonzero byte at the end of a disk prevents installation, then
+The [valvalia test](tests/check.vva) independently checks the store,
+archives, ISO directory, boot catalog and disk contents. It boots the CD
+in QEMU, confirms that a single nonzero byte at the end of a disk prevents
+installation, then
 installs on a blank disk. It removes the ISO before the first disk boot.
 QEMU gets no separate kernel, command line or initramfs. Each guest has
 one CPU, 512 MiB of memory and no network.
@@ -123,8 +124,8 @@ before version 2 resets the selector.
 
 ## Reproduce the test
 
-Use x86-64 Linux with Git, Bash, gzip, GNU binutils, Python 3.10 or
-later and `qemu-system-x86_64` with SeaBIOS and software emulation.
+Use x86-64 Linux with Git, Bash, gzip, GNU binutils, GNU coreutils
+and `qemu-system-x86_64` with SeaBIOS and software emulation.
 Supply a readable x86-64 Linux bzImage with initramfs, serial console,
 VirtIO PCI, VirtIO SCSI and SCSI disk support built in. The test uses QEMU 8.2.2 and Linux
 6.8.0-151-generic. See the [QEMU guide](https://lkjsxc.github.io/valvaliaos/).

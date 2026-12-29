@@ -43,8 +43,8 @@ supplies the console settings for the author.
 
 ## Boot a test guest
 
-On x86-64 Linux, install Git, Bash, gzip, GNU binutils, Python 3.10 or
-later and `qemu-system-x86_64` with SeaBIOS. Use a readable x86-64
+On x86-64 Linux, install Git, Bash, gzip, GNU binutils, GNU coreutils
+and `qemu-system-x86_64` with SeaBIOS. Use a readable x86-64
 Linux bzImage with initramfs, serial console, VirtIO PCI, VirtIO SCSI
 and SCSI disk support built in.
 The test uses QEMU 8.2.2 and Linux 6.8.0-151-generic. Adjust the kernel

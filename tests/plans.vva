@@ -1,0 +1,81 @@
+use crate::{read, string, write, Rig};
+
+pub const PLAN: &str = "viewer guest notes ro\neditor author notes rw\n";
+const MEDIA: &str = "bios.s install.vva sda 65536 63488 63504\n";
+
+pub fn change(source: &str, before: &str, after: &str) -> String {
+    assert_eq!(source.matches(before).count(), 1usize);
+    source.replace(before, after)
+}
+
+pub struct Selection {
+    pub prompt: String,
+    pub assembly: String,
+    pub installer: String,
+}
+
+fn declarations(rig: &mut Rig) -> Selection {
+    rig.source("candidate");
+    let good = string(read(&mut rig.work, "src/system.vva"));
+    rig.compiler(&["check", "src/plan.vva"]);
+    let wider = change(&good, "read(Notes)", "read_write(Notes)");
+    let compiler = rig.args[1].clone();
+    for (code, expected) in [
+        (change(&good, "viewer.out", "viewer.dev"), "12:25: E_TYPE unknown field"),
+        (change(&good, "read(Notes)", "\"notes\""),
+         "12:17: E_TYPE type mismatch: expected system::Grant<_>, found &str"),
+        (wider.clone(),
+         "12:17: E_TYPE inference requires different declaration identities: system::ReadOnly and system::ReadWrite"),
+    ] {
+        write(&mut rig.work, "candidate/system.vva", code.as_bytes());
+        let refusal = rig.run(&compiler, &["check", "candidate/plan.vva"], 1);
+        let marker = format!("system.vva:{}", expected);
+        assert!(refusal.log.contains(&marker) || string(refusal.output).contains(&marker));
+        rig.out.write(format!("refused at {}\n", marker).as_bytes());
+    }
+    let approved = change(&wider, "keep_grants();", "allow_reader_write();");
+    write(&mut rig.work, "candidate/system.vva", approved.as_bytes());
+    let plan = string(read(&mut rig.work, "src/plan.vva"));
+    let override_plan = change(&plan, "let plan = system();",
+        "let mut plan = system();\n    plan.home = profile::Profile { prompt: \"author>\\n\", ..profile::profile() };");
+    write(&mut rig.work, "candidate/plan.vva", override_plan.as_bytes());
+    rig.compiler(&["check", "candidate/plan.vva"]);
+    let mut selected = String::new();
+    let mut media = String::new();
+    for engine in ["interpreter", "native"] {
+        let actual = string(rig.compiler(&["run", "src/plan.vva", "--engine", engine, "--grant", "out"]));
+        let (prompt, sources) = actual.strip_prefix(PLAN).unwrap().split_once('\n').unwrap();
+        assert_eq!(sources, MEDIA);
+        media = sources.to_string();
+        assert!(!prompt.is_empty() && prompt.len() <= 40 && !prompt.contains('\n'));
+        if !selected.is_empty() { assert_eq!(selected.as_str(), prompt); }
+        selected = prompt.to_string();
+        let alternate = string(rig.compiler(&["run", "candidate/plan.vva", "--engine", engine, "--grant", "out"]));
+        assert_eq!(alternate, format!("{}author>\n{}", PLAN.replace(" ro\n", " rw\n"), MEDIA));
+        rig.out.write(format!("{} matched original, declared expansion and prompt override\n", engine).as_bytes());
+    }
+    let mut fields = media.split_whitespace();
+    Selection {
+        prompt: format!("{} ", selected),
+        assembly: format!("src/{}", fields.next().unwrap()),
+        installer: format!("src/{}", fields.next().unwrap()),
+    }
+}
+
+pub fn verify(rig: &mut Rig) -> Selection {
+    let selection = declarations(rig);
+    rig.work.create_directory("homes").unwrap();
+    rig.compiler(&["run", "src/check_home.vva", "--engine", "native", "--grant", "root=homes",
+                   "--grant", "temps"]);
+    for name in ["homes/first", "homes/second"] {
+        let mut home = rig.work.open_directory(name).unwrap();
+        assert_eq!(home.list().unwrap().len(), 32usize);
+        assert_eq!(read(&mut home, "sample").as_slice(), b"override\n");
+        assert_eq!(read(&mut home, "new").as_slice(), b"x");
+        for i in 0usize..30 {
+            assert!(read(&mut home, &format!("f{}", i)).is_empty());
+        }
+    }
+    rig.out.write(b"home reloaded 32/32 files, refused invalid names, bytes and overflows\n");
+    selection
+}

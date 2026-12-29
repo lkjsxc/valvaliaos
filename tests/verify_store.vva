@@ -1,0 +1,190 @@
+// Independent encoding and complete store checks. No imports from the producer.
+use crate::{archive, plans, read, string, write, Rig, COMPILER};
+use std::sha256::hex_digest;
+
+const PROGRAMS: [&str; 3] = ["init", "viewer", "editor"];
+
+fn recipe(rig: &mut Rig, name: &str) -> String {
+    let src = format!("scratch/{0}/{0}.vva", name);
+    let dst = format!("scratch/{}/program", name);
+    let mut fields = vec![COMPILER.to_string(), name.to_string(), "build".to_string(), src];
+    let sources = if name == "init" {
+        vec!["init", "system", "recovery", "disk", "profile", "home", "lines", "console"]
+    } else {
+        for arg in ["--grant", "input", "--grant", "output"] { fields.push(arg.to_string()); }
+        vec![name, "client"]
+    };
+    fields.push("-o".to_string());
+    fields.push(dst);
+    for stem in sources {
+        let file = format!("{}.vva", stem);
+        let bytes = read(&mut rig.work, &format!("src/{}", file));
+        fields.push(file);
+        fields.push(hex_digest(&bytes));
+    }
+    let mut bytes = b"valvaliaos recipe 1\n".to_vec();
+    for value in fields {
+        bytes.extend_from_slice(format!("{}:{}", value.len(), value).as_bytes());
+    }
+    hex_digest(&bytes)
+}
+
+fn object(name: &str, bytes: &[u8]) -> String {
+    let mode = if name == "NOTICE" { 0o100644usize } else { 0o100755usize };
+    let mut payload = format!("valvaliaos object 1\n{} {}\n", mode, name).into_bytes();
+    payload.extend_from_slice(bytes);
+    hex_digest(&payload)
+}
+
+fn snapshot(store: &mut Directory) -> Vec<(String, Vec<u8>)> {
+    let mut names = store.list().unwrap();
+    names.sort();
+    let mut result = Vec::new();
+    for raw in names {
+        let name = string(raw);
+        let body = read(store, &name);
+        result.push((name, body));
+    }
+    result
+}
+
+fn check_added(store: &mut Directory, old: &[(String, Vec<u8>)]) {
+    assert_eq!(store.list().unwrap().len(), old.len() + 3);
+    for (name, bytes) in old { assert!(read(store, name) == *bytes); }
+}
+
+fn compile(rig: &mut Rig) {
+    rig.compiler(&["build", "src/build.vva", "--grant", "source=.", "--grant", "scratch=scratch",
+        "--grant", "store=store", "--grant", "tools=tools", "--grant", "children",
+        "--grant", "temps", "--grant", "log", "--grant", "out", "--grant", "status",
+        "-o", "builder"]);
+}
+
+fn run(rig: &mut Rig, label: &str, reused: &[&str], version: &str, refusal: &str) -> Vec<u8> {
+    rig.work.create_directory("scratch").unwrap();
+    let mut store = rig.work.open_directory("store").unwrap();
+    let before = snapshot(&mut store);
+    let status = if refusal.is_empty() { 0i64 } else { 1i64 };
+    let result = rig.run("./builder", &[], status);
+    rig.out.write(format!("{}\n{}", label, result.log).as_bytes());
+    rig.work.rename("scratch", label).unwrap();
+    let mut scratch = rig.work.open_directory(label).unwrap();
+    if !refusal.is_empty() {
+        assert!(result.output.is_empty());
+        assert!(result.log.ends_with(&format!("refused {}\n", refusal)));
+        assert!(snapshot(&mut store) == before);
+        if label == "refuse-upgrade" { assert!(scratch.list().unwrap().is_empty()); }
+        return Vec::new();
+    }
+
+    let mut files = Vec::new();
+    let mut log = String::new();
+    let mut manifest = format!("valvaliaos generation 2\n{}storage {}\n", plans::PLAN, version);
+    for name in PROGRAMS {
+        let key = recipe(rig, name);
+        let binding = string(read(&mut store, &format!("recipe-{}", key)));
+        let id = &binding[..64];
+        let checksum = hex_digest(format!("{} {}\n", key, id).as_bytes());
+        assert_eq!(binding, format!("{} {}\n", id, checksum));
+        let bytes = read(&mut store, &format!("object-{}", id));
+        let program = format!("{}/program", name);
+        let verb = if reused.contains(&name) {
+            assert!(scratch.open(&program).is_err());
+            "reuse"
+        } else {
+            assert!(read(&mut scratch, &program) == bytes);
+            "built"
+        };
+        assert_eq!(object(name, &bytes).as_str(), id);
+        log.push_str(&format!("{} {} {} {}\n", verb, name, key, id));
+        manifest.push_str(&format!("{} {}\n", name, id));
+        files.push(bytes);
+    }
+    let notice = read(&mut rig.root, "NOTICE");
+    let notice_id = object("NOTICE", &notice);
+    assert!(read(&mut store, &format!("object-{}", notice_id)) == notice);
+    manifest.push_str(&format!("NOTICE {}\n", notice_id));
+    let id = hex_digest(manifest.as_bytes());
+    let record = read(&mut store, &format!("generation-{}", id));
+    assert!(record.as_slice() == manifest.as_bytes());
+    log.push_str(&format!("generation {}\n", id));
+    assert_eq!(log, result.log);
+    if reused.is_empty() { assert_eq!(store.list().unwrap().len(), 8usize); }
+    archive::verify(&result.output, &files[0], &notice, &files[1], &files[2], None);
+    result.output
+}
+
+pub fn build(rig: &mut Rig) -> (Vec<u8>, Vec<u8>) {
+    rig.work.create_directory("store").unwrap();
+    compile(rig);
+    let original = run(rig, "clean-a", &[], "v1", "");
+    let mut store = rig.work.open_directory("store").unwrap();
+    let baseline = snapshot(&mut store);
+    rig.work.rename("store", "first").unwrap();
+    rig.work.create_directory("store").unwrap();
+    let twin = run(rig, "clean-b", &[], "v1", "");
+    let mut second = rig.work.open_directory("store").unwrap();
+    assert!(original == twin && snapshot(&mut second) == baseline);
+    rig.out.write(b"two identical stores and archives\n");
+    rig.work.rename("store", "second").unwrap();
+    rig.work.rename("first", "store").unwrap();
+
+    let profile = read(&mut rig.work, "src/profile.vva");
+    let mut changed = profile.clone();
+    changed.push(b'\n');
+    write(&mut rig.work, "src/profile.vva", &changed);
+    run(rig, "stale-profile", &[], "", "profile changed since builder compilation");
+    write(&mut rig.work, "src/profile.vva", &profile);
+    let editor = string(read(&mut rig.work, "src/editor.vva"));
+    let new = plans::change(&editor, "b\"E\"", "b\"X\"");
+    write(&mut rig.work, "src/editor.vva", new.as_bytes());
+    let variant = run(rig, "edit", &["init", "viewer"], "v1", "");
+    assert!(original != variant);
+    check_added(&mut store, &baseline);
+    write(&mut rig.work, "src/editor.vva", editor.as_bytes());
+    let after = snapshot(&mut store);
+    rig.work.open("tools/valvalia").unwrap().set_private().unwrap();
+    let warm = run(rig, "reuse", &PROGRAMS, "v1", "");
+    assert!(warm == original && snapshot(&mut store) == after);
+
+    rig.work.rename("store", "first").unwrap();
+    rig.work.rename("second", "store").unwrap();
+    let binding = format!("recipe-{}", recipe(rig, "editor"));
+    let id = string(read(&mut second, &binding));
+    let obj = format!("object-{}", &id[..64]);
+    for (label, path, reason) in [
+        ("damaged-program", &obj, "corrupt object"),
+        ("damaged-index", &binding, "corrupt recipe"),
+        ("missing-program", &obj, "missing object"),
+    ] {
+        let clean = read(&mut second, path);
+        if label == "missing-program" {
+            second.remove(path).unwrap();
+        } else {
+            let mut corrupt = clean.clone();
+            let index = corrupt.len() - 1;
+            corrupt[index] ^= 1u8;
+            write(&mut second, path, &corrupt);
+        }
+        run(rig, label, &[], "", reason);
+        write(&mut second, path, &clean);
+    }
+    rig.work.rename("store", "second").unwrap();
+    rig.work.rename("first", "store").unwrap();
+    rig.work.open("tools/valvalia").unwrap().set_executable().unwrap();
+    let system = string(read(&mut rig.work, "src/system.vva"));
+    let v2 = plans::change(&system, "storage: installation().previous,", "storage: installation().upgrade,");
+    let invalid = plans::change(&v2, "Storage::V2(Some(Replay::V1)),", "Storage::V2(None),");
+    write(&mut rig.work, "src/system.vva", invalid.as_bytes());
+    compile(rig);
+    run(rig, "refuse-upgrade", &[], "", "no v1 replay path");
+    write(&mut rig.work, "src/system.vva", v2.as_bytes());
+    compile(rig);
+    let upgrade = run(rig, "build-upgrade", &["viewer", "editor"], "v2 replay-v1", "");
+    check_added(&mut store, &after);
+    assert!(upgrade != original);
+    write(&mut rig.work, "src/system.vva", system.as_bytes());
+    rig.out.write(format!("initramfs {}\nupgrade initramfs {}\n",
+                          hex_digest(&original), hex_digest(&upgrade)).as_bytes());
+    (original, upgrade)
+}

@@ -1,0 +1,89 @@
+// A distinct host process per boot. Supply only QEMU devices, never
+// -kernel, -initrd or -append. Kill only this direct child at a test cut.
+use crate::{arguments, wait, Rig};
+
+pub const SERIAL: &str = "valvalia: init pid 1
+viewer guest notes ro
+valvalia: read 0, write denied, still 0
+valvalia: reaped editor 137, restarted editor, viewer still running
+editor author notes rw
+valvalia: read 0, write accepted, now 1
+valvalia: reader saw 1, both children exited 0
+";
+
+fn read_until(world: &mut World, pipe: &mut File, out: &mut Stdout, deadline: usize,
+              wait_for: &str, log: &mut Vec<u8>) -> bool {
+    let start = log.len();
+    let mut clock = world.clock();
+    let mut poll = world.readiness().unwrap();
+    poll.watch_file(pipe, 1, 1).unwrap();
+    let mut bytes = [0u8; 8192];
+    while clock.nanoseconds().unwrap() < deadline && log.len() < 1000000 {
+        if poll.wait(&mut clock, deadline).unwrap().is_empty() { continue; }
+        let size = pipe.read(&mut bytes).unwrap();
+        if size == 0 { break; }
+        let begin = log.len().saturating_sub(wait_for.len()).max(start);
+        for byte in &bytes[..size] {
+            if *byte != b'\r' { log.push(*byte); }
+        }
+        if log[begin..].windows(wait_for.len()).any(|part| part == wait_for.as_bytes()) {
+            return true;
+        }
+    }
+    out.write(log);
+    out.write(format!("\nmissing guest output {}\n", wait_for).as_bytes());
+    false
+}
+
+pub fn boot(rig: &mut Rig, disk: &str, iso: bool, steps: &[(String, &str)], end: &str, cut: bool) {
+    let timeout = rig.args[4].parse::<usize>().unwrap();
+    let program = rig.world.open_executable(&rig.args[7]).unwrap();
+    // A configured QEMU may be a launcher script with resources relative
+    // to the checkout. Exec it in place so we keep its PID for both cuts.
+    let work = rig.args[8].replace(",", ",,");
+    let drive = format!("if=none,id=system,format=raw,cache=writeback,file={}/{}", work, disk);
+    let mut args = arguments(&["-c", "cd -- \"$1\" && shift && exec \"$@\"", "check",
+        &rig.args[0], &rig.args[3], "-no-user-config", "-nodefaults", "-accel", "tcg",
+        "-cpu", "max", "-smp", "1", "-m", "512M", "-display", "none", "-monitor", "none",
+        "-serial", "stdio", "-nic", "none", "-no-reboot", "-device", "virtio-scsi-pci,id=scsi",
+        "-drive", &drive, "-device", "scsi-hd,bus=scsi.0,drive=system,bootindex=2"]);
+    let prefix = if iso {
+        let cd = format!("if=none,id=cd,format=raw,media=cdrom,readonly=on,file={}/installer.iso", work);
+        for arg in arguments(&["-drive", &cd, "-device", "ide-cd,drive=cd,bootindex=1"]) {
+            args.push(arg);
+        }
+        "valvalia: installer pid 1\n"
+    } else { SERIAL };
+    let (mut input, mut output, mut child) = {
+        let (read, input) = rig.world.pipe().unwrap();
+        let (output, write) = rig.world.pipe().unwrap();
+        let sink = rig.world.temporary_file().unwrap();
+        let mut process = rig.world.process();
+        let child = process.spawn_file(&program, &args, &read, &write, &write, &sink).unwrap();
+        (input, output, child)
+    };
+    let mut log = Vec::new();
+    let deadline = rig.world.clock().nanoseconds().unwrap() + timeout * 1000000000;
+    let mut complete = true;
+    for (prompt, response) in steps {
+        if !read_until(&mut rig.world, &mut output, &mut rig.out, deadline, prompt, &mut log) {
+            complete = false;
+            break;
+        }
+        input.write_all(response.as_bytes()).unwrap();
+    }
+    if complete {
+        complete = read_until(&mut rig.world, &mut output, &mut rig.out, deadline, end, &mut log);
+    }
+    if cut {
+        child.terminate().unwrap();
+        assert_eq!(child.wait().unwrap(), 137i64);
+    } else {
+        child.request_stop().unwrap();
+        wait(&mut rig.world, &mut child, 5);
+    }
+    assert!(complete);
+    let index = log.windows(prefix.len()).position(|part| part == prefix.as_bytes()).unwrap();
+    rig.out.write(&log[index..]);
+    rig.out.write(b"\n");
+}

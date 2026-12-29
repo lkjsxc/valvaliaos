@@ -1,0 +1,123 @@
+// The shell gives this executable its own empty directory and absolute
+// tool paths. No other checkout supplies a compiler, guest or disk.
+mod guest;
+mod recovery;
+mod verify_store;
+mod archive;
+mod plans;
+
+use std::sha256::hex_digest;
+
+const COMPILER: &str = "35610f67629d45ddb4c287f54d872ad4c7d62f2318a055357ce6028e2a0570f8";
+
+struct Rig {
+    world: World,
+    args: Vec<String>,
+    root: Directory,
+    work: Directory,
+    out: Stdout,
+}
+
+fn read(dir: &mut Directory, name: &str) -> Vec<u8> {
+    let mut file = dir.open(name).unwrap();
+    file.read_to_end().unwrap()
+}
+
+fn write(dir: &mut Directory, name: &str, bytes: &[u8]) {
+    let mut file = dir.create(name).unwrap();
+    file.write_all(bytes).unwrap();
+}
+
+fn string(bytes: Vec<u8>) -> String { String::from_utf8(bytes).unwrap() }
+
+fn arguments(args: &[&str]) -> Vec<Vec<u8>> {
+    let mut words = Vec::new();
+    for arg in args { words.push(arg.as_bytes().to_vec()); }
+    words
+}
+
+struct Capture {
+    output: Vec<u8>,
+    log: String,
+}
+
+fn wait(world: &mut World, child: &mut Child, seconds: usize) -> i64 {
+    let mut clock = world.clock();
+    let mut events = world.readiness().unwrap();
+    let deadline = clock.nanoseconds().unwrap() + seconds * 1000000000;
+    loop {
+        if let Some(code) = child.try_wait().unwrap() { return code; }
+        let now = clock.nanoseconds().unwrap();
+        if now >= deadline {
+            child.terminate().unwrap();
+            return child.wait().unwrap();
+        }
+        events.wait(&mut clock, (now + 50000000).min(deadline)).unwrap();
+    }
+}
+
+impl Rig {
+    fn run(&mut self, path: &str, args: &[&str], expected: i64) -> Capture {
+        let program = self.world.open_executable(path).unwrap();
+        let input = self.world.temporary_file().unwrap();
+        let mut output = self.world.temporary_file().unwrap();
+        let mut log = self.world.temporary_file().unwrap();
+        let sink = self.world.temporary_file().unwrap();
+        let mut process = self.world.process();
+        let mut child = process.spawn_file(&program, &arguments(args), &input, &output, &log, &sink).unwrap();
+        let code = wait(&mut self.world, &mut child, 240);
+        log.rewind().unwrap();
+        let log = string(log.read_to_end().unwrap());
+        if code != expected {
+            self.out.write(format!("{} exited {}\n{}", path, code, log).as_bytes());
+            panic!("unexpected command status");
+        }
+        output.rewind().unwrap();
+        Capture { output: output.read_to_end().unwrap(), log }
+    }
+
+    fn compiler(&mut self, args: &[&str]) -> Vec<u8> {
+        let path = self.args[1].clone();
+        self.run(&path, args, 0).output
+    }
+
+    fn source(&mut self, directory: &str) {
+        self.work.create_directory(directory).unwrap();
+        let mut source = self.root.open_directory("src").unwrap();
+        let mut target = self.work.open_directory(directory).unwrap();
+        for raw in source.list().unwrap() {
+            let name = string(raw);
+            write(&mut target, &name, &read(&mut source, &name));
+        }
+    }
+
+    fn prepare(&mut self) {
+        self.source("src");
+        write(&mut self.work, "NOTICE", &read(&mut self.root, "NOTICE"));
+        let mut compiler = self.world.open_executable(&self.args[1]).unwrap();
+        let bytes = compiler.read_to_end().unwrap();
+        assert_eq!(hex_digest(&bytes).as_str(), COMPILER);
+        self.work.create_directory("tools").unwrap();
+        write(&mut self.work, "tools/valvalia", &bytes);
+        self.work.open("tools/valvalia").unwrap().set_executable().unwrap();
+    }
+}
+
+pub fn main(mut world: World) {
+    let mut args = Vec::new();
+    for arg in world.args() { args.push(string(arg)); }
+    let mut out = world.stdout();
+    if args.len() != 9 && (args.len() != 11 || args[9] != "--iso") {
+        out.write(b"Usage: ./check [--iso NEW_FILE]\n");
+        world.set_exit_status(1);
+        return;
+    }
+    let root = world.directory(&args[0]).unwrap();
+    let work = world.directory(&args[8]).unwrap();
+    let mut rig = Rig { world, args, root, work, out };
+    rig.prepare();
+    let selection = plans::verify(&mut rig);
+    let (original, upgrade) = verify_store::build(&mut rig);
+    let payload = archive::build(&mut rig, &selection, &original, &upgrade);
+    recovery::verify(&mut rig, payload, &selection.prompt);
+}

@@ -1,0 +1,238 @@
+// Reconstruct every disk byte independently. Services and the console
+// are the only writers on the installed disk. Damage only separate copies.
+use crate::{guest::boot, read, write, Rig};
+use std::sha256::{digest, hex_digest};
+
+const DATA: usize = 63488 * 512;
+const HOME: usize = 63504 * 512;
+const SIZE: usize = 65536 * 512;
+const DISK: &str = "disk.raw";
+const COPY: &str = "broken.raw";
+const INSTALL: &str = "valvalia: type install for the empty virtual disk\n";
+const MIDPOINT: &str = "valvalia: v2 converted 2/4\n";
+const UPGRADE: &str = "valvalia: type upgrade to try v2 once\n";
+const GREETING: &str = "ValvaliaOS console. Type help for the commands.\n";
+const TODO: &str = "Review the declared services\n  indented detail\n";
+const WARNING: &str = "aliases line 10 was ignored. files is a console command.\n";
+const ALIASES: &str = "# NAME = COMMAND. Words typed after NAME are added to COMMAND.
+ll = files
+ls = files
+cat = show
+vi = edit
+nano = edit
+rm = remove
+h = history
+todo = edit todo
+files = show
+";
+const LIST: &str = "aliases   10 lines  changed
+greeting  1 line    default
+prompt    1 line    changed
+todo      2 lines   yours
+author> ";
+const SERVICES: &str = "viewer  user guest   can read notes
+editor  user author  can read and replace notes
+";
+const NEXT: &str = "valvalia: next boot v2
+The console is closed. To stop QEMU, press Ctrl+A, then X.
+Start it again to run version 2 once. Version 2 has no console.
+When it shows \"v2 converted 2/4\", type y and press Enter to continue.
+The start after that returns to version 1.
+";
+
+fn compare(rig: &mut Rig, name: &str, expected: &[u8]) {
+    let bytes = read(&mut rig.work, name);
+    assert_eq!(bytes.len(), SIZE);
+    if bytes.as_slice() != expected {
+        for index in 0usize..65536 {
+            let offset = index * 512;
+            if bytes[offset..offset + 512] != expected[offset..offset + 512] {
+                rig.out.write(format!("installed image differs at sector {}\n", index).as_bytes());
+                break;
+            }
+        }
+        panic!("disk differs");
+    }
+    rig.out.write(format!("disk matched {}\n", hex_digest(&bytes)).as_bytes());
+}
+
+fn install(rig: &mut Rig, mut image: Vec<u8>) -> Vec<u8> {
+    let mut marked = Vec::new();
+    marked.resize(SIZE, 0u8);
+    marked[SIZE - 1] = b'X';
+    write(&mut rig.work, DISK, &marked);
+    let consent = [(INSTALL.to_string(), "install\n")];
+    boot(rig, DISK, true, &consent, "valvalia: refused disk not empty\n", false);
+    compare(rig, DISK, &marked);
+    rig.work.remove(DISK).unwrap();
+    rig.work.create_new(DISK).unwrap().truncate(SIZE).unwrap();
+    boot(rig, DISK, true, &consent, "valvalia: installed v1 and v2\n", false);
+    assert!(image.len() <= DATA);
+    image.resize(DATA, 0u8);
+    image.extend_from_slice(b"valvaliaos installed data 1\n");
+    image.resize(SIZE, 0u8);
+    compare(rig, DISK, &image);
+    rig.work.remove("installer.iso").unwrap();
+    image
+}
+
+fn sector(image: &mut [u8], index: usize, record: [u8; 4]) {
+    let offset = DATA + 512 * index;
+    let mut page = [0u8; 512];
+    page[..4].copy_from_slice(&record);
+    let checksum = digest(&page[..480]);
+    page[480..].copy_from_slice(&checksum);
+    image[offset..offset + 512].copy_from_slice(&page);
+}
+
+fn values(image: &mut [u8], phase: u8, records: &[u8], converted: usize, next: u8) {
+    image[512] = next;
+    sector(image, 1, [b'S', phase, 0, 0]);
+    for i in 0usize..4 {
+        let value = records[i];
+        if i < converted { sector(image, 2 + i, [b'2', value ^ 0xa5u8, b'#', i as u8]); }
+        else { sector(image, 2 + i, [b'1', i as u8, b'=', value]); }
+    }
+}
+
+fn edited(image: &mut [u8]) {
+    let mut record = b"VVH1\x03".to_vec();
+    for (name, body) in [("todo", TODO), ("aliases", ALIASES), ("prompt", "author>\n")] {
+        record.push(name.len() as u8);
+        record.extend_from_slice(&(body.len() as u16).to_le_bytes());
+        record.extend_from_slice(name.as_bytes());
+        record.extend_from_slice(body.as_bytes());
+    }
+    record.resize(16352, 0u8);
+    let checksum = digest(&record);
+    record.extend_from_slice(&checksum);
+    image[HOME..HOME + 16384].copy_from_slice(&record);
+}
+
+fn edit(rig: &mut Rig, prompt: &str) {
+    let start = "valvalia: v1 editor acknowledged and stopped\nvalvalia: v1 records 1a0Z\n";
+    let opened = "New file todo.\nType text to add a line, .save to finish or .help for more.\nedit> ";
+    boot(rig, DISK, false, &[
+        (format!("{}{}{}{}", start, UPGRADE, GREETING, prompt), "\x04"),
+        (format!("Ctrl+D does not close the console. Type help for the commands.\n{}", prompt),
+         "upgrade\x15servicex\x7fs\n"),
+        (format!("{}{}", SERVICES, prompt), "upgrade now\n"),
+        (format!("Usage: upgrade\n{}", prompt), "show a/b\n"),
+        (format!("Invalid name. Use 1 to 63 letters, digits, dots, dashes or underscores.\n{}", prompt),
+         "todo\n"),
+        (opened.to_string(), "Review the service list\n"),
+        ("edit> ".to_string(), "  indented detail\n"),
+        ("edit> ".to_string(), ".change 1 Review the declared services\n"),
+        ("Line 1 changed.\nedit> ".to_string(), ".save\n"),
+        (format!("Saved todo, 2 lines.\n{}", prompt), "cat todo\n"),
+        (format!("{}{}", TODO, prompt), "edit aliases\n"),
+        ("edit> ".to_string(), ".insert 2 ll = files\n"),
+        ("Line 2 inserted.\nedit> ".to_string(), "files = show\n"),
+        ("edit> ".to_string(), ".save\n"),
+        (format!("Saved aliases, 10 lines.\n{}{}", WARNING, prompt), "edit prompt\n"),
+        ("edit> ".to_string(), ".change 1 author>\n"),
+        ("Line 1 changed.\nedit> ".to_string(), ".save\n"),
+        ("Saved prompt, 1 line.\nauthor> ".to_string(), "ll\n"),
+        (LIST.to_string(), "upgrade\n"),
+    ], NEXT, false);
+}
+
+fn reset(rig: &mut Rig, image: &mut [u8], prompt: &str, returning: &str) {
+    let damaged = "valvalia: home not opened, the saved edits are damaged
+The disk was not changed. The commands help, services, history and upgrade still work.
+Type reset home to delete all saved edits and use the defaults.
+valvaliaos> ";
+    let confirm = "Delete all saved edits? Type yes: ";
+    image[HOME + 8] ^= 1u8;
+    write(&mut rig.work, COPY, image);
+    boot(rig, COPY, false, &[
+        (damaged.to_string(), "files\n"),
+        ("Home is not available. Nothing was changed.\nvalvaliaos> ".to_string(), "reset home\n"),
+        (confirm.to_string(), "no\n"),
+    ], "Nothing was changed.\nvalvaliaos> ", false);
+    compare(rig, COPY, image);
+    let missing = format!("No file named todo. Type files for the list.\n{}", prompt);
+    boot(rig, COPY, false, &[
+        (damaged.to_string(), "reset home\n"),
+        (confirm.to_string(), "yes\n"),
+        (format!("Home reset. The defaults are in use.\n{}", prompt), "cat todo\n"),
+    ], &missing, false);
+    image[HOME..HOME + 16384].copy_from_slice(&[0u8; 16384]);
+    compare(rig, COPY, image);
+    boot(rig, DISK, false, &[
+        (returning.to_string(), "rm prompt\n"),
+        (format!("Restored the default prompt.\n{}", prompt), "rm prompt\n"),
+        (format!("prompt is already the default.\n{}", prompt), "rm todo\n"),
+        (format!("Removed todo.\n{}", prompt), "rm aliases\n"),
+        (format!("Restored the default aliases.\n{}", prompt), "cat todo\n"),
+    ], &missing, false);
+    compare(rig, DISK, image);
+}
+
+pub fn verify(rig: &mut Rig, payload: Vec<u8>, prompt: &str) {
+    let save = rig.args.len() == 11;
+    let iso = if save { read(&mut rig.work, "installer.iso") } else { Vec::new() };
+    let mut image = install(rig, payload);
+    edit(rig, prompt);
+    edited(&mut image);
+    values(&mut image, b'1', b"1a0Z", 0, 2);
+    compare(rig, DISK, &image);
+    boot(rig, DISK, false, &[], MIDPOINT, true);
+    for i in 0usize..4 { sector(&mut image, 6 + i, [b'1', i as u8, b'=', b"1a0Z"[i]]); }
+    values(&mut image, b'M', b"1a0Z", 2, 1);
+    compare(rig, DISK, &image);
+
+    let restored = "valvalia: v1 restored snapshot\nvalvalia: v1 records 1a0Z\n";
+    let returning = format!("{}{}{}author> ", UPGRADE, GREETING, WARNING);
+    let shown = format!("{}author> ", TODO);
+    boot(rig, DISK, false, &[
+        (format!("{}{}", restored, returning), " history\n"),
+        ("No commands yet.\nauthor> ".to_string(), "cat todo\n"),
+        (shown.clone(), "cat todo\n"),
+        (shown.clone(), "h\n"),
+        ("   1  cat todo\n   2  h\nauthor> ".to_string(), "upgrade\n"),
+    ], NEXT, false);
+    values(&mut image, b'1', b"1a0Z", 0, 2);
+    compare(rig, DISK, &image);
+
+    boot(rig, DISK, false, &[(MIDPOINT.to_string(), "y\n")],
+         "valvalia: v2 editor acknowledged and stopped\nvalvalia: v2 records 1a1Z\n", true);
+    values(&mut image, b'A', b"1a1Z", 4, 1);
+    sector(&mut image, 10, [b'1', 2, b'=', b'1']);
+    compare(rig, DISK, &image);
+    image[DATA + 5120 + 3] ^= 1u8;
+    write(&mut rig.work, COPY, &image);
+    boot(rig, COPY, false, &[], "valvalia: refused invalid replay\n", false);
+    compare(rig, COPY, &image);
+    image[DATA + 5120 + 3] ^= 1u8;
+
+    let last = format!("valvalia: v1 records 1a1Z\n{}", returning);
+    boot(rig, DISK, false, &[
+        (format!("valvalia: v1 restored snapshot and replayed write\n{}", last), "ll\n"),
+        (LIST.to_string(), "cat todo\n"),
+    ], &shown, false);
+    values(&mut image, b'1', b"1a1Z", 0, 1);
+    compare(rig, DISK, &image);
+    boot(rig, DISK, false, &[
+        (last.clone(), "vi todo\n"),
+        ("edit> ".to_string(), ".delete 1\n"),
+        ("Line 1 deleted.\nedit> ".to_string(), ".cancel\n"),
+        ("Closed todo without saving.\nauthor> ".to_string(), "cat todo\n"),
+    ], &shown, false);
+    compare(rig, DISK, &image);
+    reset(rig, &mut image, prompt, &last);
+    if save {
+        let path = &rig.args[10];
+        let mut file = if path.starts_with('/') {
+            let (parent, name) = path.rsplit_once('/').unwrap();
+            let dir = if parent.is_empty() { "/" } else { parent };
+            rig.world.directory(dir).unwrap().create_new(name).unwrap()
+        } else {
+            rig.root.create_new(path).unwrap()
+        };
+        file.write_all(&iso).unwrap();
+        file.sync().unwrap();
+        rig.out.write(format!("saved {}\n", path).as_bytes());
+    }
+    rig.out.write(b"System check complete, 3/3 grant and package refusals, 2/2 plan engines, 2/2 clean builds, 3/3 store refusals, 1/1 restart, 2/2 services, 1/1 ISO install, 1/1 nonempty disk refused, 2/2 recovery refusals, 1/1 console edit and reboot, 2/2 home reset decisions, 2/2 interruptions, 10/10 disk boots\n");
+}
