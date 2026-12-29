@@ -3,6 +3,7 @@
 - title: Start here
   pages:
     - { url: /, name: Overview }
+    - { url: /release.html, name: Try the ready-made ISO }
     - { url: /setup.html, name: Set up and run the check }
     - { url: /install.html, name: Install in QEMU }
 - title: Guides
@@ -10,8 +11,8 @@
     - { url: /declaration.html, name: Declare a system }
     - { url: /host.html, name: Host name and /etc files }
     - { url: /accounts.html, name: 'Users, time zone and locale' }
-    - { url: /services.html, name: Services and kernel messages }
-    - { url: /rollback.html, name: Return to the previous system }
+    - { url: /services.html, name: Service order and restart }
+    - { url: /rollback.html, name: Previous system }
     - { url: /storage.html, name: Control disk use }
     - { url: /console.html, name: Use the console }
     - { url: /network.html, name: Set up the network }

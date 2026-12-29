@@ -86,6 +86,8 @@ then place a copy with the same digest at the path that the preview shows.
 [Install the ISO](install.html#install-on-a-fresh-disk) on a blank virtual disk, using this file name. The disk has only 32 MiB
 for the kernel and all systems. The kernel from the [example configuration](network.html#prepare-a-kernel) leaves more
 space than a kernel from a distribution.
+With the Ubuntu kernel 6.8.0-151-generic, all three programs should also fit, with about 2 MiB to spare. This is a calculation. We have
+not started that combination.
 
 The ISO contains the programs. BusyBox uses the GPL, version 2, and jq has its own licence. Read both before you share the ISO.
 

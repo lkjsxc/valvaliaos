@@ -33,6 +33,8 @@ default. The preview shows both changes or explains why a value is refused.
 You need x86-64 Linux with QEMU. Use a disposable virtual disk only.
 {: #run-valvaliaos-in-qemu}
 
+To try the console system without building it, use the [ready-made ISO](release.html). To build it yourself, follow these steps.
+
 1. {: #boot-a-test-guest}[Set up and run the check](setup.html) to build the system and test it in QEMU.
 2. [Install in QEMU](install.html) to keep an installed system and use it.
 3. [Declare a system](declaration.html) to change it and build your own.

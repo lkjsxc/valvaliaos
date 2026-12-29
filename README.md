@@ -16,8 +16,9 @@ note. The editor can also replace it. The same declaration specifies the
 installer, BIOS loader, disk layout, the current and previous systems and an imported
 [home profile](src/profile.vva).
 
-[Install in QEMU](https://lkjsxc.github.io/valvaliaos/install.html)
-to try the bootable ISO with a disposable 32 MiB virtual disk. The
+[Download the ready-made ISO](https://lkjsxc.github.io/valvaliaos/release.html)
+to try the console system in QEMU, or [build your own](https://lkjsxc.github.io/valvaliaos/install.html).
+Use a disposable 32 MiB virtual disk. The
 [guide](https://lkjsxc.github.io/valvaliaos/) also covers the console, every
 setting, the design and [what is not proven](https://lkjsxc.github.io/valvaliaos/limits.html).
 

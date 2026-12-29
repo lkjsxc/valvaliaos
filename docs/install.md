@@ -9,6 +9,8 @@ Use a **disposable virtual disk only**. This installer writes a raw disk
 layout for QEMU with SeaBIOS. Keep physical drives and existing disk
 images disconnected.
 
+There is also a [ready-made ISO](release.html) with the default selection.
+
 ## Build the ISO
 
 [Set up the compiler and paths](setup.html) first. In the repository, run the
