@@ -1,0 +1,49 @@
+#!/bin/bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+compiler=$(realpath -e -- "${VALVALIA_COMPILER:?Set VALVALIA_COMPILER}")
+if [[ $(sha256sum < "$compiler" | cut -d' ' -f1) != 35610f67629d45ddb4c287f54d872ad4c7d62f2318a055357ce6028e2a0570f8 ]]; then
+    echo 'Unexpected valvalia compiler' >&2
+    exit 1
+fi
+if [[ $# == 1 && $1 == --plan ]]; then
+    exec "$compiler" run src/desktop_plan.vva --engine interpreter --grant out --grant status
+fi
+if [[ $# != 2 || ( $1 != --iso && $1 != --trace ) || -z $2 ]]; then
+    printf '%s\n' 'Usage: ./plasma --plan' '       ./plasma --iso NEW_DIRECTORY' \
+        '       ./plasma --trace NEW_DIRECTORY' >&2
+    exit 1
+fi
+if [[ $1 == --trace ]]; then
+    "$compiler" run src/desktop_plan.vva --engine interpreter --grant out --grant status |
+        sed '/^  kernel options /a\  trace             on, for tests'
+else
+    "$compiler" run src/desktop_plan.vva --engine interpreter --grant out --grant status
+fi
+if [[ -e $2 || -L $2 ]]; then
+    echo "$2 already exists. Choose a new directory." >&2
+    exit 1
+fi
+kernel=$(realpath -e -- "${VALVALIA_KERNEL:?Set VALVALIA_KERNEL to the kernel for the installer.}")
+[[ -f $kernel ]]
+mkdir -p target
+mkdir -- "$2"
+out=$(realpath -e -- "$2")
+work=$(mktemp -d "$out/build.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+"$compiler" run src/desktop_selection.vva --engine interpreter --grant out > "$out/selection.vva"
+as --32 -o "$work/bios.o" src/bios.s
+ld -m elf_i386 -Ttext 0x7c00 --oformat binary -o "$work/loader" "$work/bios.o"
+"$compiler" build src/desktop_install.vva -o "$work/installer"
+"$compiler" build src/desktop_media.vva --grant files=. --grant out -o "$work/media"
+cp NOTICE "$work/"
+cp -- "$kernel" "$work/installer-kernel"
+if [[ $1 == --trace ]]; then printf yes; else printf no; fi > "$work/trace"
+VALVALIA_COMPILER="$compiler" desktop/build "$out/desktop" "$out/selection.vva"
+for file in kernel initramfs usr.squashfs; do
+    ln -- "$out/desktop/$file" "$work/$file"
+done
+(cd -- "$work" && ./media > image)
+ln -- "$work/image" "$out/plasma.iso"
+echo "Wrote $2/plasma.iso"
+sha256sum -- "$out/plasma.iso"

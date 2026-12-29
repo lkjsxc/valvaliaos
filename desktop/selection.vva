@@ -8,3 +8,9 @@ pub fn desktop() -> Desktop {
         programs: vec![Program::Jq],
     }
 }
+
+pub fn installed() -> bool { false }
+pub fn hostname() -> &'static str { "valvalia" }
+pub fn address() -> &'static str { "off" }
+pub fn gateway() -> &'static str { "" }
+pub fn nameservers() -> Vec<&'static str> { Vec::new() }

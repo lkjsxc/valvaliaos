@@ -1,0 +1,25 @@
+#!/bin/bash
+# Boot the installed virtual disk alone. The home partition is still reserved.
+set -euo pipefail
+usage() {
+    echo 'Usage: desktop/run-installed DISK' >&2
+    exit 2
+}
+case $# in
+    1) console=(-serial stdio -monitor none) ;;
+    3)
+        [[ $2 == --monitor && -d $3 ]] || usage
+        console=(-display none -serial "file:$3/serial.log" -monitor stdio)
+        ;;
+    *) usage ;;
+esac
+if ! disk=$(realpath -e -- "$1" 2>/dev/null) || [[ ! -f $disk || $(stat -c %s -- "$disk") != 2147483648 ]]; then
+    echo 'Use the 2 GiB disk file from the Plasma installation.' >&2
+    exit 1
+fi
+exec "${VALVALIA_QEMU:-qemu-system-x86_64}" -accel tcg -cpu max -m 3072 -nodefaults -no-reboot \
+    "${console[@]}" -boot c -drive "file=${disk//,/,,},if=virtio,format=raw,readonly=on" \
+    -netdev user,id=net0 -device virtio-net-pci,netdev=net0,romfile= \
+    -audiodev none,id=audio0 -device intel-hda -device hda-duplex,audiodev=audio0 \
+    -device virtio-gpu-pci,xres=1024,yres=768 -device virtio-keyboard-pci \
+    -device virtio-tablet-pci -device virtio-rng-pci

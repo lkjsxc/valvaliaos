@@ -1,0 +1,6 @@
+#!/bin/bash
+# Use a disk made with the installer's test flag (valvalia.trace=1).
+set -euo pipefail
+[[ $# == 2 && -f $2 ]]
+mkdir -p -- "$1"
+exec "$(dirname -- "$0")/check-plasma" "$1" --installed "$2"

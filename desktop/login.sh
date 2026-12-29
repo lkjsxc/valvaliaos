@@ -5,6 +5,10 @@ done
 loginctl list-seats
 loginctl seat-status seat0 || true
 cat > /etc/profile <<'PROFILE'
+if [ -f /etc/tty-login ]; then
+    [ "$(tty)" = /dev/tty1 ] || return 0
+    printf '\nStarting KDE Plasma. This can take a while in QEMU.\n'
+fi
 exec >>/run/session.log 2>&1
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE XDG_SESSION_DESKTOP=KDE
@@ -103,4 +107,18 @@ PROFILE
 esac
 tail -f /run/session.log &
 export XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_SESSION_DESKTOP=KDE
+if [ "$installed" = yes ]; then
+    # Return to the same prompt after a failed login, timeout or logout.
+    printf '\nLOGIN_RETRIES 1\n' >>/etc/login.defs
+    cat > /etc/tty-login <<'PROMPT'
+printf '\033[2J\033[HValvaliaOS with KDE Plasma\n'
+printf 'Type %s and press Enter. There is no password.\n\n' "$1"
+exec /bin/login -p
+PROMPT
+    while :; do
+        echo "valvalia: login tty1 user=$1"
+        openvt -c 1 -f -s -w -- /usr/bin/dash /etc/tty-login "$1" || true
+        sleep 2
+    done
+fi
 exec openvt -c 1 -f -s -w -- /bin/login -f -p "$1"

@@ -1,0 +1,83 @@
+mod selection;
+mod system;
+mod profile;
+mod graphical;
+mod boot;
+mod pack;
+mod iso;
+use std::sha256::hex_digest;
+use graphical::BLOCK;
+
+fn read(files: &mut ReadDirectory, name: &str) -> Vec<u8> {
+    let mut file = files.open(name).unwrap();
+    file.read_to_end().unwrap()
+}
+
+fn command(loader: &mut [u8], line: &str) {
+    assert!(line.len() < 288);
+    loader[1760..2048].copy_from_slice(&[0u8; 288]);
+    loader[1760..1760 + line.len()].copy_from_slice(line.as_bytes());
+}
+
+pub fn main(mut files: ReadDirectory, mut out: Stdout) {
+    let desktop = graphical::desktop();
+    desktop.validate();
+    graphical::check(&system::system()).unwrap();
+    let mut loader = read(&mut files, "loader");
+    assert!(loader[446..510] == [0u8; 64] && loader[510..512] == [0x55u8, 0xaa]);
+    let install = system::installation().boot.command();
+    let mut line = install.clone();
+    let trace = read(&mut files, "trace");
+    if trace.as_slice() == b"yes" { line.push_str(" valvalia.trace=1"); }
+    else { assert!(trace.as_slice() == b"no"); }
+    command(&mut loader, &line);
+    let kernel = read(&mut files, "kernel");
+    let init = read(&mut files, "initramfs");
+    assert!(kernel.len() + init.len() <= 124 * 1024 * 1024 && !init.is_empty());
+    let mut disk = boot::boot_image(&loader, &kernel, &init, b"", b"", false);
+    disk[446..510].copy_from_slice(&desktop.partitions());
+    // Store both lengths and one SHA-256 per chunk in the small installer.
+    let mut index = b"VVADISK1".to_vec();
+    index.extend_from_slice(&(disk.len() as u32).to_le_bytes());
+    index.extend_from_slice(&[0u8; 4]);
+    for chunk in disk.chunks(BLOCK) { index.extend_from_slice(hex_digest(chunk).as_bytes()); }
+    let mut block = vec![0u8; BLOCK];
+    let mut expected = 0usize;
+    for pass in 0usize..2 {
+        let mut usr = files.open("usr.squashfs").unwrap();
+        let mut size = 0usize;
+        loop {
+            let mut done = 0usize;
+            while done < BLOCK {
+                let n = usr.read(&mut block[done..]).unwrap();
+                if n == 0 { break; }
+                done += n;
+            }
+            if done == 0 { break; }
+            if size == 0 { assert!(&block[..4] == b"hsqs"); }
+            assert!(desktop.fits(disk.len(), size + done));
+            let digest = hex_digest(&block[..done]);
+            if pass == 0 { index.extend_from_slice(digest.as_bytes()); }
+            else {
+                let pos = 16 + 64 * (graphical::records(disk.len()) + size / BLOCK);
+                assert!(&index[pos..pos + 64] == digest.as_bytes());
+                out.write(&block[..done]);
+            }
+            size += done;
+        }
+        if pass == 0 {
+            assert!(desktop.fits(disk.len(), size));
+            expected = size;
+            index[12..16].copy_from_slice(&(size as u32).to_le_bytes());
+            assert_eq!(index.len(), 16 + 64 * (graphical::records(disk.len()) + graphical::records(size)));
+            command(&mut loader, &install);
+            let notice = read(&mut files, "NOTICE");
+            let program = read(&mut files, "installer");
+            let archive = pack::install_archive(&program, &index, &notice, true);
+            let linux = read(&mut files, "installer-kernel");
+            let cd = boot::boot_image(&loader, &linux, &archive, b"", b"", true);
+            iso::prefix(&mut out, &cd, &notice, disk.len(), size);
+            out.write(&disk);
+        } else { assert_eq!(size, expected); }
+    }
+}

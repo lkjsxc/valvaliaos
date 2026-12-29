@@ -3,10 +3,22 @@
 set -euo pipefail
 image=$(realpath -e -- "${1:?image directory}")
 log="$image/serial.log"
+here=$(dirname -- "$0")
+total=26
+case $# in
+    1) boot=("$here/run" "$image" --monitor) ;;
+    3)
+        [[ $2 == --installed ]]
+        boot=("$here/run-installed" "$3" --monitor "$image")
+        total=29
+        rm -f -- "$image/login.ppm"
+        ;;
+    *) exit 2 ;;
+esac
 : > "$log"
 rm -f -- "$image"/{screen,launcher,search,before,kcalc}.ppm
 n=0
-trap 'code=$?; if (( code == 0 && n == 26 )); then result=complete; else result="failed exit=$code"; fi; echo "$n/26 Plasma checks, $n results $result"' EXIT
+trap 'code=$?; if (( code == 0 && n == total )); then result=complete; else result="failed exit=$code"; fi; echo "$n/$total Plasma checks, $n results $result"' EXIT
 
 # QEMU can return a blank frame during a transition. Do not send the
 # next keys until the display has a non-uniform frame again.
@@ -24,7 +36,37 @@ capture_frame() {
     printf 'quit\n'
     return 1
 }
+login_name() {
+    sed -n 's/^valvalia: login tty1 user=\([a-z][a-z0-9_-]*\)\r\?$/\1/p' "$log" | head -n 1
+}
+
+login_guest() {
+    local name key i
+    for ((i=0; i<135; i++)); do
+        name=$(login_name)
+        [[ -z $name ]] || break
+        if grep -qF 'valvalia: session exit' "$log"; then break; fi
+        sleep 1
+    done
+    if [[ -z $name || ${#name} -gt 31 ]] || grep -q 'seat0 tty1 active' "$log"; then
+        printf 'quit\n'
+        return 1
+    fi
+    sleep 3
+    capture_frame login
+    for ((i=0; i<${#name}; i++)); do
+        key=${name:i:1}
+        case $key in
+            -) key=minus ;;
+            _) key=shift-minus ;;
+        esac
+        printf 'sendkey %s 90\n' "$key"
+        sleep .3
+    done
+    printf 'sendkey ret 90\n'
+}
 {
+    if [[ $# == 3 ]]; then login_guest; fi
     for ((i=0; i<470; i++)); do
         if grep -qF 'valvalia: session exit' "$log"; then break; fi
         if grep -Eq 'session probe (complete|failed)' "$log"; then break; fi
@@ -64,7 +106,16 @@ capture_frame() {
     done
     printf 'quit\n'
     (( latest >= samples + 2 )) || { echo "missing final plasmashell samples" >&2; exit 1; }
-} | timeout 740 "$(dirname -- "$0")/run" "$image" --monitor > "$image/monitor.log" 2>&1
+} | timeout 900 "${boot[@]}" > "$image/monitor.log" 2>&1
+if [[ $# == 3 ]]; then
+    user=$(login_name)
+    [[ -n $user ]]
+    (( n+=1 ))
+    "$here/check-frame" "$image/login.ppm"
+    (( n+=1 ))
+    tr -d '\r' < "$log" | grep -Fx "Name=$user"
+    (( n+=1 ))
+fi
 "$(dirname -- "$0")/check-plasma-session" "$log"
 (( n+=1 ))
 for pattern in 'valvalia: desktop init pid 1' 'uid=1000' 'seat0 tty1 active' 'runtime=/run/user/1000 type=wayland' \

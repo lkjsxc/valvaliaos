@@ -11,6 +11,11 @@ fn run(world: &mut World) -> Result<(), &'static str> {
     let listing = args[0].as_slice() == b"list";
     assert!(listing || args[0].as_slice() == b"import");
     let plan = selection::desktop();
+    let installed = selection::installed();
+    let mode = if installed { "installed" } else { "standalone" };
+    if args[1].as_slice() != mode.as_bytes() || (installed && !plan.includes("plasma")) {
+        return Err("invalid desktop build mode");
+    }
     let issues = plan.issues();
     if !issues.is_empty() {
         for field in issues { world.stderr().write(format!("{}\n", field).as_bytes()); }
@@ -20,11 +25,14 @@ fn run(world: &mut World) -> Result<(), &'static str> {
     let mut inputs = world.directory("inputs").unwrap();
     let mut objects = world.directory("store").unwrap();
     let mut manifest = "valvaliaos desktop 1\n".to_string();
-    let lock = String::from_utf8(include_bytes!("packages.tsv").to_vec()).unwrap();
+    let mut lock = String::from_utf8(include_bytes!("packages.tsv").to_vec()).unwrap();
+    if installed { lock.push_str(include_str!("installed.tsv")); }
     for row in lock.lines() {
         let fields: Vec<&str> = row.split('\t').collect();
         assert_eq!(fields.len(), 6usize);
-        if !plan.includes(fields[0]) { continue; }
+        if fields[0] == "installed" {
+            if !installed { continue; }
+        } else if !plan.includes(fields[0]) { continue; }
         let name = format!("{}-{}.apk", fields[1], fields[2]);
         assert!(fields[5].ends_with(&name));
         if listing {

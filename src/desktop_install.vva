@@ -1,0 +1,108 @@
+mod selection;
+mod system;
+mod profile;
+mod graphical;
+mod disk;
+use graphical::BLOCK;
+use std::sha256::hex_digest;
+
+fn number(bytes: &[u8], offset: usize) -> usize {
+    u32::from_le_bytes([bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]]) as usize
+}
+
+fn load(input: &mut File, block: &mut [u8]) -> bool {
+    let mut done = 0usize;
+    while done < block.len() {
+        match input.read(&mut block[done..]) {
+            Ok(0) | Err(_) => return false,
+            Ok(n) => done += n,
+        }
+    }
+    true
+}
+
+fn install(world: &mut World, out: &mut Stdout) -> Result<(), &'static str> {
+    let layout = graphical::desktop();
+    layout.validate();
+    let mut input = disk::open_device(world, layout.disk);
+    if input.seek(0, 2).unwrap() != layout.sectors * 512 { return Err("disk size"); }
+    let mut cd = disk::open_device(world, layout.cd);
+    let mut root = world.directory("/").unwrap();
+    let mut image = root.open("image").map_err(|_| "missing image")?;
+    let index = image.read_to_end().map_err(|_| "missing image")?;
+    if index.len() < 16 || &index[..8] != b"VVADISK1" { return Err("image size"); }
+    let disk_size = number(&index, 8);
+    let usr_size = number(&index, 12);
+    let size = cd.seek(0, 2).map_err(|_| "image size")?;
+    if !layout.fits(disk_size, usr_size) || size % 2048 != 0 || size <= disk_size + usr_size ||
+       index.len() != 16 + 64 * (graphical::records(disk_size) + graphical::records(usr_size)) {
+        return Err("image size");
+    }
+    disk::seek(&mut cd, (size - disk_size - usr_size) / 512);
+
+    out.write(b"valvalia: type install for the empty 2 GiB virtual disk\n");
+    if !disk::confirm(world, b"install\n") { return Err("confirmation"); }
+    out.write(b"valvalia: checking that the disk is empty\n");
+    disk::seek(&mut input, 0);
+    let mut block = vec![0u8; BLOCK];
+    let mut verify = vec![0u8; BLOCK];
+    assert_eq!(layout.sectors * 512 % BLOCK, 0usize);
+    for _ in 0usize..layout.sectors * 512 / BLOCK {
+        if !load(&mut input, &mut block) || block != verify { return Err("disk not empty"); }
+    }
+
+    // Only the first sector can make this disk bootable. Keep it aside
+    // until every other chunk has been checked, copied and read back.
+    out.write(b"valvalia: copying KDE Plasma\n");
+    let mut devices = world.directory("/dev").map_err(|_| "disk write")?;
+    let mut output = devices.create(layout.disk).map_err(|_| "disk write")?;
+    let mut boot = [0u8; 512];
+    let mut pos = 16usize;
+    for (sector, bytes) in [(0usize, disk_size), (layout.usr, usr_size)] {
+        let start = if sector == 0 { 1usize } else { sector };
+        disk::seek(&mut input, start);
+        disk::seek(&mut output, start);
+        let mut left = bytes;
+        while left > 0 {
+            let n = left.min(BLOCK);
+            if !load(&mut cd, &mut block[..n]) ||
+               hex_digest(&block[..n]).as_bytes() != &index[pos..pos + 64] { return Err("image data"); }
+            pos += 64;
+            let mut skip = 0usize;
+            if left == bytes {
+                if sector == 0 {
+                    boot.copy_from_slice(&block[..512]);
+                    if boot[510] != 0x55 || boot[511] != 0xaa ||
+                       boot[446..510] != layout.partitions() { return Err("boot signature"); }
+                    skip = 512;
+                } else if &block[..4] != b"hsqs" { return Err("image data"); }
+            }
+            output.write_all(&block[skip..n]).map_err(|_| "disk write")?;
+            if !load(&mut input, &mut verify[skip..n]) ||
+               verify[skip..n] != block[skip..n] { return Err("disk readback"); }
+            left -= n;
+        }
+    }
+    output.sync().map_err(|_| "disk write")?;
+    disk::seek(&mut output, 0);
+    output.write_all(&boot).map_err(|_| "disk write")?;
+    output.sync().map_err(|_| "disk write")?;
+    if disk::sector(&mut input, 0) != boot { return Err("disk readback"); }
+    Ok(())
+}
+
+pub fn main(mut world: World) {
+    let mut stop = world.stop().unwrap();
+    assert_eq!(stop.target().unwrap(), 1u32);
+    let mut out = world.stdout();
+    out.write(b"valvalia: installer pid 1\n");
+    match install(&mut world, &mut out) {
+        Ok(()) => out.write(b"valvalia: installed KDE Plasma\n"),
+        Err("image data") => out.write(b"valvalia: failed, the image on the CD is damaged or unreadable. Use a new disk.\n"),
+        Err("boot signature") => out.write(b"valvalia: failed, the image has no valid boot sector. Use a new disk.\n"),
+        Err("disk write") => out.write(b"valvalia: failed, the disk could not be written. Use a new disk.\n"),
+        Err("disk readback") => out.write(b"valvalia: failed, the disk returned different data. Use a new disk.\n"),
+        Err(reason) => out.write(format!("valvalia: refused {}\n", reason).as_bytes()),
+    }
+    disk::wait(&mut world, &mut stop);
+}

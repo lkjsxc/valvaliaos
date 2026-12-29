@@ -1,0 +1,83 @@
+// The desktop installer has its own media layout. Its two partitions
+// follow the boot region. Sector counts are for 512-byte sectors.
+pub struct Desktop {
+    pub bootloader: &'static str,
+    pub installer: &'static str,
+    pub disk: &'static str,
+    pub cd: &'static str,
+    pub sectors: usize,
+    pub usr: usize,
+    pub home: usize,
+    pub jq: bool,
+}
+
+pub fn desktop() -> Desktop {
+    Desktop {
+        bootloader: "bios.s",
+        installer: "desktop_install.vva",
+        disk: "sda",
+        cd: "sr0",
+        sectors: 4194304,
+        usr: 262144,
+        home: 3407872,
+        jq: true,
+    }
+}
+
+pub const BLOCK: usize = 262144;
+
+impl Desktop {
+    pub fn validate(&self) {
+        assert!(self.bootloader == "bios.s" && self.installer == "desktop_install.vva");
+        assert!(self.disk == "sda" && self.cd == "sr0");
+        assert!(self.usr == 262144 && self.home == 3407872 && self.sectors == 4194304);
+    }
+
+    pub fn fits(&self, disk: usize, usr: usize) -> bool {
+        disk > 2048 && disk % 2048 == 0 && disk <= self.usr * 512 &&
+        usr > 0 && usr % 2048 == 0 && usr <= (self.home - self.usr) * 512
+    }
+
+    pub fn partitions(&self) -> [u8; 64] {
+        let mut table = [0u8; 64];
+        for (pos, start, end) in [(0usize, self.usr, self.home), (16usize, self.home, self.sectors)] {
+            table[pos..pos + 8].copy_from_slice(&[0u8, 254, 255, 255, 0x83, 254, 255, 255]);
+            table[pos + 8..pos + 12].copy_from_slice(&(start as u32).to_le_bytes());
+            table[pos + 12..pos + 16].copy_from_slice(&((end - start) as u32).to_le_bytes());
+        }
+        table
+    }
+}
+
+pub fn records(size: usize) -> usize { (size + BLOCK - 1) / BLOCK }
+
+pub fn console_check(plan: &crate::system::System) -> Result<(), &'static str> {
+    plan.validate()?;
+    let boot = crate::system::installation().boot;
+    if let Some(level) = boot.log_level {
+        if boot.quiet || level < 1 || level > 8 { return Err("boot.log_level"); }
+    }
+    if boot.panic_seconds > 600 { return Err("boot.panic_seconds"); }
+    Ok(())
+}
+
+pub fn issues(plan: &crate::system::System) -> Vec<(String, String)> {
+    let mut rows = Vec::new();
+    let mut add = Vec::new();
+    if plan.writer.uid != 1000 { add.push(("writer.uid", "Plasma needs the number 1000 for this user.".to_string())); }
+    if matches!(plan.writer.user, "tty" | "video" | "input" | "render" | "messagebus" | "nobody") {
+        add.push(("writer.user", format!("The name {} is reserved in the Plasma image. Choose another name.", plan.writer.user)));
+    }
+    if let Some(net) = &plan.network {
+        if net.interface != "eth0" { add.push(("network.interface", "Use eth0. The Plasma image has no other interface.".to_string())); }
+        if net.test.is_some() { add.push(("network.test", "The echo test is not available with Plasma. Use None.".to_string())); }
+    }
+    for (field, reason) in add { rows.push((field.to_string(), reason)); }
+    rows
+}
+
+pub fn check(plan: &crate::system::System) -> Result<(), &'static str> {
+    console_check(plan)?;
+    if !issues(plan).is_empty() { return Err("invalid desktop selection"); }
+    Ok(())
+}

@@ -50,9 +50,17 @@ fn primary(blocks: usize) -> [u8; BLOCK] {
 }
 
 pub fn write(out: &mut Stdout, boot: &[u8], notice: &[u8]) {
+    prefix(out, boot, notice, 0, 0);
+}
+
+// Extra extents follow the boot file, outside the installer initramfs.
+pub fn prefix(out: &mut Stdout, boot: &[u8], notice: &[u8], disk: usize, usr: usize) {
     assert!(boot.len() % BLOCK == 0 && notice.len() <= BLOCK);
+    assert!(disk % BLOCK == 0 && usr % BLOCK == 0);
+    assert!((disk == 0) == (usr == 0));
+    let start = BOOT + boot.len() / BLOCK;
     out.write(&[0u8; 32768]);
-    out.write(&primary(BOOT + boot.len() / BLOCK));
+    out.write(&primary(start + disk / BLOCK + usr / BLOCK));
     let mut descriptor = [0u8; BLOCK];
     let id = b"\x00CD001\x01EL TORITO SPECIFICATION";
     descriptor[..id.len()].copy_from_slice(id);
@@ -82,7 +90,11 @@ pub fn write(out: &mut Stdout, boot: &[u8], notice: &[u8]) {
     pos += record(&mut root[pos..], &[1u8], 22, BLOCK);
     pos += record(&mut root[pos..], b"BOOT.BIN;1", BOOT, boot.len());
     pos += record(&mut root[pos..], b"BOOT.CAT;1", 19, BLOCK);
-    record(&mut root[pos..], b"NOTICE.;1", 23, notice.len());
+    pos += record(&mut root[pos..], b"NOTICE.;1", 23, notice.len());
+    if disk != 0 {
+        pos += record(&mut root[pos..], b"DISK.BIN;1", start, disk);
+        record(&mut root[pos..], b"USR.SQF;1", start + disk / BLOCK, usr);
+    }
     out.write(&root);
     out.write(notice);
     out.write(&[0u8; BLOCK][notice.len()..]);

@@ -1,0 +1,65 @@
+mod selection;
+mod system;
+mod profile;
+mod graphical;
+
+fn table(out: &mut Stdout, rows: &[(String, String)]) {
+    let mut width = 0usize;
+    for (key, _) in rows { width = width.max(key.len()); }
+    for (key, value) in rows {
+        out.write(format!("  {}", key).as_bytes());
+        for _ in key.len()..width { out.write(b" "); }
+        out.write(format!("  {}\n", value).as_bytes());
+    }
+}
+
+fn seconds(n: usize) -> String {
+    if n == 0 { "never".to_string() } else if n == 1 { "after 1 second".to_string() }
+    else { format!("after {} seconds", n) }
+}
+
+pub fn main(mut out: Stdout, mut status: ExitStatus) {
+    let plan = system::system();
+    if graphical::console_check(&plan).is_err() {
+        out.write(b"Selection refused. Nothing was built.\nRun src/preview.vva to see the reasons.\n");
+        status.set_status(1);
+        return;
+    }
+    let problems = graphical::issues(&plan);
+    if !problems.is_empty() {
+        out.write(b"Selection refused. Nothing was built.\n");
+        table(&mut out, &problems);
+        out.write(b"Edit src/selection.vva and run ./plasma --plan again.\n");
+        status.set_status(1);
+        return;
+    }
+    let desktop = graphical::desktop();
+    desktop.validate();
+    let row = |key: &str, value: &str| (key.to_string(), value.to_string());
+    out.write(b"Plasma installation\n");
+    table(&mut out, &[row("host name", plan.hostname), row("user", plan.writer.user),
+                      row("desktop", "KDE Plasma"), row("programs", if desktop.jq { "jq" } else { "none" })]);
+    out.write(b"\nNetwork\n");
+    if let Some(net) = &plan.network {
+        let mut rows = Vec::new();
+        for (key, value) in net.rows() { rows.push((key.to_string(), value)); }
+        table(&mut out, &rows);
+    } else { out.write(b"  not configured\n"); }
+    out.write(b"\nDisk\n");
+    let area = |from: usize, to: usize, use_: &str| format!("{} MiB from {} MiB, {}", (to - from) / 2048, from / 2048, use_);
+    table(&mut out, &[
+        ("target disk".to_string(), format!("{}, {} MiB, must be blank", desktop.disk, desktop.sectors / 2048)),
+        ("start area".to_string(), area(0, desktop.usr, "boot loader, kernel and init")),
+        ("partition 1".to_string(), area(desktop.usr, desktop.home, "programs, read-only")),
+        ("partition 2".to_string(), area(desktop.home, desktop.sectors, "reserved for the home, not used yet"))]);
+    let boot = system::installation().boot;
+    out.write(b"\nBoot\n");
+    let messages = match boot.log_level {
+        Some(level) => format!("level {}", level),
+        None => if boot.quiet { "quiet".to_string() } else { "normal".to_string() },
+    };
+    table(&mut out, &[("kernel messages".to_string(), messages),
+                      ("restart on panic".to_string(), seconds(boot.panic_seconds as usize)),
+                      ("kernel options".to_string(), boot.command())]);
+    out.write(b"\nNot part of this installation\n  The services, home files, files in /etc, other users, groups, time zone, locale,\n  programs and previous system of your selection\n");
+}

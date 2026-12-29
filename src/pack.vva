@@ -20,7 +20,9 @@ fn entry(bytes: &mut Vec<u8>, inode: usize, name: &str, mode: usize, body: &[u8]
 
 fn owned(bytes: &mut Vec<u8>, inode: usize, name: &str, mode: usize, body: &[u8], uid: u32, gid: u32) {
     bytes.extend_from_slice(b"070701");
-    let major = match name { "dev/console" => 5usize, "dev/sda" => 8usize, _ => 0usize };
+    let major = match name {
+        "dev/console" => 5usize, "dev/sda" => 8usize, "dev/sr0" => 11usize, _ => 0usize,
+    };
     let minor = if name == "dev/console" { 1usize } else { 0usize };
     for field in [inode, mode, uid as usize, gid as usize, 1, 0, body.len(), 0, 0, major, minor, name.len() + 1, 0] {
         hex(bytes, field);
@@ -75,6 +77,10 @@ pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice:
 }
 
 pub fn installer(program: &[u8], image: &[u8], notice: &[u8]) -> Vec<u8> {
+    install_archive(program, image, notice, false)
+}
+
+pub fn install_archive(program: &[u8], image: &[u8], notice: &[u8], optical: bool) -> Vec<u8> {
     let mut bytes: Vec<u8> = Vec::new();
     entry(&mut bytes, 1, "dev", 0o040755, b"");
     entry(&mut bytes, 2, "dev/console", 0o020600, b"");
@@ -82,6 +88,9 @@ pub fn installer(program: &[u8], image: &[u8], notice: &[u8]) -> Vec<u8> {
     entry(&mut bytes, 4, "init", 0o100755, program);
     entry(&mut bytes, 5, "NOTICE", 0o100644, notice);
     entry(&mut bytes, 6, "image", 0o100400, image);
-    entry(&mut bytes, 7, "TRAILER!!!", 0, b"");
+    if optical {
+        entry(&mut bytes, 7, "dev/sr0", 0o060400, b"");
+        entry(&mut bytes, 8, "TRAILER!!!", 0, b"");
+    } else { entry(&mut bytes, 7, "TRAILER!!!", 0, b""); }
     bytes
 }

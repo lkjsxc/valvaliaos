@@ -6,11 +6,11 @@ qemu=${VALVALIA_QEMU:-qemu-system-x86_64}
 log="$image/serial.log"
 n=0
 trap 'code=$?; if (( code == 0 && n == 6 )); then result=complete; else result="failed exit=$code"; fi; echo "$n/6 shell checks, $n results $result"' EXIT
-# Delay the input until the serial driver has been initialized.
+# Input echoed before Dash prints its prompt can put "# " on the result line.
 : > "$log"
 {
     for ((attempt=0; attempt<600; attempt++)); do
-        if grep -qF -e '/usr/lib/libjq.so.' -e 'valvalia: session exit' "$log" 2>/dev/null; then break; fi
+        if grep -qE '^# $|valvalia: session exit' "$log"; then break; fi
         sleep 0.1
     done
     printf 'jq -Mne "21 * 4"\nexit\n'

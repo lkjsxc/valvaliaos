@@ -1,0 +1,38 @@
+// Generate the installed build's input, leaving the standalone input alone.
+mod selection;
+mod system;
+mod profile;
+mod graphical;
+use system::Address;
+
+pub fn main(mut out: Stdout) {
+    let plan = system::system();
+    graphical::check(&plan).unwrap();
+    let desktop = graphical::desktop();
+    desktop.validate();
+    let programs = if desktop.jq { "Program::Jq" } else { "" };
+    let mut address = "off";
+    let mut gateway = "";
+    let mut nameservers = Vec::new();
+    if let Some(net) = &plan.network {
+        match &net.address {
+            Address::Static { .. } => {
+                address = net.address();
+                gateway = net.gateway();
+            }
+            Address::Dhcp => address = "dhcp",
+        }
+        for server in &net.nameservers { nameservers.push(format!("\"{}\"", server)); }
+    }
+    // The account, DNS, address and hostname validators restrict every
+    // interpolated string to its field's ASCII alphabet.
+    out.write(b"use crate::system::{Desktop, Session, Seat, Program};\n\n");
+    out.write(b"pub fn desktop() -> Desktop {\n    Desktop {\n");
+    out.write(b"        session: Session::Plasma,\n        seat: Seat::Elogind,\n");
+    out.write(format!("        user: \"{}\",\n        programs: vec![{}],\n", plan.writer.user, programs).as_bytes());
+    out.write(b"    }\n}\n\npub fn installed() -> bool { true }\n");
+    out.write(format!("pub fn hostname() -> &'static str {{ \"{}\" }}\n", plan.hostname).as_bytes());
+    out.write(format!("pub fn address() -> &'static str {{ \"{}\" }}\n", address).as_bytes());
+    out.write(format!("pub fn gateway() -> &'static str {{ \"{}\" }}\n", gateway).as_bytes());
+    out.write(format!("pub fn nameservers() -> Vec<&'static str> {{ vec![{}] }}\n", nameservers.join(", ")).as_bytes());
+}

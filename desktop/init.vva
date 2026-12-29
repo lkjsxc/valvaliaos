@@ -4,8 +4,12 @@ mod selection;
 fn launch(world: &mut World, command: &str, name: &str) -> Child {
     let shell = world.open_executable("/usr/bin/dash").unwrap();
     let mut script = "exec </dev/console >/dev/console 2>&1\nset -e\nexport PATH=/usr/bin:/bin:/usr/sbin:/sbin\n".to_string();
+    if selection::installed() { script.push_str("installed=yes\n"); }
+    else { script.push_str("installed=no\n"); }
     script.push_str(command);
-    let args = vec![b"-c".to_vec(), script.as_bytes().to_vec(), b"session".to_vec(), name.as_bytes().to_vec()];
+    let args = vec![b"-c".to_vec(), script.as_bytes().to_vec(), b"session".to_vec(), name.as_bytes().to_vec(),
+                    selection::hostname().as_bytes().to_vec(), selection::address().as_bytes().to_vec(),
+                    selection::gateway().as_bytes().to_vec(), selection::nameservers().join(" ").as_bytes().to_vec()];
     let sink = world.temporary_file().unwrap();
     world.process().spawn_file(&shell, &args, &sink, &sink, &sink, &sink).unwrap()
 }
@@ -31,6 +35,7 @@ fn session(world: &mut World, plan: &system::Desktop) -> i64 {
                 startup.push_str("mount -t sysfs sysfs /sys\nmount -t devtmpfs devtmpfs /dev\n");
             }
             startup.push_str(include_str!("devices.sh"));
+            if selection::installed() { startup.push_str(include_str!("hardware.sh")); }
             if matches!(plan.seat, system::Seat::Elogind) { startup.push_str(include_str!("logind.sh")); }
             let mut devices = launch(world, &startup, plan.user);
             let code = devices.wait().unwrap();
