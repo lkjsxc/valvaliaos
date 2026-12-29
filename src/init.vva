@@ -52,7 +52,13 @@ impl Client {
         reply
     }
 
-    fn finish(&mut self, ack: u8) {
+    fn interrupt(mut self) -> Service {
+        self.child.terminate().unwrap();
+        assert_eq!(self.child.wait().unwrap(), 137i64);
+        self.service
+    }
+
+    fn finish(mut self, ack: u8) {
         assert_eq!(self.receive(), ack);
         assert_eq!(self.child.wait().unwrap(), 0i64);
     }
@@ -75,11 +81,19 @@ pub fn main(mut world: World) {
     assert_eq!(reader.serve(&mut data), b'0');
     console.write(reader.service.describe().as_bytes());
     console.write(b"valvalia: read 0, write denied, still 0\n");
+    // Interrupt the editor between reading and replacing the note. Its
+    // replacement gets fresh pipes. The viewer keeps its original pair.
     assert_eq!(writer.serve(&mut data), b'0');
+    let service = writer.interrupt();
+    assert!(reader.child.try_wait().unwrap().is_none());
+    let mut writer = start(&mut world, service);
+    assert_eq!(writer.serve(&mut data), b'0');
+    assert!(reader.child.try_wait().unwrap().is_none());
+    console.write(b"valvalia: reaped editor 137, restarted editor, viewer still running\n");
     assert_eq!(writer.serve(&mut data), b'+');
     assert_eq!(writer.serve(&mut data), b'1');
-    writer.finish(b'E');
     console.write(writer.service.describe().as_bytes());
+    writer.finish(b'E');
     console.write(b"valvalia: read 0, write accepted, now 1\n");
     assert_eq!(reader.serve(&mut data), b'1');
     reader.finish(b'V');

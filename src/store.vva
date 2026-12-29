@@ -1,0 +1,79 @@
+// Single writer in a private directory. A recipe selects one object. An
+// object name covers the installed basename, file mode and complete payload.
+use std::sha256::hex_digest;
+
+pub struct Object {
+    pub id: String,
+    pub body: Vec<u8>,
+}
+
+fn read(store: &mut Directory, name: &str) -> Option<Vec<u8>> {
+    match store.open_regular(name) {
+        Ok(mut file) => Some(file.read_to_end().unwrap()),
+        Err(2) => None,
+        Err(_) => panic!("cannot read store entry"),
+    }
+}
+
+fn publish(store: &mut Directory, name: &str, bytes: &[u8]) -> Result<(), &'static str> {
+    if let Some(previous) = read(store, name) {
+        if previous.as_slice() != bytes { return Err("conflicting store entry"); }
+        return Ok(());
+    }
+    let temp = format!(".{}.tmp", name);
+    let mut file = store.create_new(&temp).unwrap();
+    file.write_all(bytes).unwrap();
+    file.sync().unwrap();
+    drop(file);
+    store.rename_new(&temp, name).unwrap();
+    store.sync().unwrap();
+    Ok(())
+}
+
+fn object_id(name: &str, mode: usize, body: &[u8]) -> String {
+    let mut bytes = format!("valvaliaos object 1\n{} {}\n", mode, name).as_bytes().to_vec();
+    bytes.extend_from_slice(body);
+    hex_digest(&bytes)
+}
+
+fn load(store: &mut Directory, name: &str, mode: usize, id: String) -> Result<Object, &'static str> {
+    let body = read(store, &format!("object-{}", id)).ok_or("missing object")?;
+    if object_id(name, mode, &body) != id { return Err("corrupt object"); }
+    Ok(Object { id, body })
+}
+
+pub fn install(store: &mut Directory, name: &str, mode: usize, body: &[u8]) -> Result<Object, &'static str> {
+    let id = object_id(name, mode, body);
+    publish(store, &format!("object-{}", id), body)?;
+    load(store, name, mode, id)
+}
+
+// Detect damaged or misplaced references before trusting the object name.
+fn record(key: &str, id: &str) -> String {
+    let checksum = hex_digest(format!("{} {}\n", key, id).as_bytes());
+    format!("{} {}\n", id, checksum)
+}
+
+pub fn bind(store: &mut Directory, key: &str, object: &Object) -> Result<(), &'static str> {
+    publish(store, &format!("recipe-{}", key), record(key, &object.id).as_bytes())
+}
+
+pub fn lookup(store: &mut Directory, key: &str, name: &str) -> Result<Option<Object>, &'static str> {
+    let bytes = match read(store, &format!("recipe-{}", key)) {
+        Some(bytes) => bytes,
+        None => return Ok(None),
+    };
+    if bytes.len() != 130 { return Err("corrupt recipe"); }
+    for byte in &bytes[..64] {
+        if !byte.is_ascii_hexdigit() { return Err("corrupt recipe"); }
+    }
+    let id = String::from_utf8(bytes[..64].to_vec()).unwrap();
+    if bytes.as_slice() != record(key, &id).as_bytes() { return Err("corrupt recipe"); }
+    Ok(Some(load(store, name, 0o100755, id)?))
+}
+
+pub fn generation(store: &mut Directory, plan: &str) -> Result<String, &'static str> {
+    let id = hex_digest(plan.as_bytes());
+    publish(store, &format!("generation-{}", id), plan.as_bytes())?;
+    Ok(id)
+}

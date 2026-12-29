@@ -1,0 +1,8 @@
+mod client;
+
+pub fn main(mut input: Stdin, mut output: Stdout) {
+    client::probe(&mut input, &mut output, b'-', b'0');
+    output.write(b"?");
+    assert_eq!(client::receive(&mut input), b'1');
+    output.write(b"V");
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the service declaration and boot one diskless Linux guest."""
+"""Check the declaration, store and supervisor in one diskless Linux guest."""
 import hashlib
 import os
 from pathlib import Path
@@ -18,6 +18,7 @@ PLAN = b"viewer guest notes ro\neditor author notes rw\n"
 SERIAL = (b"valvalia: init pid 1\n"
           b"viewer guest notes ro\n"
           b"valvalia: read 0, write denied, still 0\n"
+          b"valvalia: reaped editor 137, restarted editor, viewer still running\n"
           b"editor author notes rw\n"
           b"valvalia: read 0, write accepted, now 1\n"
           b"valvalia: reader saw 1, both children exited 0\n")
@@ -57,22 +58,150 @@ def check_plan(compiler, work):
         print(f"{engine} matched original and declared expansion", flush=True)
 
 
-def pack(compiler, work):
-    files = work / "files"
-    files.mkdir()
-    for entry in ("viewer", "editor"):
-        subprocess.run([compiler, "build", SRC / "services.vva", "--entry", entry,
-                        "--grant", "input", "--grant", "output", "-o", files / entry],
-                       check=True, timeout=90)
-    subprocess.run([compiler, "build", SRC / "init.vva", "-o", files / "init"],
-                   check=True, timeout=90)
-    shutil.copyfile(ROOT / "NOTICE", files / "NOTICE")
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def recipe_key(source, name):
+    # Independent encoding of the compiler's inputs, including argument order.
+    args = ["build", f"scratch/{name}/{name}.vva"]
+    if name != "init":
+        args.extend(["--grant", "input", "--grant", "output"])
+    args.extend(["-o", f"scratch/{name}/program"])
+    fields = [COMPILER_SHA256, name, *args]
+    for stem in (name, "system" if name == "init" else "client"):
+        file = f"{stem}.vva"
+        fields.extend([file, digest((source / "src" / file).read_bytes())])
+    recipe = b"valvaliaos recipe 1\n"
+    for value in fields:
+        recipe += f"{len(value)}:{value}".encode("ascii")
+    return digest(recipe)
+
+
+def object_id(name, body):
+    mode = 0o100644 if name == "NOTICE" else 0o100755
+    return digest(f"valvaliaos object 1\n{mode} {name}\n".encode() + body)
+
+
+def snapshot(store):
+    return {p.name: p.read_bytes() for p in store.iterdir()}
+
+
+PROGRAMS = ("init", "viewer", "editor")
+
+
+def run_builder(work, store, source, label, *, reuse=(), refusal=None):
+    attempt = work / label
+    scratch = attempt / "scratch"
+    scratch.mkdir(parents=True)
+    env = dict(os.environ, VALVALIA_SOURCE=str(source), VALVALIA_STORE=str(store))
+    result = subprocess.run([work / "builder"], env=env, cwd=attempt,
+                            capture_output=True, timeout=240)
+    log = result.stderr.decode()
+    print(f"{label}\n{log}", end="", flush=True)
+    if refusal:
+        if result.returncode != 1 or result.stdout or not log.endswith(f"refused {refusal}\n"):
+            raise AssertionError((label, result.returncode, len(result.stdout), log))
+        return
+    result.check_returncode()
+    contents = snapshot(store)
+    expected = {}
+    files = {"NOTICE": (ROOT / "NOTICE").read_bytes()}
+    expected_log = ""
+    for name in PROGRAMS:
+        key = recipe_key(source, name)
+        ref = f"recipe-{key}"
+        oid = contents[ref][:64].decode("ascii")
+        checksum = digest(f"{key} {oid}\n".encode())
+        expected[ref] = f"{oid} {checksum}\n".encode()
+        files[name] = contents[f"object-{oid}"]
+        program = scratch / name / "program"
+        if name in reuse:
+            if program.exists():
+                raise AssertionError(f"recompiled {name}")
+            verb = "reuse"
+        else:
+            if program.read_bytes() != files[name]:
+                raise AssertionError(f"compiler output differs for {name}")
+            verb = "built"
+        if object_id(name, files[name]) != oid:
+            raise AssertionError(f"wrong object name for {name}")
+        expected_log += f"{verb} {name} {key} {oid}\n"
+    manifest = b"valvaliaos generation 1\n" + PLAN
+    for name in (*PROGRAMS, "NOTICE"):
+        oid = object_id(name, files[name])
+        expected[f"object-{oid}"] = files[name]
+        manifest += f"{name} {oid}\n".encode()
+    generation = digest(manifest)
+    expected[f"generation-{generation}"] = manifest
+    if log != expected_log + f"generation {generation}\n":
+        raise AssertionError((label, log, expected_log, generation))
+    for entry, data in expected.items():
+        if contents[entry] != data:
+            raise AssertionError(f"incorrect store entry {entry}")
+    if not reuse and contents.keys() != expected.keys():
+        raise AssertionError("extra entries in clean store")
+    verify_archive(result.stdout, files)
+    return result.stdout
+
+
+def check_store(compiler, work):
+    tools = work / "tools"
+    tools.mkdir()
+    shutil.copyfile(compiler, tools / "valvalia")
+    (tools / "valvalia").chmod(0o500)
+    grants = ["source=env:VALVALIA_SOURCE", "store=env:VALVALIA_STORE", "scratch=scratch",
+              f"tools={tools}", "children", "temps", "log", "out", "status"]
+    flags = [part for grant in grants for part in ("--grant", grant)]
+    subprocess.run([compiler, "build", SRC / "build.vva", *flags, "-o", work / "builder"],
+                   check=True, timeout=120)
+    first, second = work / "first", work / "second"
+    first.mkdir()
+    second.mkdir()
+    original = run_builder(work, first, ROOT, "clean-a")
+    twin = run_builder(work, second, ROOT, "clean-b")
+    baseline = snapshot(first)
+    if original != twin or baseline != snapshot(second):
+        raise AssertionError("clean builds differ")
+    print("two identical stores and archives", flush=True)
+
+    # This deliberately changes the editor's acknowledgement. Only the
+    # original protocol is booted. Keep the original generation reachable.
+    changed = work / "changed"
+    shutil.copytree(SRC, changed / "src")
+    shutil.copyfile(ROOT / "NOTICE", changed / "NOTICE")
+    editor = changed / "src" / "editor.vva"
+    editor.write_text(replace(editor.read_text(), 'b"E"', 'b"X"'))
+    variant = run_builder(work, first, changed, "edit", reuse=("init", "viewer"))
+    after = snapshot(first)
+    if (original == variant or len(after) != len(baseline) + 3
+            or any(after.get(k) != v for k, v in baseline.items())):
+        raise AssertionError("expected only a new editor, recipe and generation")
+    # Remove execute permission while preserving tool bytes. A warm build
+    # must succeed without invoking the compiler.
+    (tools / "valvalia").chmod(0o400)
+    warm = run_builder(work, first, ROOT, "reuse", reuse=PROGRAMS)
+    if original != warm or after != snapshot(first):
+        raise AssertionError("reusing the original generation changed it")
+
+    ref = second / f"recipe-{recipe_key(ROOT, 'editor')}"
+    obj = second / ("object-" + baseline[ref.name][:64].decode())
+    for name, entry, reason in [("damaged-program", obj, "corrupt object"),
+                                ("damaged-index", ref, "corrupt recipe"),
+                                ("missing-program", obj, "missing object")]:
+        if name == "missing-program":
+            entry.unlink()
+        else:
+            data = bytearray(baseline[entry.name])
+            data[-1] ^= 1
+            entry.write_bytes(data)
+        damaged = snapshot(second)
+        run_builder(work, second, ROOT, name, refusal=reason)
+        if snapshot(second) != damaged:
+            raise AssertionError("refused store was modified")
+        entry.write_bytes(baseline[entry.name])
     archive = work / "initramfs.cpio"
-    with archive.open("wb") as out:
-        subprocess.run([compiler, "run", SRC / "pack.vva", "--engine", "native",
-                        "--grant", f"files={files}", "--grant", "out"],
-                       stdout=out, check=True, timeout=90)
-    verify_archive(archive.read_bytes(), files)
+    archive.write_bytes(warm)
     return archive
 
 
@@ -81,8 +210,8 @@ def verify_archive(data, files):
     expected = {"dev": (0o40755, b""), "dev/console": (0o20600, b""),
                 "data": (0o40700, b""), "data/notes": (0o100600, b"0"),
                 "NOTICE": (0o100644, (ROOT / "NOTICE").read_bytes())}
-    for name in ("init", "viewer", "editor"):
-        expected[name] = (0o100755, (files / name).read_bytes())
+    for name in PROGRAMS:
+        expected[name] = (0o100755, files[name])
     offset = 0
     while True:
         if data[offset:offset + 6] != b"070701":
@@ -149,7 +278,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=target) as tmp:
         work = Path(tmp)
         check_plan(compiler, work)
-        archive = pack(compiler, work)
+        archive = check_store(compiler, work)
         print(f"initramfs {hashlib.sha256(archive.read_bytes()).hexdigest()}", flush=True)
         boot(qemu, kernel, archive)
 
@@ -163,6 +292,7 @@ if __name__ == "__main__":
     try:
         main()
     except BaseException as error:
-        print(f"First boot check failed during plan, pack or boot ({type(error).__name__})", flush=True)
+        print(f"System check failed during plan, build or boot ({type(error).__name__})", flush=True)
         raise
-    print("First boot complete, 3/3 refusals, 2/2 plan engines, 2/2 services, 1/1 VM")
+    print("System check complete, 3/3 grant and package refusals, 2/2 plan engines, "
+          "2/2 clean builds, 3/3 store refusals, 1/1 restart, 2/2 services, 1/1 VM")
