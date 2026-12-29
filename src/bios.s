@@ -38,12 +38,15 @@ count:  .word 3
 buffer: .word 0x7e00, 0
 lba:    .quad 1
 drive:  .byte 0
+.org 160
+saved_command:
+    .space 256
 .org 440
 blocks: .word 0                  # 32 KiB in BIOS blocks (64 disk, 16 CD)
 .org 510
     .word 0xaa55
 
-# The installed init can request a single boot of generation 2.
+# Slots 1 and 3 persist. Slot 2 is the current selection's upgrade.
 .org 512
 slot:   .byte 1
 .org 1024
@@ -51,6 +54,7 @@ setup:  .long 0                  # first block after loader
 kernel: .long 0                  # protected-mode kernel in 32 KiB chunks
 first:  .long 0                  # exact initramfs lengths
 second: .long 0
+third:  .long 0
 
 loaded:
     movl setup, %eax
@@ -64,13 +68,14 @@ loaded:
     movl first, %eax
     cmpb $1, slot
     je selected
-    cmpb $2, slot
-    jne failed
-    call round_up
-    movzwl blocks, %edx
-    imull %edx, %eax
-    addl %eax, lba
+    call skip
     movl second, %eax
+    cmpb $2, slot
+    je selected
+    cmpb $3, slot
+    jne failed
+    call skip
+    movl third, %eax
 selected:
     testl %eax, %eax
     jz failed
@@ -91,6 +96,10 @@ selected:
     movl %eax, %es:0x21c
     movl $0x1e000, %es:0x228
     movw $command, %si
+    cmpb $3, slot
+    jne 1f
+    movw $saved_command, %si
+1:
     movw $0xe000, %di
     movw $end_command-command, %cx
     cld
@@ -104,6 +113,12 @@ selected:
     movw %ax, %gs
     ljmp $0x1020, $0
 
+skip:
+    call round_up
+    movzwl blocks, %edx
+    imull %edx, %eax
+    addl %eax, lba
+    ret
 round_up:
     addl $32767, %eax
     shrl $15, %eax

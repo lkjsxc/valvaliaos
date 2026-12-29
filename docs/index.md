@@ -7,9 +7,10 @@ description: A small Linux system described in one language, with its own init, 
 
 ValvaliaOS builds a small Linux system from one description written in
 [valvalia](https://github.com/lkjsxc/valvalia). The description covers the
-services, what each may access, the files in the user's home, the boot settings
-and the disk. Like NixOS, it describes the whole system in one language. It
-contains no Nix, NixOS or systemd.
+host name, the files in `/etc`, the services, the user's home, the network, the
+boot settings and the disk. A preview shows every change before you build, and
+the installed disk keeps your previous system. Like NixOS, it describes the whole
+system in one language. It contains no Nix, NixOS or systemd.
 
 The init process, services, console, builder and installer are written in
 valvalia. The kernel is Linux. The system runs in QEMU for now, and the
@@ -17,13 +18,14 @@ network is off by default.
 
 ```rust
 pub fn select(mut defaults: System) -> System {
+    defaults.hostname = "workstation";
     defaults.home = Profile { prompt: "author>\n", ..defaults.home };
     defaults
 }
 ```
 
-This selection changes the console prompt and keeps every other default. Before
-anything is built, a preview shows the change or explains why it is refused.
+This selection sets the host name and the console prompt and keeps every other
+default. The preview shows both changes or explains why a value is refused.
 {: #preview-an-approved-change}
 
 ## Start here
@@ -37,6 +39,10 @@ You need x86-64 Linux with QEMU. Use a disposable virtual disk only.
 
 ## Find a topic
 
+- [Host name and `/etc` files](host.html) shows how to set the host name and add
+  configuration files.
+- [Return to the previous system](rollback.html) keeps an earlier selection on the
+  same disk.
 - [Use the console](console.html) to keep notes, change settings and move your home to
   a new installation.
 - {: #try-a-refused-edit}[Declaration fields](fields.html) lists every value you can change and
@@ -50,6 +56,6 @@ You need x86-64 Linux with QEMU. Use a disposable virtual disk only.
 ## What is not covered
 
 ValvaliaOS is a test system. It has not been run on real hardware, with UEFI or
-through a power loss. It has no general rollback, no package system for other projects and
-no graphical interface. [What is not proven](limits.html) lists what the tests show
+through a power loss. It keeps one previous system and has no package system for other
+projects and no graphical interface. [What is not proven](limits.html) lists what the tests show
 and where they stop.

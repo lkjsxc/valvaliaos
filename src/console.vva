@@ -12,11 +12,13 @@ const HELP: &[u8] = b"Commands
   declare           Print your home as valvalia code
   status            Show the system and the state of your home
   services          List the declared services and their access
+  etc [NAME]        List the files in /etc or print one
   network           Show the network and which service may use it
   programs          List the declared program and its input
   run NAME          Run the declared program
   history [TEXT]    List recent commands, or only those with TEXT
   !!  !NUMBER       Run the last command or one from history again
+  boot SYSTEM       Use the current or previous system from the next start
   upgrade           Select version 2 for the next start only
   help              Show this list
 
@@ -32,6 +34,7 @@ use crate::{changes, lines, program, system};
 
 struct Settings {
     reached: bool,
+    saved: bool,
     prompt: String,
     aliases: Vec<Alias>,
 }
@@ -45,7 +48,7 @@ impl Settings {
     fn refresh(&mut self, out: &mut Stdout, home: &mut Home, name: &str) {
         match name {
             "startup" => {
-                startup(out, home, &self.aliases, false, self.reached);
+                startup(out, home, &self.aliases, false, self.reached, self.saved);
                 out.write(b"The new startup file runs at the next start.\n");
             }
             "greeting" => out.write(b"The new greeting appears at the next start.\n"),
@@ -123,7 +126,49 @@ fn files(out: &mut Stdout, home: &mut Home) {
     table(out, &rows);
 }
 
-fn unavailable(out: &mut Stdout, error: &str) {
+fn configuration(world: &mut World, out: &mut Stdout, words: &[&str]) {
+    let files = system::system().configuration();
+    if words.len() == 1 {
+        let mut rows = Vec::new();
+        for (name, text) in &files {
+            let kind = if *name == "hostname" { "generated" } else { "declared" };
+            rows.push((name.to_string(), lines::count(text.lines().count()), kind.to_string()));
+        }
+        table(out, &rows);
+        return;
+    }
+    let name = words[1];
+    for (key, text) in files {
+        if key != name { continue; }
+        let mut bytes = match contents(world, name) {
+            Ok(bytes) => bytes,
+            Err(_) => { out.write(format!("{} could not be read.\n", name).as_bytes()); return; }
+        };
+        let edited = bytes.as_slice() != text.as_bytes();
+        if bytes.is_empty() {
+            out.write(format!("{} is empty.\n", name).as_bytes());
+        } else {
+            for byte in &mut bytes {
+                if (*byte < 32 || *byte > 126) && *byte != b'\t' && *byte != b'\n' { *byte = b'?'; }
+            }
+            out.write(&bytes);
+            if !bytes.ends_with(b"\n") { out.write(b"\n"); }
+        }
+        if edited {
+            out.write(b"This file has changed since the start. The declared text returns at the next start.\n");
+        }
+        return;
+    }
+    out.write(format!("No file named {} in /etc. Type etc for the list.\n", name).as_bytes());
+}
+
+fn contents(world: &mut World, name: &str) -> Result<Vec<u8>, i64> {
+    let mut etc = world.directory("/etc")?;
+    let mut file = etc.open(name)?;
+    file.read_to_end()
+}
+
+fn unavailable(out: &mut Stdout, error: &str, saved: bool) {
     let reason = match error {
         "invalid home" => "the saved edits are damaged",
         "invalid home declaration" => "a declared file is not valid",
@@ -131,10 +176,14 @@ fn unavailable(out: &mut Stdout, error: &str) {
         _ => panic!("unknown home error"),
     };
     out.write(format!("valvalia: home not opened, {}\n", reason).as_bytes());
-    out.write(b"The disk was not changed. The commands help, services, history and upgrade still work.\n");
+    if saved {
+        out.write(b"The disk was not changed. Commands that do not use home still work, including boot.\n");
+    } else {
+        out.write(b"The disk was not changed. Commands that do not use home still work, including boot and upgrade.\n");
+    }
 }
 
-fn status(out: &mut Stdout, home: &Home, reached: bool) {
+fn status(out: &mut Stdout, home: &Home, reached: bool, saved: bool) {
     let plan = system::system();
     let mut changed = 0usize;
     for name in home.names() {
@@ -142,6 +191,8 @@ fn status(out: &mut Stdout, home: &Home, reached: bool) {
     }
     let (used, limit) = home.saved();
     out.write(format!("ValvaliaOS version 1, home of {}\n", plan.writer.user).as_bytes());
+    let system = if saved { "previous" } else { "current" };
+    out.write(format!("  system       {}, host {}\n", system, plan.hostname).as_bytes());
     let count = home.names().len();
     if used == 0 {
         out.write(format!("  files        {}, all default\n  saved edits  none\n", count).as_bytes());
@@ -216,6 +267,11 @@ fn present(out: &mut Stdout, home: &Home, name: &str) -> bool {
 fn arguments(out: &mut Stdout, words: &[&str]) -> bool {
     let n = words.len();
     let suffix = match words[0] {
+        "etc" => { if n <= 2 { return true; } " [NAME]" }
+        "boot" => {
+            if n == 2 && (words[1] == "current" || words[1] == "previous") { return true; }
+            " current or boot previous"
+        }
         "show" | "edit" | "remove" | "number" | "compare" | "run" => {
             if n == 2 { return true; }
             " NAME"
@@ -237,9 +293,9 @@ fn arguments(out: &mut Stdout, words: &[&str]) -> bool {
 }
 
 // Called only with checked arguments and an open home.
-fn display(out: &mut Stdout, home: &mut Home, words: &[&str], command: &str, reached: bool) {
+fn display(out: &mut Stdout, home: &mut Home, words: &[&str], command: &str, reached: bool, saved: bool) {
     match words[0] {
-        "status" => status(out, home, reached),
+        "status" => status(out, home, reached, saved),
         "network" => network(out, reached),
         "services" => services(out),
         "files" => files(out, home),
@@ -263,13 +319,13 @@ fn display(out: &mut Stdout, home: &mut Home, words: &[&str], command: &str, rea
     }
 }
 
-fn startup(out: &mut Stdout, home: &mut Home, aliases: &[Alias], run: bool, reached: bool) {
+fn startup(out: &mut Stdout, home: &mut Home, aliases: &[Alias], run: bool, reached: bool, saved: bool) {
     for action in profile::startup(&read(home, "startup"), aliases) {
         match action {
             profile::Startup::Run(command) => {
                 if run {
                     let words: Vec<&str> = command.split_ascii_whitespace().collect();
-                    if arguments(out, &words) { display(out, home, &words, &command, reached); }
+                    if arguments(out, &words) { display(out, home, &words, &command, reached, saved); }
                 }
             }
             profile::Startup::Skip(n, reason) => {
@@ -414,24 +470,23 @@ fn prompt(template: &str, state: &Option<Home>) -> String {
             .replace("{edits}", &count.to_string())
 }
 
-// Only the exact upgrade operation returns true. The caller owns the
-// generation selector. This module has the terminal and the home API.
-pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static str>, reached: bool) -> bool {
+// Only the caller may commit a new boot slot.
+pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static str>, reached: bool, saved: bool) -> Option<u8> {
     let mut input = world.stdin();
-    let mut settings = Settings { reached, prompt: "valvaliaos>".to_string(), aliases: Vec::new() };
+    let mut settings = Settings { reached, saved, prompt: "valvaliaos>".to_string(), aliases: Vec::new() };
     let mut damaged = false;
     let mut state = match result {
-        Err(reason) => { unavailable(out, reason); None }
+        Err(reason) => { unavailable(out, reason, saved); None }
         Ok(mut home) => {
             damaged = home.damaged();
             if damaged {
-                unavailable(out, "invalid home");
+                unavailable(out, "invalid home", saved);
                 out.write(b"Type reset home to delete all saved edits and use the defaults.\n");
             } else {
                 out.write(read(&mut home, "greeting").as_bytes());
                 settings.refresh(out, &mut home, "prompt");
                 settings.refresh(out, &mut home, "aliases");
-                startup(out, &mut home, &settings.aliases, true, reached);
+                startup(out, &mut home, &settings.aliases, true, reached, saved);
             }
             Some(home)
         }
@@ -478,7 +533,19 @@ pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static st
         match cmd {
             "programs" => { program::list(out); continue; }
             "run" => { program::run(world, out, words[1], state.as_mut()); continue; }
-            "upgrade" => return true,
+            "etc" => { configuration(world, out, &words); continue; }
+            "boot" => {
+                if (words[1] == "previous") == saved {
+                    out.write(format!("The {} system is already in use.\n", words[1]).as_bytes());
+                    continue;
+                }
+                return Some(if saved { 1u8 } else { 3u8 });
+            }
+            "upgrade" => {
+                if !saved { return Some(2); }
+                out.write(b"upgrade works only in the current system. Type boot current and restart first.\n");
+                continue;
+            }
             "help" => { out.write(HELP); continue; }
             "services" => { services(out); continue; }
             "history" => { previous(out, &history, &command, recorded); continue; }
@@ -491,7 +558,7 @@ pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static st
         let home = state.as_mut().unwrap();
         match cmd {
             "files" | "show" | "number" | "find" | "compare" | "status" | "network" => {
-                display(out, home, &words, &command, reached);
+                display(out, home, &words, &command, reached, saved);
                 continue;
             }
             "declare" => { changes::declare(out, home); continue; }
@@ -503,7 +570,7 @@ pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static st
         let refresh = match cmd {
             "edit" => match lines::edit(&mut input, out, home, name) {
                 Some(saved) => saved,
-                None => return false,
+                None => return None,
             }
             "add" => add(out, home, name, &command[cmd.len()..].trim_start()[name.len() + 1..]),
             "drop" => drop_line(out, home, name, words[2].parse::<usize>().unwrap()),
@@ -525,5 +592,5 @@ pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static st
         };
         if refresh { settings.refresh(out, home, name); }
     }
-    false
+    None
 }

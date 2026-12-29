@@ -15,6 +15,7 @@ prints the greeting and a summary.
 ```text
 ValvaliaOS console. Type help for the commands.
 ValvaliaOS version 1, home of author
+  system       current, host valvaliaos
   files        4, all default
   saved edits  none
   services     viewer and editor passed their checks
@@ -24,7 +25,8 @@ valvaliaos>
 
 Your edits are saved on the virtual disk and remain after a restart. Wait for
 the response to a change before you stop the virtual machine. An interrupted
-change can make all saved edits unreadable.
+change can make all saved edits unreadable. The current and the
+[previous system](rollback.html) each keep their own edits.
 
 ## Keep a task list
 

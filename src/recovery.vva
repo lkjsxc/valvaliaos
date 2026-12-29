@@ -10,25 +10,32 @@ const SNAPSHOT: usize = 6;
 const REDO: usize = 10;
 const COUNT: usize = 4;
 
-struct Disk {
+pub struct Disk {
     input: File,
     output: File,
     data: usize,
+    pub saved: bool,
 }
 
-fn open(world: &mut World, generation: u8) -> Disk {
+pub fn open(world: &mut World) -> Disk {
+    let generation = match system::system().storage {
+        Storage::V1 => 1u8,
+        Storage::V2(_) => 2u8,
+    };
     let layout = system::installation().disk;
     let mut input = disk::open(world, &layout);
     assert_eq!(input.seek(0, 2).unwrap(), layout.sectors * 512);
     let mut marker = [0u8; 512];
     marker[..disk::MARKER.len()].copy_from_slice(disk::MARKER);
     assert!(disk::sector(&mut input, layout.data) == marker);
-    let mut slot = [0u8; 512];
-    slot[0] = generation;
-    assert!(disk::sector(&mut input, 1) == slot);
+    let slot = disk::sector(&mut input, 1);
+    let saved = slot[0] == 3;
+    assert!(slot[1..] == [0u8; 511]);
+    assert!(slot[0] == generation || (generation == 1 && saved));
+    let data = if saved { layout.data + system::SAVED_OFFSET } else { layout.data };
     let mut devices = world.directory("/dev").unwrap();
     let output = devices.create(layout.device).unwrap();
-    Disk { input, output, data: layout.data }
+    Disk { input, output, data, saved }
 }
 
 fn page(data: [u8; 4]) -> [u8; 512] {
@@ -185,11 +192,10 @@ impl Disk {
     }
 }
 
-pub fn boot(world: &mut World, out: &mut Stdout, reached: bool) {
+pub fn boot(world: &mut World, out: &mut Stdout, reached: bool, mut disk: Disk) {
     let plan = system::system();
     match plan.storage {
         Storage::V1 => {
-            let mut disk = open(world, 1);
             let path = profile::path(plan.writer.user);
             if disk.sector(1) == [0u8; 512] {
                 disk.initialize(world, plan.writer, out);
@@ -198,13 +204,30 @@ pub fn boot(world: &mut World, out: &mut Stdout, reached: bool) {
                 return;
             }
             disk.report(out, 1);
-            out.write(b"valvalia: type upgrade to try v2 once\n");
+            if !disk.saved { out.write(b"valvalia: type upgrade to try v2 once\n"); }
             let directory = world.directory(&format!("/{}", path)).unwrap();
             let output = disk.output.duplicate().unwrap();
+            let mut layout = system::installation().disk;
+            if disk.saved {
+                layout.data += system::SAVED_OFFSET;
+                layout.home += system::SAVED_OFFSET;
+            }
             let files = home::Home::load(directory, &mut disk.input, output,
-                                         &system::installation().disk, &plan.home.files());
-            if console::run(world, out, files, reached) {
-                disk.next_boot(2);
+                                         &layout, &plan.home.files());
+            if let Some(next) = console::run(world, out, files, reached, disk.saved) {
+                disk.next_boot(next);
+                if next == 1 || next == 3 {
+                    let name = if next == 1 { "current" } else { "previous" };
+                    out.write(format!("valvalia: next boot {}\n", name).as_bytes());
+                    out.write(b"The console is closed. To stop QEMU, press Ctrl+A, then X.\n");
+                    if next == 1 {
+                        out.write(b"Every start now uses the current system.\n");
+                    } else {
+                        out.write(b"Every start now uses the previous system. To return, type boot current there.\n");
+                    }
+                    return;
+                }
+                assert!(next == 2 && !disk.saved);
                 out.write(b"valvalia: next boot v2\n");
                 out.write(b"The console is closed. To stop QEMU, press Ctrl+A, then X.\n");
                 out.write(b"Start it again to run version 2 once. Version 2 has no console.\n");
@@ -213,7 +236,6 @@ pub fn boot(world: &mut World, out: &mut Stdout, reached: bool) {
             }
         }
         Storage::V2(Some(Replay::V1)) => {
-            let mut disk = open(world, 2);
             // Restore the default before the first change to application data.
             disk.next_boot(1);
             disk.upgrade(world, plan.writer, out);

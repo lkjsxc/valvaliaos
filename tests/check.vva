@@ -110,6 +110,28 @@ impl Rig {
     }
 }
 
+fn size(rig: &mut Rig, plan: &plans::Selection) -> usize {
+    if let Some(app) = &plan.program {
+        if let Ok(mut source) = rig.root.open_directory("target") {
+            if let Ok(mut file) = source.open_regular(&app.file) {
+                return file.seek(0, 2).unwrap();
+            }
+        }
+    }
+    0
+}
+
+fn stage(rig: &mut Rig, plan: &mut plans::Selection, size: usize) {
+    if let Some(app) = &mut plan.program {
+        let mut source = rig.root.open_directory("target").unwrap();
+        if let Ok(mut file) = source.open_regular(&app.file) {
+            app.bytes = file.read_to_end().unwrap();
+            assert_eq!(app.bytes.len(), size);
+            write(&mut rig.work, &format!("target/{}", app.file), &app.bytes);
+        }
+    }
+}
+
 pub fn main(mut world: World) {
     let mut args = Vec::new();
     for arg in world.args() { args.push(string(arg)); }
@@ -132,33 +154,35 @@ pub fn main(mut world: World) {
         rig.world.set_exit_status(1);
         return;
     }
-    let mut selection = plans::verify(&mut rig, &preview.output);
-    if let Some(app) = &mut selection.program {
-        let mut source = rig.root.open_directory("target").unwrap();
+    let (mut selection, mut saved) = plans::verify(&mut rig, &preview.output);
+    let program = match &selection.program {
+        Some(app) => app.name.clone(),
+        None => match &saved.program { Some(app) => app.name.clone(), None => String::new() },
+    };
+    if !program.is_empty() {
+        let current = size(&mut rig, &selection);
+        let previous = size(&mut rig, &saved);
+        if !archive::fits(&mut rig, &program, current, current, previous) { return; }
         rig.work.create_directory("target").unwrap();
-        if let Ok(mut file) = source.open_regular(&app.file) {
-            let size = file.seek(0, 2).unwrap();
-            if !archive::fits(&mut rig, &app.name, size, size) { return; }
-            file.rewind().unwrap();
-            app.bytes = file.read_to_end().unwrap();
-            assert_eq!(app.bytes.len(), size);
-            write(&mut rig.work, &format!("target/{}", app.file), &app.bytes);
-        }
+        stage(&mut rig, &mut selection, current);
+        stage(&mut rig, &mut saved, previous);
     }
     rig.serial = selection.serial.clone();
     let (original, upgrade, twin, other) = match verify_store::build(&mut rig, &selection) {
         Some(result) => result,
         None => { rig.world.set_exit_status(1); return; }
     };
-    if let Some(app) = &selection.program {
-        if !archive::fits(&mut rig, &app.name, original.len(), upgrade.len()) { return; }
-    }
-    let payload = archive::build(&mut rig, &selection, &original, &upgrade);
+    let (first, second) = match verify_store::previous(&mut rig, &saved, &original, &twin) {
+        Some(result) => result,
+        None => { rig.world.set_exit_status(1); return; }
+    };
+    if !archive::fits(&mut rig, &program, original.len(), upgrade.len(), first.len()) { return; }
+    let payload = archive::build(&mut rig, &selection, &saved, &original, &upgrade, &first);
     rig.work.rename("inputs", "first-inputs").unwrap();
     rig.work.rename("installer.iso", "first.iso").unwrap();
-    let repeat = archive::build(&mut rig, &selection, &twin, &other);
+    let repeat = archive::build(&mut rig, &selection, &saved, &twin, &other, &second);
     assert!(payload == repeat);
     assert!(read(&mut rig.work, "first.iso") == read(&mut rig.work, "installer.iso"));
     rig.out.write(b"two independent ISO builds matched byte for byte\n");
-    recovery::verify(&mut rig, payload, &selection);
+    recovery::verify(&mut rig, payload, &selection, &saved);
 }

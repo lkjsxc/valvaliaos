@@ -1,6 +1,7 @@
 // Emit deterministic records using only the stdout grant. A file header
 // gives the exact byte length, so its body may contain record delimiters.
 mod selection;
+mod previous;
 mod profile;
 mod system;
 use system::{System, Installation};
@@ -12,6 +13,11 @@ fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System
     out.write(format!("media {} {} {} {} {} {}\n",
         media.bootloader, media.installer, disk.device, disk.sectors, disk.data, disk.home).as_bytes());
     out.write(format!("boot {}\n", plan.command(&media.boot)).as_bytes());
+    for (name, body) in plan.configuration() {
+        out.write(format!("etc {} {}\n", name, body.len()).as_bytes());
+        out.write(body.as_bytes());
+        out.write(b"\n");
+    }
     if let Some(net) = &plan.network {
         out.write(format!("network {} {} {}\n", net.address, net.service, net.port).as_bytes());
     } else { out.write(b"network off\n"); }
@@ -56,4 +62,8 @@ pub fn main(mut out: Stdout) {
     describe(&mut out, &base, &system::media_defaults(), &base);
     out.write(b"selected\n");
     describe(&mut out, &plan, &system::installation(), &base);
+    let mut saved = previous::select(system::defaults());
+    saved.storage = previous::install(system::media_defaults()).previous;
+    out.write(b"previous\n");
+    describe(&mut out, &saved, &previous::install(system::media_defaults()), &base);
 }

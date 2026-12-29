@@ -26,11 +26,13 @@ Commands
   declare           Print your home as valvalia code
   status            Show the system and the state of your home
   services          List the declared services and their access
+  etc [NAME]        List the files in /etc or print one
   network           Show the network and which service may use it
   programs          List the declared program and its input
   run NAME          Run the declared program
   history [TEXT]    List recent commands, or only those with TEXT
   !!  !NUMBER       Run the last command or one from history again
+  boot SYSTEM       Use the current or previous system from the next start
   upgrade           Select version 2 for the next start only
   help              Show this list
 
@@ -39,6 +41,10 @@ Use edit to change them. Type show aliases to see the short names.
 If output stops after Ctrl+S, press Ctrl+Q.
 To stop the virtual machine in QEMU, press Ctrl+A, then X.
 ```
+
+`SYSTEM` is `current` or `previous`. [Return to the previous system](rollback.html)
+explains the choice, and [Host name and `/etc` files](host.html#read-the-files-in-the-guest)
+shows `etc`.
 
 `remove` works at once and does not ask. `find` and `history` ignore upper and lower
 case. After a mistyped command, the console suggests the nearest name if exactly one is close.

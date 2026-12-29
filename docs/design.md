@@ -25,6 +25,8 @@ pub fn defaults() -> System {
     System {
         reader: service(viewer.out, guest, read(Notes), change.reader),
         home: profile(),
+        hostname: "valvaliaos",
+        etc: Vec::new(),
         writer: service(editor.out, author, read_write(Notes), change.writer),
         storage: media_defaults().previous,
         network: None,
@@ -50,9 +52,10 @@ digest of its name, mode and bytes. If only the editor changes, init and the vie
 are reused. A damaged or missing file in the store stops the build.
 
 The [packer](https://github.com/lkjsxc/valvaliaos/blob/main/src/pack.vva) writes the
-programs to an initramfs. There is one for each version of the system. The
+programs and the declared `/etc` files to an initramfs. There is one for each version of the
+current system and one for the [previous system](rollback.html). The
 [media builder](https://github.com/lkjsxc/valvaliaos/blob/main/src/media.vva) joins the
-kernel and both archives in a disk image, adds the installer and writes a bootable ISO.
+kernel and the three archives in a disk image, adds the installer and writes a bootable ISO.
 
 ## The disk
 
@@ -75,10 +78,12 @@ The disk has 65,536 sectors of 512 bytes, which is 32 MiB.
 
 | Sectors | Contents |
 |---|---|
-| 0 to 3 | Boot loader. Sector 1 selects the version to start. |
-| From 4 | Linux kernel, then the two initramfs archives |
-| 63488 to 63498 | Records of the storage test, with their snapshot and replay entry |
-| 63504 to 63535 | Saved home edits |
+| 0 to 3 | Boot loader. Sector 1 selects the system to start. |
+| From 4 | Linux kernel, then the three initramfs archives |
+| 63488 to 63498 | Records of the storage test in the current system, with their snapshot and replay entry |
+| 63504 to 63535 | Saved home edits of the current system |
+| 63552 to 63562 | Records of the previous system |
+| 63568 to 63599 | Saved home edits of the previous system |
 
 The [installer](https://github.com/lkjsxc/valvaliaos/blob/main/src/install.vva) writes
 only to a blank disk. If any byte is not zero, it stops before it opens the disk for writing.

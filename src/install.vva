@@ -31,7 +31,7 @@ fn install(world: &mut World, out: &mut Stdout) -> Result<(), &'static str> {
     if layout.sectors % 64 != 0 { return Err("disk alignment"); }
 
     // Publish the boot sector last. Only the declared data marker is
-    // written beyond the kernel and the two packed generations.
+    // written beyond the kernel and the three packed archives.
     let mut devices = world.directory("/dev").unwrap();
     let mut output = devices.create(layout.device).unwrap();
     disk::seek(&mut output, 1);

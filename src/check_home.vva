@@ -14,6 +14,24 @@ fn reopen(root: &mut Directory, image: &mut File, name: &str) -> home::Home {
 }
 
 pub fn main(mut root: Directory, mut temps: TemporaryFiles) {
+    let mut host = system::defaults();
+    for name in ["", "-work", "work-", "local.test", "work_1", "X", "a\nb",
+                 "0123456789012345678901234567890123456789012345678901234567890123"] {
+        host.hostname = name;
+        assert!(host.validate().is_err());
+    }
+    host.hostname = "work-1";
+    for name in ["hostname", "hosts", "passwd", "group", "timezone", "localtime",
+                 "locale.conf", "resolv.conf", "../dev/sda", "."] {
+        host.etc = vec![profile::Seed { name, text: "x" }];
+        assert!(host.validate().is_err());
+    }
+    host.etc = vec![profile::Seed { name: "motd", text: "\0" }];
+    assert!(host.validate().is_err());
+    host.etc = vec![profile::Seed { name: "motd", text: "line one\nline two\n" }];
+    host.validate().unwrap();
+    host.etc.push(profile::Seed { name: "motd", text: "duplicate" });
+    assert!(host.validate().is_err());
     let mut settings = profile::profile();
     settings.validate().unwrap();
     settings.prompt = "  ";

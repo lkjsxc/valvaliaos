@@ -130,6 +130,11 @@ fn exchange(world: &mut World, port: u16, byte: u8) -> Result<u8, i64> {
 
 fn probes(world: &mut World, console: &mut Stdout) -> bool {
     let plan = system::system();
+    let mut etc = world.directory("/etc").unwrap();
+    for (name, body) in plan.configuration() {
+        let mut file = etc.open(name).unwrap();
+        assert!(file.read_to_end().unwrap().as_slice() == body.as_bytes());
+    }
     let mut data = world.directory("/data").unwrap();
     let reader_name = plan.reader.executable;
     let writer_name = plan.writer.executable;
@@ -189,7 +194,9 @@ pub fn main(mut world: World) {
     assert_eq!(stop.target().unwrap(), 1u32);
     let mut console = world.stdout();
     console.write(b"valvalia: init pid 1\n");
+    let disk = recovery::open(&mut world);
+    if disk.saved { console.write(b"valvalia: previous system\n"); }
     let reached = probes(&mut world, &mut console);
-    recovery::boot(&mut world, &mut console, reached);
+    recovery::boot(&mut world, &mut console, reached, disk);
     disk::wait(&mut world, &mut stop);
 }

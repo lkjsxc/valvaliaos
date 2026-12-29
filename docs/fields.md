@@ -10,6 +10,17 @@ Set these fields in
 Fields that you leave out keep their defaults. [Declare a system](declaration.html)
 shows how to change, preview and install a selection.
 
+## Host
+
+Set these in `select`, for example `defaults.hostname = "workstation";`.
+
+| Field | Value |
+|---|---|
+| `hostname` | The Linux host name, 1 to 63 lowercase letters, digits or dashes. It cannot begin or end with a dash. The default is `valvaliaos`. |
+| `etc` | Up to 32 files directly in `/etc`, 16 KiB in total. None by default. |
+
+[Host name and `/etc` files](host.html#rules) has the rules for names and contents.
+
 ## Services
 
 Set these in `select`, for example `defaults.reader.user = "visitor";`.
@@ -21,7 +32,7 @@ Set these in `select`, for example `defaults.reader.user = "visitor";`.
 | `allow_viewer_to_replace_notes()` | Lets the reader replace `notes` as well as read it. Call it on `defaults`. |
 
 Names have 1 to 63 letters, digits, dots, dashes or underscores. The program names
-`dev`, `data`, `home`, `init`, `NOTICE` and `TRAILER!!!` are reserved.
+`dev`, `data`, `home`, `etc`, `init`, `NOTICE` and `TRAILER!!!` are reserved.
 
 ## Home
 
@@ -63,7 +74,8 @@ Set these in `install`.
 
 The declaration also holds the loader, the installer, the disk layout and the
 storage versions. This version accepts only their defaults, and the preview
-refuses other values.
+refuses other values. The field `previous` is a storage version. It is not the
+[previous system](rollback.html).
 
 | Field | Default |
 |---|---|

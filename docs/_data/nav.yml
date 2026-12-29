@@ -8,6 +8,8 @@
 - title: Guides
   pages:
     - { url: /declaration.html, name: Declare a system }
+    - { url: /host.html, name: Host name and /etc files }
+    - { url: /rollback.html, name: Return to the previous system }
     - { url: /console.html, name: Use the console }
     - { url: /network.html, name: Connect to a test network }
     - { url: /program.html, name: Run a Linux program }

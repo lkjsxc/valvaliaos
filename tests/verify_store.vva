@@ -67,12 +67,20 @@ fn run(rig: &mut Rig, plan: &plans::Selection, label: &str, reused: &[&str], ver
     let status = if refusal.is_empty() { 0i64 } else { 1i64 };
     let (code, result) = rig.execute("./builder", &[]);
     if code != status {
-        rig.out.write(result.log.as_bytes());
-        if label == "clean-a" && plan.program.is_some() && code == 1 &&
+        if (label == "clean-a" || label == "saved-a") && plan.program.is_some() && code == 1 &&
            result.log.starts_with("refused program ") && result.output.is_empty() {
+            let name = &plan.program.as_ref().unwrap().name;
+            if label == "saved-a" {
+                let error = result.log.replace(&format!("refused program {} ", name),
+                    &format!("refused program {} of the previous system ", name));
+                rig.out.write(error.as_bytes());
+            } else {
+                rig.out.write(result.log.as_bytes());
+            }
             assert!(snapshot(&mut store) == before);
             return Vec::new();
         }
+        rig.out.write(result.log.as_bytes());
         panic!("unexpected command status");
     }
     rig.out.write(format!("{}\n{}", label, result.log).as_bytes());
@@ -116,6 +124,9 @@ fn run(rig: &mut Rig, plan: &plans::Selection, label: &str, reused: &[&str], ver
     let notice_id = object("NOTICE", &notice);
     assert!(read(&mut store, &format!("object-{}", notice_id)) == notice);
     manifest.push_str(&format!("NOTICE {}\n", notice_id));
+    for (name, body) in &plan.etc {
+        manifest.push_str(&format!("etc/{} {}\n", name, hex_digest(body.as_bytes())));
+    }
     let mut entries = 8usize;
     if let Some(app) = &plan.program {
         let id = object(&app.name, &app.bytes);
@@ -230,4 +241,23 @@ pub fn build(rig: &mut Rig, plan: &plans::Selection) -> Option<(Vec<u8>, Vec<u8>
     rig.out.write(format!("initramfs {}\nupgrade initramfs {}\n",
                           hex_digest(&original), hex_digest(&upgrade)).as_bytes());
     Some((original, upgrade, twin, other))
+}
+
+// Compile the saved declaration through the same builder from its own
+// source bytes. Only the isolated check directory is changed.
+pub fn previous(rig: &mut Rig, plan: &plans::Selection, original: &[u8], twin: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    let current = read(&mut rig.work, "src/selection.vva");
+    let saved = read(&mut rig.work, "src/previous.vva");
+    if current == saved { return Some((original.to_vec(), twin.to_vec())); }
+    write(&mut rig.work, "src/selection.vva", &saved);
+    compile(rig);
+    let first = run(rig, plan, "saved-a", &["viewer", "editor"], "v1", "");
+    if first.is_empty() { return None; }
+    rig.work.rename("store", "second").unwrap();
+    rig.work.rename("first", "store").unwrap();
+    compile(rig);
+    let second = run(rig, plan, "saved-b", &["viewer", "editor"], "v1", "");
+    assert!(first == second);
+    write(&mut rig.work, "src/selection.vva", &current);
+    Some((first, second))
 }

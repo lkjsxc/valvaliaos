@@ -11,14 +11,24 @@ const COPY: &str = "broken.raw";
 const INSTALL: &str = "valvalia: type install for the empty virtual disk\n";
 const MIDPOINT: &str = "valvalia: v2 converted 2/4\n";
 const UPGRADE: &str = "valvalia: type upgrade to try v2 once\n";
+const PREVIOUS: &str = "valvalia: next boot previous
+The console is closed. To stop QEMU, press Ctrl+A, then X.
+Every start now uses the previous system. To return, type boot current there.
+";
+const CURRENT: &str = "valvalia: next boot current
+The console is closed. To stop QEMU, press Ctrl+A, then X.
+Every start now uses the current system.
+";
 const GREETING: &str = "ValvaliaOS console. Type help for the commands.\n";
 const FIRST: &str = "ValvaliaOS version 1, home of author
+  system       current, host valvaliaos
   files        4, all default
   saved edits  none
   services     viewer and editor passed their checks
   network      off
 ";
 const RETURNING: &str = "ValvaliaOS version 1, home of author
+  system       current, host valvaliaos
   files        5, with 2 changed and 1 yours
   saved edits  379 of 16352 bytes
   services     viewer and editor passed their checks
@@ -195,9 +205,29 @@ fn edit(rig: &mut Rig, prompt: &str) {
     ], NEXT, false);
 }
 
+fn change_prompt(image: &mut [u8], start: usize, text: &str) {
+    let mut record = b"VVH1\x01\x06".to_vec();
+    record.extend_from_slice(&(text.len() as u16).to_le_bytes());
+    record.extend_from_slice(b"prompt");
+    record.extend_from_slice(text.as_bytes());
+    record.resize(16352, 0u8);
+    let checksum = digest(&record);
+    record.extend_from_slice(&checksum);
+    image[start..start + 16384].copy_from_slice(&record);
+}
+
+fn switch(steps: &mut Vec<(String, &str)>, expected: String, prompt: &str) {
+    steps.push((expected, "boot current\n"));
+    steps.push((format!("The current system is already in use.\n{}", prompt), "boot other\n"));
+    steps.push((format!("Usage: boot current or boot previous\n{}", prompt), "edit prompt\n"));
+    steps.push(("edit> ".to_string(), ".change 1 current-test>\n"));
+    steps.push(("Line 1 changed.\nedit> ".to_string(), ".save\n"));
+    steps.push(("Saved prompt, 1 line.\ncurrent-test> ".to_string(), "boot previous\n"));
+}
+
 fn reset(rig: &mut Rig, image: &mut [u8], prompt: &str, returning: &str) {
     let damaged = "valvalia: home not opened, the saved edits are damaged
-The disk was not changed. The commands help, services, history and upgrade still work.
+The disk was not changed. Commands that do not use home still work, including boot and upgrade.
 Type reset home to delete all saved edits and use the defaults.
 valvaliaos> ";
     let confirm = "Delete all saved edits? Type yes: ";
@@ -217,17 +247,21 @@ valvaliaos> ";
     ], &missing, false);
     image[HOME..HOME + 16384].copy_from_slice(&[0u8; 16384]);
     compare(rig, COPY, image);
-    boot(rig, DISK, false, &[
+    let mut steps = vec![
         (returning.to_string(), "rm prompt\n"),
         (format!("Restored the default prompt.\n{}", prompt), "rm prompt\n"),
         (format!("prompt is already the default.\n{}", prompt), "rm todo\n"),
         (format!("Removed todo.\n{}", prompt), "rm aliases\n"),
         (format!("Restored the default aliases.\n{}", prompt), "cat todo\n"),
-    ], &missing, false);
+    ];
+    switch(&mut steps, missing, prompt);
+    boot(rig, DISK, false, &steps, PREVIOUS, false);
+    change_prompt(image, HOME, "current-test>\n");
+    image[512] = 3;
     compare(rig, DISK, image);
 }
 
-fn standard(rig: &mut Rig, mut image: Vec<u8>, prompt: &str) {
+fn standard(rig: &mut Rig, mut image: Vec<u8>, prompt: &str) -> Vec<u8> {
     edit(rig, prompt);
     edited(&mut image);
     values(&mut image, b'1', b"1a0Z", 0, 2);
@@ -278,6 +312,7 @@ fn standard(rig: &mut Rig, mut image: Vec<u8>, prompt: &str) {
     ], &shown, false);
     compare(rig, DISK, &image);
     reset(rig, &mut image, prompt, &last);
+    image
 }
 
 fn network(rig: &mut Rig, plan: &Selection, available: bool) -> String {
@@ -302,49 +337,111 @@ fn network(rig: &mut Rig, plan: &Selection, available: bool) -> String {
             net.address, word, hint, allowed, net.port, denied, plan.prompt)
 }
 
-fn selected(rig: &mut Rig, mut image: Vec<u8>, plan: &Selection) {
-    let commands: Vec<String> = plan.files.iter().map(|(name, _)| format!("show {}\n", name)).collect();
+fn commands(plan: &Selection) -> Vec<String> {
+    let mut commands: Vec<String> = plan.files.iter().map(|(name, _)| format!("show {}\n", name)).collect();
+    for (name, _) in &plan.etc { commands.push(format!("etc {}\n", name)); }
+    commands
+}
+
+fn files<'a>(plan: &Selection, commands: &'a [String]) -> (Vec<(String, &'a str)>, String) {
     let mut steps = Vec::new();
     let mut expected = format!("\n{}", plan.prompt);
-    for (i, (name, body)) in plan.files.iter().enumerate() {
-        steps.push((expected, commands[i].as_str()));
-        let mut shown = if body.is_empty() { format!("{} is empty.\n", name) } else { body.clone() };
-        if !shown.ends_with('\n') { shown.push('\n'); }
-        expected = format!("{}{}", shown, plan.prompt);
+    let mut i = 0usize;
+    for entries in [&plan.files, &plan.etc] {
+        for (name, body) in entries {
+            steps.push((expected, commands[i].as_str()));
+            let mut shown = if body.is_empty() { format!("{} is empty.\n", name) } else { body.clone() };
+            if !shown.ends_with('\n') { shown.push('\n'); }
+            expected = format!("{}{}", shown, plan.prompt);
+            i += 1;
+        }
     }
     if let Some(app) = &plan.program {
         steps.push((expected, "programs\n"));
         expected = format!("{}  static Linux program  receives {}  full guest privileges\n{}",
                            app.name, app.input, plan.prompt);
     }
+    (steps, expected)
+}
+
+fn selected(rig: &mut Rig, mut image: Vec<u8>, plan: &Selection) -> Vec<u8> {
+    let commands = commands(plan);
     values(&mut image, b'1', b"1a0Z", 0, 1);
-    for disk in [DISK, "twin.raw"] {
+    for disk in ["twin.raw", DISK] {
+        let (mut steps, mut expected) = files(plan, &commands);
         if let Some(net) = &plan.network {
             let available = disk == DISK;
             let response = network(rig, plan, available);
             let state = if available { "reached" } else { "not reached" };
             let status = format!("  network      {}, test server {}\n{}", net.address, state, plan.prompt);
-            let mut requests = steps.clone();
-            requests.push((expected.clone(), "status\n"));
-            requests.push((status, "network\n"));
-            boot(rig, disk, false, &requests, &response, false);
-        } else {
-            boot(rig, disk, false, &steps, &expected, false);
+            steps.push((expected, "status\n"));
+            steps.push((status, "network\n"));
+            expected = response;
         }
+        if disk == DISK {
+            switch(&mut steps, expected, &plan.prompt);
+            expected = PREVIOUS.to_string();
+            change_prompt(&mut image, HOME, "current-test>\n");
+            image[512] = 3;
+        }
+        boot(rig, disk, false, &steps, &expected, false);
         compare(rig, disk, &image);
     }
     rig.out.write(format!("both installations served all {} declared files\n", plan.files.len()).as_bytes());
+    image
 }
 
-pub fn verify(rig: &mut Rig, payload: Vec<u8>, plan: &Selection) {
+fn devices(rig: &mut Rig, plan: &Selection, saved: bool) {
+    rig.nic = "none".to_string();
+    rig.serial = plan.serial.clone();
+    if plan.network.is_some() { network(rig, plan, true); }
+    if saved {
+        rig.serial = rig.serial.replace("valvalia: init pid 1\n", "valvalia: init pid 1\nvalvalia: previous system\n");
+    }
+}
+
+fn rollback(rig: &mut Rig, mut image: Vec<u8>, plan: &Selection, saved: &Selection) {
+    devices(rig, saved, true);
+    let commands = commands(saved);
+    let (mut steps, expected) = files(saved, &commands);
+    steps.push((expected, "boot previous\n"));
+    steps.push((format!("The previous system is already in use.\n{}", saved.prompt), "upgrade\n"));
+    steps.push((format!("upgrade works only in the current system. Type boot current and restart first.\n{}", saved.prompt), "edit prompt\n"));
+    steps.push(("edit> ".to_string(), ".change 1 previous-test>\n"));
+    steps.push(("Line 1 changed.\nedit> ".to_string(), ".save\n"));
+    boot(rig, DISK, false, &steps, "Saved prompt, 1 line.\nprevious-test> ", false);
+    sector(&mut image, 65, [b'S', b'1', 0, 0]);
+    for i in 0usize..4 {
+        sector(&mut image, 66 + i, [b'1', i as u8, b'=', b"1a0Z"[i]]);
+    }
+    change_prompt(&mut image, HOME + 64 * 512, "previous-test>\n");
+    compare(rig, DISK, &image);
+    boot(rig, DISK, false, &[
+        ("\nprevious-test> ".to_string(), "show prompt\n"),
+        ("previous-test>\nprevious-test> ".to_string(), "etc hostname\n"),
+        (format!("{}\nprevious-test> ", saved.hostname), "boot current\n"),
+    ], CURRENT, false);
+    image[512] = 1;
+    compare(rig, DISK, &image);
+    devices(rig, plan, false);
+    boot(rig, DISK, false, &[
+        ("\ncurrent-test> ".to_string(), "show prompt\n"),
+        ("current-test>\ncurrent-test> ".to_string(), "etc hostname\n"),
+    ], &format!("{}\ncurrent-test> ", plan.hostname), false);
+    compare(rig, DISK, &image);
+    rig.out.write(b"started the previous system and returned to the current one, both homes intact\n");
+}
+
+pub fn verify(rig: &mut Rig, payload: Vec<u8>, plan: &Selection, saved: &Selection) {
     let save = rig.args.len() == 11;
     let iso = if save { read(&mut rig.work, "installer.iso") } else { Vec::new() };
     let image = install(rig, payload);
-    if plan.standard {
-        standard(rig, image, &plan.prompt);
+    let image = if plan.standard {
+        standard(rig, image, &plan.prompt)
     } else {
-        selected(rig, image, plan);
-    }
+        selected(rig, image, plan)
+    };
+    rollback(rig, image, plan, saved);
     if save {
         let path = &rig.args[10];
         let mut file = if path.starts_with('/') {
@@ -359,8 +456,8 @@ pub fn verify(rig: &mut Rig, payload: Vec<u8>, plan: &Selection) {
         rig.out.write(format!("saved {}\n", path).as_bytes());
     }
     if !plan.standard {
-        rig.out.write(b"Selected system check complete, 4/4 declaration refusals, 2/2 plan engines, 2/2 clean builds, 2/2 identical ISOs and installations, 2/2 disk boots and home comparisons\n");
+        rig.out.write(b"Selected system check complete, 4/4 declaration refusals, 2/2 plan engines, 2/2 clean builds, 2/2 identical ISOs and installations, 1/1 return to the previous system, 5/5 disk boots\n");
         return;
     }
-    rig.out.write(b"System check complete, 4/4 grant and package refusals, 2/2 plan engines, 2/2 clean builds, 3/3 store refusals, 1/1 restart, 2/2 services, 2/2 identical ISOs and installations, 1/1 nonempty disk refused, 2/2 recovery refusals, 1/1 console edit and reboot, 2/2 home reset decisions, 2/2 interruptions, 10/10 disk boots\n");
+    rig.out.write(b"System check complete, 4/4 grant and package refusals, 2/2 plan engines, 2/2 clean builds, 3/3 store refusals, 1/1 restart, 2/2 services, 2/2 identical ISOs and installations, 1/1 nonempty disk refused, 2/2 recovery refusals, 1/1 console edit and reboot, 2/2 home reset decisions, 1/1 return to the previous system, 2/2 interruptions, 13/13 disk boots\n");
 }

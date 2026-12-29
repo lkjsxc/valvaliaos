@@ -2,7 +2,7 @@ use crate::{read, string, write, Rig};
 
 pub const PLAN: &str = "viewer guest notes ro\neditor author notes rw\n";
 const MEDIA: &str = "media bios.s install.vva sda 65536 63488 63504";
-const BOOT: &str = "console=ttyS0,115200 rdinit=/init quiet panic=1 scsi_mod.scan=sync";
+const BOOT: &str = "console=ttyS0,115200 rdinit=/init quiet panic=1 scsi_mod.scan=sync hostname=valvaliaos";
 
 pub fn change(source: &str, before: &str, after: &str) -> String {
     assert_eq!(source.matches(before).count(), 1usize);
@@ -25,6 +25,8 @@ pub struct Program {
 }
 
 pub struct Selection {
+    pub hostname: String,
+    pub etc: Vec<(String, String)>,
     pub program: Option<Program>,
     pub network: Option<Connection>,
     pub prompt: String,
@@ -83,6 +85,26 @@ impl Records {
         let installer = format!("src/{}", fields.next().unwrap());
         let command = self.line().strip_prefix("boot ").unwrap().to_string();
         assert!(command.len() < 256 && !command.contains('\0'));
+        let hostname = command.split_once(" hostname=").unwrap().1.split_whitespace().next().unwrap().to_string();
+        assert!(!hostname.is_empty() && hostname.len() <= 63 && !hostname.starts_with('-') && !hostname.ends_with('-'));
+        assert!(hostname.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-'));
+        let mut etc: Vec<(String, String)> = Vec::new();
+        let mut total = 0usize;
+        while self.bytes[self.pos..].starts_with("etc ") {
+            let line = self.line();
+            let mut fields = line.split_whitespace();
+            fields.next();
+            let name = fields.next().unwrap();
+            let len = fields.next().unwrap().parse::<usize>().unwrap();
+            assert!(fields.next().is_none());
+            assert!(!name.contains('/') && name != "." && name != ".." && name.len() <= 63);
+            assert!(!etc.iter().any(|(key, _)| key == name));
+            if !etc.is_empty() { total += len; }
+            etc.push((name.to_string(), self.take(len)));
+        }
+        assert!(etc.len() <= 33 && total <= 16384);
+        assert_eq!(etc[0].0.as_str(), "hostname");
+        assert_eq!(etc[0].1, format!("{}\n", hostname));
         let network = self.line();
         assert_eq!(self.line(), "storage v1 -> v2 replay-v1".to_string());
         let (reader, _, first) = self.service("viewer");
@@ -98,7 +120,7 @@ impl Records {
             let host = address.strip_suffix("/24").unwrap();
             let last = host.strip_prefix("10.0.2.").unwrap().parse::<u8>().unwrap();
             assert!(![0u8, 2, 3, 100, 255].contains(&last));
-            assert!(command.ends_with(&format!(" ip={}:::255.255.255.0::eth0:off", host)));
+            assert!(command.ends_with(&format!(" ip={}:::255.255.255.0:{}:eth0:off", host, hostname)));
             let service = fields.next().unwrap();
             assert!(service == reader || service == writer);
             let denied = if service == reader { writer.clone() } else { reader.clone() };
@@ -166,7 +188,7 @@ impl Records {
                     assert_eq!(self.line(), format!("remove /home/{}/{}", old.author, name));
                 }
             }
-            program.is_none() && network.is_none() && grants == PLAN &&
+            program.is_none() && network.is_none() && grants == PLAN && etc == old.etc &&
                 files[1..] == old.files[1..] && !template.contains('{')
         } else {
             assert_eq!(grants.as_str(), PLAN);
@@ -175,16 +197,17 @@ impl Records {
             assert_eq!(prompt.as_str(), "valvaliaos> ");
             true
         };
-        Selection { program, network, prompt, assembly, installer, command, reader, writer, author, grants, serial, files, standard }
+        Selection { hostname, etc, program, network, prompt, assembly, installer, command, reader, writer, author, grants, serial, files, standard }
     }
 }
 
-fn parse(bytes: String) -> Selection {
+fn parse(bytes: String) -> (Selection, Selection) {
     let mut records = Records { bytes, pos: 0 };
     let defaults = records.system("defaults", None);
     let selected = records.system("selected", Some(&defaults));
+    let saved = records.system("previous", Some(&defaults));
     assert_eq!(records.pos, records.bytes.len());
-    selected
+    (selected, saved)
 }
 
 fn preview(rig: &mut Rig, program: &str, engine: &str, expected: i64) -> Vec<u8> {
@@ -193,7 +216,7 @@ fn preview(rig: &mut Rig, program: &str, engine: &str, expected: i64) -> Vec<u8>
                           "--grant", "out", "--grant", "status"], expected).output
 }
 
-fn declarations(rig: &mut Rig, actual_preview: &[u8]) -> Selection {
+fn declarations(rig: &mut Rig, actual_preview: &[u8]) -> (Selection, Selection) {
     rig.source("candidate");
     let good = string(read(&mut rig.work, "src/system.vva"));
     rig.compiler(&["check", "src/plan.vva"]);
@@ -216,6 +239,14 @@ fn declarations(rig: &mut Rig, actual_preview: &[u8]) -> Selection {
     let native = preview(rig, "src/preview.vva", "native", 0);
     assert!(native.as_slice() == actual_preview);
     let refused = read(&mut rig.root, "tests/refused.vva");
+    let original = read(&mut rig.work, "candidate/previous.vva");
+    let bad = change(&string(read(&mut rig.root, "examples/selection.vva")),
+                     "defaults.allow_viewer_to_replace_notes();", "defaults.hostname = \"site.test\";");
+    write(&mut rig.work, "candidate/previous.vva", bad.as_bytes());
+    let error = preview(rig, "candidate/preview.vva", "interpreter", 1);
+    assert!(error.starts_with(b"Previous selection refused. Nothing was built.\n  hostname  Use 1 to 63 lowercase"));
+    assert!(error.ends_with(b"Edit src/previous.vva and run the preview again.\n"));
+    write(&mut rig.work, "candidate/previous.vva", &original);
     write(&mut rig.work, "candidate/selection.vva", &refused);
     let example = string(read(&mut rig.root, "examples/selection.vva"));
     for engine in ["interpreter", "native"] {
@@ -239,7 +270,7 @@ fn declarations(rig: &mut Rig, actual_preview: &[u8]) -> Selection {
         assert!(native == interpreted);
         output.push(string(native));
     }
-    let sample = parse(output.pop().unwrap());
+    let (sample, _) = parse(output.pop().unwrap());
     assert_eq!(sample.grants.as_str(), "reader visitor notes rw\neditor author notes rw\n");
     assert_eq!(sample.command, BOOT.replace("panic=1", "panic=5"));
     assert_eq!(sample.prompt.as_str(), "author> ");
@@ -248,14 +279,14 @@ fn declarations(rig: &mut Rig, actual_preview: &[u8]) -> Selection {
     assert_eq!(sample.files[4].1.as_str(), "Type services to see the declared access.\n");
     rig.out.write(b"both engines matched grants, boot settings and individual file changes\n");
     let actual = output.pop().unwrap();
-    let selection = parse(actual);
+    let (selection, saved) = parse(actual);
     if selection.standard && selection.files[0].1 == "valvaliaos>\n" && selection.command == BOOT {
         assert!(actual_preview.starts_with(b"No changes from the defaults.\n"));
     }
-    selection
+    (selection, saved)
 }
 
-pub fn verify(rig: &mut Rig, actual_preview: &[u8]) -> Selection {
+pub fn verify(rig: &mut Rig, actual_preview: &[u8]) -> (Selection, Selection) {
     let selection = declarations(rig, actual_preview);
     rig.work.create_directory("homes").unwrap();
     rig.compiler(&["run", "src/check_home.vva", "--engine", "native", "--grant", "root=homes",

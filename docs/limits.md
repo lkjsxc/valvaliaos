@@ -19,6 +19,7 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Service restart | Init replaces a stopped editor while the viewer keeps running. |
 | Upgrades | Version 1 recovers after [two interrupted upgrades](upgrades.html). It refuses a damaged replay record. |
 | Home | Edits, restored defaults and the reset of a damaged home are checked after restarts. |
+| Previous system | A disk with a changed selection starts the previous system and [returns to the current one](rollback.html). Each keeps its own home. |
 | Network | One service exchanges a message with an [isolated test server](network.html). Init refuses the other service. |
 | Linux program | One unmodified program, jq 1.8.1, [runs from the console](program.html) with a declared input. |
 
@@ -33,6 +34,8 @@ The host compares the whole disk with an independent expectation after each boot
 - **Power loss.** The tests stop the QEMU process. They do not cut power or leave a
   sector half written.
 - **Interrupted home changes.** One interrupted change can make all saved edits unreadable.
+- **A system that does not reach its console.** You choose the previous system in the console, so a
+  current system that stops earlier cannot be left that way.
 - **Failure at the start of an upgrade.** A stop before version 2 resets the version
   selector is untested.
 - **Isolation of services.** Init decides about requests on its own pipes. The services do not run
@@ -49,5 +52,6 @@ The host compares the whole disk with an independent expectation after each boot
 - Internet access, name lookup and incoming connections in the guest
 - A package system for other projects
 - Applying a new selection to an installed system
-- General rollback and other data migrations
+- Return to a system older than the previous one
+- Data migrations other than the tested one
 - A graphical interface

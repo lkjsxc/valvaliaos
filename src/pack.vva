@@ -41,7 +41,12 @@ pub fn archive(plan: &System, init: &[u8], viewer: &[u8], editor: &[u8], notice:
     entry(&mut bytes, 9, "dev/sda", 0o060600, b"");
     entry(&mut bytes, 10, "home", 0o040755, b"");
     entry(&mut bytes, 11, &crate::profile::path(plan.writer.user), 0o040700, b"");
-    let mut last = 12usize;
+    entry(&mut bytes, 12, "etc", 0o040755, b"");
+    let mut last = 13usize;
+    for (name, body) in plan.configuration() {
+        entry(&mut bytes, last, &format!("etc/{}", name), 0o100644, body.as_bytes());
+        last += 1;
+    }
     if let Some(app) = &plan.program {
         entry(&mut bytes, last, app.name, 0o100755, program);
         last += 1;

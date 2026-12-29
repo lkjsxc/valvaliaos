@@ -20,8 +20,8 @@ check with a file name to keep the ISO after the tests pass.
 
 The output path must be new. The check builds both generations,
 installs them twice on empty disks and checks that the disks match.
-It removes the virtual CD before booting. The default selection runs ten
-disk boots, including recovery checks on copies. The ISO you keep contains the Linux kernel you supplied.
+It removes the virtual CD before booting. The default selection runs 13
+disk boots, including recovery checks on copies and a return to the previous system. The ISO you keep contains the Linux kernel you supplied.
 
 ## Install on a fresh disk
 
@@ -45,7 +45,7 @@ boot_valvalia \
 
 At the serial prompt, type `install` and press Enter. The installer
 checks the size and scans the entire disk for nonzero bytes before
-opening it for writing. It syncs the kernel, both archives and the data
+opening it for writing. It syncs the kernel, all three archives and the data
 marker, then writes and syncs the boot sector. Wait for this line.
 
 ```text
@@ -81,7 +81,7 @@ Press **Ctrl+A**, then **X** to stop the VM.
 
 ## What gets installed
 
-The disk holds a boot loader, the kernel, version 1 and version 2 of the system and your
-saved files. [From description to disk](design.html#the-disk) shows the declaration and
+The disk holds a boot loader, the kernel, version 1 and version 2 of the current system, the
+[previous system](rollback.html) and your saved files. [From description to disk](design.html#the-disk) shows the declaration and
 the position of each part. The test covers BIOS boot in QEMU only. See
 [what is not proven](limits.html).

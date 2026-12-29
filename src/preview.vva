@@ -1,6 +1,7 @@
 // Show the selected system and its changes from the defaults, or every
 // reason it is refused. The only grants are standard output and exit status.
 mod selection;
+mod previous;
 mod profile;
 mod system;
 use system::{System, Service, Installation};
@@ -130,6 +131,35 @@ fn check_home(report: &mut Report, plan: &System) {
     }
 }
 
+fn check_host(report: &mut Report, plan: &System) {
+    use system::HostIssue;
+    for issue in plan.host_issues() {
+        match issue {
+            HostIssue::Label => report.add(&["hostname",
+                "Use 1 to 63 lowercase letters, digits or dashes. Do not begin or end with a dash."]),
+            HostIssue::Count => report.add(&["etc", &format!("There are {} files. The limit is 32.", plan.etc.len())]),
+            HostIssue::Bytes => {
+                let mut n = 0usize;
+                for seed in &plan.etc { n += seed.text.len(); }
+                report.add(&["etc", &format!("The files hold {} bytes. The limit is 16384.", n)]);
+            }
+            HostIssue::Name(i) => report.add(&[&format!("etc, entry {}", i + 1),
+                "A file name has 1 to 63 letters, digits, dots, dashes or underscores."]),
+            HostIssue::Reserved(i) => {
+                let name = plan.etc[i].name;
+                let reason = if name == "hostname" {
+                    "ValvaliaOS generates /etc/hostname. Set defaults.hostname instead.".to_string()
+                } else { format!("The name {} is reserved.", name) };
+                report.add(&[&format!("etc, entry {}", i + 1), &reason]);
+            }
+            HostIssue::Duplicate(i) => report.add(&[&format!("etc, entry {}", i + 1),
+                &format!("{} is already declared.", plan.etc[i].name)]),
+            HostIssue::Text(i) => report.add(&[&format!("etc, entry {}", i + 1),
+                "Use printable ASCII, tabs and line feeds."]),
+        }
+    }
+}
+
 fn check(plan: &System, media: &Installation, shipped: &Installation) -> Report {
     let mut report = Report::new();
     check_service(&mut report, "reader", &plan.reader, "viewer");
@@ -142,6 +172,7 @@ fn check(plan: &System, media: &Installation, shipped: &Installation) -> Report 
         report.add(&["writer.user",
                      &format!("Both services use {}. Choose two users.", plan.reader.user)]);
     }
+    check_host(&mut report, plan);
     check_home(&mut report, plan);
     if let Some(program) = &plan.program {
         for (field, reason) in program.issues(plan) { report.add(&[field, &reason]); }
@@ -178,8 +209,29 @@ fn compare(report: &mut Report, label: &str, old: &str, new: &str) {
     if old != new { report.add(&[label, old, &format!("-> {}", new)]); }
 }
 
-fn changes(out: &mut Stdout, plan: &System, media: &Installation, base: &System, shipped: &Installation) {
+fn file_changes(prefix: &str, files: &[Seed], defaults: &[Seed], rows: &mut Vec<String>) {
+    for seed in defaults {
+        if !files.iter().any(|new| new.name == seed.name) {
+            rows.push(format!("  {}{} removed\n", prefix, seed.name));
+        }
+    }
+    for seed in files {
+        let kind = state(seed, defaults);
+        if kind == "default" { continue; }
+        rows.push(format!("  {}{} {}, {}\n", prefix, seed.name, kind, count(seed.text.lines().count(), "line")));
+        for (i, line) in seed.text.lines().enumerate() {
+            let number = (i + 1).to_string();
+            let mut row = String::new();
+            for _ in number.len()..6usize { row.push(' '); }
+            row.push_str(&format!("{}  {}\n", number, line));
+            rows.push(row);
+        }
+    }
+}
+
+fn changes(out: &mut Stdout, plan: &System, media: &Installation, base: &System, shipped: &Installation, previous: bool) {
     let mut report = Report::new();
+    compare(&mut report, "host name", base.hostname, plan.hostname);
     for (name, old, new) in [("reader", &base.reader, &plan.reader), ("writer", &base.writer, &plan.writer)] {
         compare(&mut report, &format!("{} program", name), old.executable, new.executable);
         compare(&mut report, &format!("{} user", name), old.user, new.user);
@@ -188,32 +240,39 @@ fn changes(out: &mut Stdout, plan: &System, media: &Installation, base: &System,
     compare(&mut report, "kernel messages", messages(shipped), messages(media));
     compare(&mut report, "restart on panic", &restart(shipped), &restart(media));
     compare(&mut report, "network", &network(base), &network(plan));
-    let files = plan.home.files();
-    let defaults = base.home.files();
-    let edited = files.iter().filter(|seed| state(seed, &defaults) != "default").count();
-    if report.rows.is_empty() && edited == 0 && plan.program.is_none() {
-        out.write(b"No changes from the defaults.\n");
-        return;
-    }
-    out.write(b"Changes from the defaults\n");
-    report.print(out);
-    if let Some(program) = &plan.program {
-        out.write(format!("  program {} added\n", program.name).as_bytes());
-    }
-    for seed in &files {
-        let kind = state(seed, &defaults);
-        if kind == "default" { continue; }
-        out.write(format!("  {} {}, {}\n", seed.name, kind,
-                          count(seed.text.lines().count(), "line")).as_bytes());
-        for (i, line) in seed.text.lines().enumerate() {
-            let number = (i + 1).to_string();
-            for _ in number.len()..6usize { out.write(b" "); }
-            out.write(format!("{}  {}\n", number, line).as_bytes());
+    let mut rows = Vec::new();
+    if let Some(old) = &base.program {
+        if !plan.program.as_ref().is_some_and(|new| new.name == old.name) {
+            rows.push(format!("  program {} removed\n", old.name));
         }
     }
+    if let Some(new) = &plan.program {
+        match &base.program {
+            Some(old) if old.name == new.name => {
+                if old.path != new.path || old.sha256 != new.sha256 || old.input != new.input {
+                    rows.push(format!("  program {} changed\n", new.name));
+                }
+            }
+            _ => rows.push(format!("  program {} added\n", new.name)),
+        }
+    }
+    file_changes("/etc/", &plan.etc, &base.etc, &mut rows);
+    file_changes("", &plan.home.files(), &base.home.files(), &mut rows);
+    if report.rows.is_empty() && rows.is_empty() {
+        if previous { out.write(b"\nThe previous system in src/previous.vva is the same.\n"); }
+        else { out.write(b"No changes from the defaults.\n"); }
+        return;
+    }
+    if previous { out.write(b"\nChanges if you return to the previous system\n"); }
+    else { out.write(b"Changes from the defaults\n"); }
+    report.print(out);
+    for row in rows { out.write(row.as_bytes()); }
 }
 
 fn describe(out: &mut Stdout, plan: &System, media: &Installation, base: &System) {
+    out.write(format!("\nSystem\n  host name   {}\n", plan.hostname).as_bytes());
+    if plan.etc.is_empty() { out.write(b"  /etc files  1, none declared\n"); }
+    else { out.write(format!("  /etc files  {}, with {} declared\n", plan.etc.len() + 1, plan.etc.len()).as_bytes()); }
     out.write(b"\nServices\n");
     let mut services = Report::new();
     for service in [&plan.reader, &plan.writer] {
@@ -248,11 +307,23 @@ pub fn main(mut out: Stdout, mut status: ExitStatus) {
     let shipped = system::media_defaults();
     let plan = system::system();
     let media = system::installation();
+    let mut saved = previous::select(system::defaults());
+    saved.storage = previous::install(system::media_defaults()).previous;
+    let old = previous::install(system::media_defaults());
     let problems = check(&plan, &media, &shipped);
+    let earlier = check(&saved, &old, &shipped);
     if !problems.rows.is_empty() {
         out.write(b"Selection refused. Nothing was built.\n");
         problems.print(&mut out);
         out.write(b"Edit src/selection.vva and run the preview again.\n");
+    }
+    if !earlier.rows.is_empty() {
+        if !problems.rows.is_empty() { out.write(b"\n"); }
+        out.write(b"Previous selection refused. Nothing was built.\n");
+        earlier.print(&mut out);
+        out.write(b"Edit src/previous.vva and run the preview again.\n");
+    }
+    if !problems.rows.is_empty() || !earlier.rows.is_empty() {
         status.set_status(1);
         return;
     }
@@ -263,6 +334,12 @@ pub fn main(mut out: Stdout, mut status: ExitStatus) {
         status.set_status(1);
         return;
     }
-    changes(&mut out, &plan, &media, &base, &shipped);
+    if let Err(reason) = saved.validate() {
+        out.write(format!("Previous selection refused, {}. Nothing was built.\n", reason).as_bytes());
+        status.set_status(1);
+        return;
+    }
+    changes(&mut out, &plan, &media, &base, &shipped, false);
     describe(&mut out, &plan, &media, &base);
+    changes(&mut out, &saved, &old, &plan, &media, true);
 }

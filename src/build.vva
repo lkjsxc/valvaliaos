@@ -136,6 +136,9 @@ impl Builder {
             plan.reader.executable, viewer.id, plan.writer.executable, editor.id, notice.id,
         );
         let mut body = Vec::new();
+        for (name, text) in plan.configuration() {
+            manifest.push_str(&format!("etc/{} {}\n", name, hex_digest(text.as_bytes())));
+        }
         if let Some(program) = &plan.program {
             let object = store::install(&mut self.store, program.name, 0o100755, supplied)?;
             manifest.push_str(&format!("program {} {} {}\n", program.name, object.id, program.input));

@@ -1,5 +1,5 @@
 use self::Data::Notes;
-use crate::profile::{profile, Profile};
+use crate::profile::{profile, Profile, Seed};
 
 pub fn defaults() -> System {
     let viewer = package("viewer");
@@ -11,6 +11,8 @@ pub fn defaults() -> System {
     System {
         reader: service(viewer.out, guest, read(Notes), change.reader),
         home: profile(),
+        hostname: "valvaliaos",
+        etc: Vec::new(),
         writer: service(editor.out, author, read_write(Notes), change.writer),
         storage: media_defaults().previous,
         network: None,
@@ -72,12 +74,14 @@ pub struct DiskLayout {
 }
 
 pub const HOME_BYTES: usize = 16384;
+pub const SAVED_OFFSET: usize = 64;
 
 impl DiskLayout {
     pub fn validate(&self) {
         assert_eq!(self.device, "sda");
         assert!(self.data > 4 && self.data + 11 <= self.home);
-        assert!(self.home + HOME_BYTES / 512 <= self.sectors);
+        assert!(self.home + HOME_BYTES / 512 <= self.data + SAVED_OFFSET);
+        assert!(self.home + SAVED_OFFSET + HOME_BYTES / 512 <= self.sectors);
     }
 }
 
@@ -85,6 +89,8 @@ pub struct System {
     pub reader: Service,
     pub writer: Service,
     pub home: Profile,
+    pub hostname: &'static str,
+    pub etc: Vec<Seed>,
     pub storage: Storage,
     pub network: Option<Network>,
     pub program: Option<Program>,
@@ -134,7 +140,7 @@ impl Program {
 
 pub fn reserved(name: &str) -> bool {
     match name {
-        "dev" | "data" | "home" | "init" | "NOTICE" | "TRAILER!!!" => true,
+        "dev" | "data" | "home" | "etc" | "init" | "NOTICE" | "TRAILER!!!" => true,
         _ => false,
     }
 }
@@ -179,7 +185,44 @@ impl Network {
     }
 }
 
+pub enum HostIssue {
+    Label, Count, Bytes, Name(usize), Reserved(usize), Duplicate(usize), Text(usize),
+}
+
 impl System {
+    pub fn host_issues(&self) -> Vec<HostIssue> {
+        let mut issues = Vec::new();
+        let label = self.hostname;
+        if label.is_empty() || label.len() > 63 || label.starts_with('-') || label.ends_with('-') ||
+           !label.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') {
+            issues.push(HostIssue::Label);
+        }
+        if self.etc.len() > crate::profile::LIMIT { issues.push(HostIssue::Count); }
+        let mut size = 0usize;
+        for (i, seed) in self.etc.iter().enumerate() {
+            if !crate::profile::valid(seed.name) {
+                issues.push(HostIssue::Name(i));
+            } else if ["hostname", "passwd", "group", "hosts", "resolv.conf", "timezone", "localtime",
+                       "locale.conf"].contains(&seed.name) {
+                issues.push(HostIssue::Reserved(i));
+            } else if self.etc[..i].iter().any(|old| old.name == seed.name) {
+                issues.push(HostIssue::Duplicate(i));
+            }
+            if !crate::profile::text(seed.text.as_bytes()) { issues.push(HostIssue::Text(i)); }
+            size += seed.text.len();
+        }
+        if size > 16384 { issues.push(HostIssue::Bytes); }
+        issues
+    }
+
+    pub fn configuration(&self) -> Vec<(&'static str, String)> {
+        let mut files = vec![("hostname", format!("{}\n", self.hostname))];
+        for seed in &self.etc {
+            files.push((seed.name, seed.text.to_string()));
+        }
+        files
+    }
+
     pub fn network_issues(&self) -> Vec<(&'static str, String)> {
         let mut issues = Vec::new();
         if let Some(net) = &self.network {
@@ -195,9 +238,13 @@ impl System {
     pub fn command(&self, boot: &Boot) -> String {
         assert!(self.network_issues().is_empty());
         let mut command = boot.command();
+        assert!(self.host_issues().is_empty());
+        command.push_str(&format!(" hostname={}", self.hostname));
         if let Some(net) = &self.network {
             let host = net.address.split_once('/').unwrap().0;
-            command.push_str(&format!(" ip={}:::255.255.255.0::eth0:off", host));
+            // Linux IP autoconfiguration would otherwise replace the early
+            // hostname with the interface address.
+            command.push_str(&format!(" ip={}:::255.255.255.0:{}:eth0:off", host, self.hostname));
         }
         command
     }
@@ -257,6 +304,12 @@ fn service<M: Access>(out: Output, owner: User, request: Grant<M>, _approved: M)
 impl System {
     pub fn validate(&self) -> Result<(), &'static str> {
         self.home.validate()?;
+        for issue in self.host_issues() {
+            match issue {
+                HostIssue::Label => return Err("hostname"),
+                _ => return Err("etc"),
+            }
+        }
         if let Some(program) = &self.program {
             if !program.issues(self).is_empty() { return Err("invalid service"); }
         }

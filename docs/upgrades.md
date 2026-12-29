@@ -20,7 +20,8 @@ without losing that write.
 
 ## The ten starts
 
-The check starts the installed disk, or a copy of it, ten times. The boot loader chooses the version from the disk.
+The check starts the installed disk, or a copy of it, ten times for this test. The boot loader
+chooses the version from the disk. Three more starts test the [previous system](rollback.html).
 
 1. The original editor writes to the disk, reads back its change and
    exits. The four single-byte records now read `1a0Z`. The test saves

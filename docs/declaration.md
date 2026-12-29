@@ -1,13 +1,13 @@
 ---
 title: Declare a ValvaliaOS system
-description: Change the services, home and boot settings, preview the result and install it
+description: Change the host name, files, services and boot settings, preview the result and install it
 ---
 
 # Declare a ValvaliaOS system
 
-One valvalia description covers the services, their users and file access,
-the author's home files, the kernel options, the disk layout and the two
-installed generations. The builder, installer and init all compile the same
+One valvalia description covers the host name, the files in `/etc`, the
+services with their users and file access, the author's home files, the
+kernel options and the disk layout. The builder, installer and init all compile the same
 description. ValvaliaOS runs in QEMU only for now.
 
 - [System defaults](https://github.com/lkjsxc/valvaliaos/blob/main/src/system.vva)
@@ -17,6 +17,8 @@ description. ValvaliaOS runs in QEMU only for now.
 - [Your selection](https://github.com/lkjsxc/valvaliaos/blob/main/src/selection.vva)
   receives those defaults and returns the system to build. This is the
   only file you need to edit.
+- [The previous selection](https://github.com/lkjsxc/valvaliaos/blob/main/src/previous.vva)
+  is installed next to it, so that you can [return to it](rollback.html).
 
 ## Change the system
 
@@ -73,8 +75,9 @@ Changes from the defaults
      1  Type services to see the declared access.
 ```
 
-The rest lists all services, home files and installation settings. The
-comparison is with the shipped defaults. It does not read an installed disk.
+The rest lists the whole system. The last part shows what changes if you
+[return to the previous system](rollback.html). The preview compares
+declarations only. It does not read an installed disk.
 
 ## Build and install it
 
@@ -84,7 +87,8 @@ comparison is with the shipped defaults. It does not read an installed disk.
 
 The check builds the ISO twice and compares the two. It installs each on its
 own blank virtual disk, compares the disks, boots both and reads back every
-declared home file. It then keeps the ISO under the name you gave, which must
+declared home file. It also starts the previous system and returns to the
+current one. It then keeps the ISO under the name you gave, which must
 be new. To install it on your own virtual disk, follow the
 [installation guide](install.html#install-on-a-fresh-disk) with this file name.
 
@@ -93,9 +97,16 @@ apply it to an installed system yet.
 
 ## What you can declare
 
-You can change the program names, users and access of the two services, the console
-settings, the home files and two boot settings. [Declaration fields](fields.html)
-lists each field with its rules.
+| Subject | What you set |
+|---|---|
+| [Host name and `/etc`](host.html) | The Linux host name and up to 32 configuration files |
+| [Services](fields.html#services) | Program names, users and access of the two services |
+| [Home](fields.html#home) | Console settings and your own files |
+| [Boot](fields.html#boot) | Kernel messages and the restart after a kernel panic |
+| [Network](network.html) | Address, service and port for the test network |
+| [Program](program.html) | One static Linux program with its digest and input |
+
+[Declaration fields](fields.html) lists each field with its rules.
 
 ## When a selection is refused
 
@@ -123,6 +134,9 @@ Selection refused. Nothing was built.
   boot.panic_seconds  Use 0 to 600.
 Edit src/selection.vva and run the preview again.
 ```
+
+A mistake in `src/previous.vva` is reported in the same way, under
+`Previous selection refused. Nothing was built.`
 
 ## Return to the defaults
 

@@ -4,14 +4,14 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 4,515 lines of valvalia, 159 of x86 assembly and
+The source contains 4,990 lines of valvalia, 174 of x86 assembly and
 26 of Bash, and we exclude the BIOS loader and test launcher from
 GitHub’s chart because it does not yet recognize valvalia.
 
 [The declaration](src/system.vva) names two packages, two users and the
 access each service requests to a shared note. The viewer can read the
 note. The editor can also replace it. The same declaration specifies the
-installer, BIOS loader, disk layout, two generations and an imported
+installer, BIOS loader, disk layout, the current and previous systems and an imported
 [home profile](src/profile.vva).
 
 [Install in QEMU](https://lkjsxc.github.io/valvaliaos/install.html)
@@ -21,10 +21,11 @@ setting, the design and [what is not proven](https://lkjsxc.github.io/valvaliaos
 
 ## Declare a system
 
-Edit [one file](src/selection.vva) to change the services, their users and
-access, the home files and the boot settings. The rest comes from the
-[system](src/system.vva) and [home](src/profile.vva) defaults. The
-[example](examples/selection.vva) changes a service, the home and a boot setting.
+Edit [one file](src/selection.vva) to change the host name, files in `/etc`,
+the services with their users and access, the home files, the network and the
+boot settings. The rest comes from the [system](src/system.vva) and
+[home](src/profile.vva) defaults. The [example](examples/selection.vva)
+changes a service, the home and a boot setting.
 
 After [setting up the compiler](#reproduce-the-test), preview the selection.
 
@@ -36,6 +37,11 @@ The preview lists every change from the defaults, or every reason the
 selection is refused. It cannot write files. The
 [guide](https://lkjsxc.github.io/valvaliaos/declaration.html) covers all
 fields. A new selection needs a new installation on a blank disk.
+
+The disk also holds the [previous selection](src/previous.vva). Type
+`boot previous` in the console to
+[return to it](https://lkjsxc.github.io/valvaliaos/rollback.html) and
+`boot current` to come back. Each system keeps its own saved home edits.
 
 ## Work on the console
 
@@ -85,8 +91,8 @@ archive with the compiler's execute permission removed. It also checks
 that a damaged executable, a damaged recipe reference and a missing
 executable each stop the build before any archive is written.
 
-The [media builder](src/media.vva) packs the Linux kernel and both
-generations into a disk image. It puts that image and the
+The [media builder](src/media.vva) packs the Linux kernel and all three
+archives into a disk image. It puts that image and the
 [installer](src/install.vva) in a new initramfs and writes an
 [ISO 9660 CD](src/iso.vva). The CD and disk share a small
 [BIOS loader](src/bios.s) written in x86 assembly.
@@ -174,7 +180,7 @@ export VALVALIA_KERNEL="/boot/vmlinuz-$(uname -r)"
 Use `./check --iso target/installer.iso` to keep the tested ISO in a new
 file. Set `VALVALIA_QEMU` to select another QEMU executable. The per-boot timeout
 defaults to 180 seconds. Set `VALVALIA_BOOT_TIMEOUT` to allow more time.
-The default check ends with `2/2 interruptions, 10/10 disk boots`.
+The default check ends with `2/2 interruptions, 13/13 disk boots`.
 For a custom service or home selection, the check instead boots both
 installations and reads back every declared file. A one-line prompt
 override alone still runs the full default test.
@@ -182,6 +188,6 @@ override alone still runs the full default test.
 ## Not yet
 
 - Recipes for external packages or a shared store
-- General rollback across multiple writes or arbitrary migrations
+- Return to more than one previous system, and arbitrary data migrations
 - UEFI or real hardware
 - A graphical interface

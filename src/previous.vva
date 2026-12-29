@@ -1,0 +1,11 @@
+// Local choices. Return the imported defaults or use a struct update.
+use crate::system::{System, Installation};
+use crate::profile::{Profile, Seed};
+
+pub fn select(mut defaults: System) -> System {
+    defaults
+}
+
+pub fn install(defaults: Installation) -> Installation {
+    defaults
+}

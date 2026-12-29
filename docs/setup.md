@@ -46,7 +46,7 @@ export VALVALIA_KERNEL="/boot/vmlinuz-$(uname -r)"
 ./check
 ```
 
-A successful check ends with `2/2 interruptions, 10/10 disk boots`. On every boot
+A successful check ends with `2/2 interruptions, 13/13 disk boots`. On every boot
 from disk it looks for these lines in order.
 
 ```text

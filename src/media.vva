@@ -1,6 +1,7 @@
 // Build the nested disk image, installer initramfs and no-emulation boot CD.
 // The same BIOS code loads each. Only the block geometry and payload differ.
 mod selection;
+mod previous;
 mod system;
 mod profile;
 mod pack;
@@ -17,7 +18,7 @@ fn append(bytes: &mut Vec<u8>, payload: &[u8]) {
     bytes.extend_from_slice(&[0u8; CHUNK][..padding]);
 }
 
-fn boot_image(loader: &[u8], kernel: &[u8], first: &[u8], second: &[u8], cd: bool) -> Vec<u8> {
+fn boot_image(loader: &[u8], kernel: &[u8], first: &[u8], second: &[u8], third: &[u8], cd: bool) -> Vec<u8> {
     assert_eq!(loader.len(), 2048usize);
     assert!(kernel.len() >= 1024 && &kernel[514..518] == b"HdrS");
     let version = u16::from_le_bytes([kernel[518], kernel[519]]);
@@ -28,7 +29,7 @@ fn boot_image(loader: &[u8], kernel: &[u8], first: &[u8], second: &[u8], cd: boo
     let count = chunks(kernel.len() - split);
     assert!(0x100000 + count * CHUNK <= INITRD);
     let limit = u32::from_le_bytes([kernel[556], kernel[557], kernel[558], kernel[559]]);
-    for size in [first.len(), second.len()] {
+    for size in [first.len(), second.len(), third.len()] {
         assert!(INITRD + chunks(size) * CHUNK <= 0x10000000);
         assert!(INITRD + chunks(size) * CHUNK <= limit as usize + 1);
     }
@@ -38,7 +39,7 @@ fn boot_image(loader: &[u8], kernel: &[u8], first: &[u8], second: &[u8], cd: boo
     let start = if cd { iso::BOOT + 1 } else { 4usize };
     bytes[440..442].copy_from_slice(&blocks.to_le_bytes());
     let mut pos = 1024usize;
-    for value in [start, count, first.len(), second.len()] {
+    for value in [start, count, first.len(), second.len(), third.len()] {
         bytes[pos..pos + 4].copy_from_slice(&(value as u32).to_le_bytes());
         pos += 4;
     }
@@ -46,6 +47,7 @@ fn boot_image(loader: &[u8], kernel: &[u8], first: &[u8], second: &[u8], cd: boo
     append(&mut bytes, &kernel[split..]);
     append(&mut bytes, first);
     append(&mut bytes, second);
+    append(&mut bytes, third);
     bytes
 }
 
@@ -63,16 +65,21 @@ pub fn main(mut files: ReadDirectory, mut out: Stdout) {
     let command = system::system().command(&plan.boot);
     assert!(command.len() < 256 && loader[1792..] == [0u8; 256]);
     loader[1792..1792 + command.len()].copy_from_slice(command.as_bytes());
+    let saved = previous::select(system::defaults()).command(&previous::install(system::media_defaults()).boot);
+    assert!(saved.len() < 256 && loader[160..416] == [0u8; 256]);
+    loader[160..160 + saved.len()].copy_from_slice(saved.as_bytes());
     let kernel = read(&mut files, "kernel");
     let previous = read(&mut files, "previous");
     let upgrade = read(&mut files, "upgrade");
-    let disk = boot_image(&loader, &kernel, &previous, &upgrade, false);
+    let fallback = read(&mut files, "saved");
+    let disk = boot_image(&loader, &kernel, &previous, &upgrade, &fallback, false);
     assert!(disk.len() <= plan.disk.data * 512);
     let notice = read(&mut files, "NOTICE");
     let installer = pack::installer(&read(&mut files, "installer"), &disk, &notice);
     loader[1792..2048].copy_from_slice(&[0u8; 256]);
+    loader[160..416].copy_from_slice(&[0u8; 256]);
     let install = plan.boot.command();
     loader[1792..1792 + install.len()].copy_from_slice(install.as_bytes());
-    let boot = boot_image(&loader, &kernel, &installer, b"", true);
+    let boot = boot_image(&loader, &kernel, &installer, b"", b"", true);
     iso::write(&mut out, &boot, &notice);
 }
