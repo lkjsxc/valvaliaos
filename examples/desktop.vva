@@ -1,0 +1,20 @@
+// Choose this selection with ./plasma --example.
+// Press Ctrl+Space to switch between the US keyboard and Japanese.
+use crate::system::{System, Installation, Font, InputMethod, Login, Shell};
+use crate::profile::Seed;
+
+pub fn select(mut defaults: System) -> System {
+    defaults.plasma.login = Login::Automatic;
+    defaults.plasma.shell = Shell::Bash;
+    defaults.plasma.font = Font::NotoSans;
+    defaults.plasma.fixed_font = Font::Hack;
+    defaults.plasma.input = InputMethod::Anthy;
+    defaults.plasma.dotfiles = vec![
+        Seed { name: ".bashrc", text: include_str!("desktop/bashrc") },
+        Seed { name: ".aliases", text: include_str!("desktop/aliases") },
+        Seed { name: ".inputrc", text: include_str!("desktop/inputrc") },
+    ];
+    defaults
+}
+
+pub fn install(defaults: Installation) -> Installation { defaults }

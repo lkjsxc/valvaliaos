@@ -1,0 +1,5 @@
+export EDITOR=vi
+HISTCONTROL=ignoreboth
+shopt -s histappend checkwinsize
+PS1='\[\e[36m\]\w\[\e[0m\] \$ '
+. "$HOME/.aliases"
