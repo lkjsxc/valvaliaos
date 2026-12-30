@@ -17,7 +17,7 @@ for n in $(seq 150); do
         echo "session KDE font $(kreadconfig6 --file kdeglobals --group General --key font --default default)"
         echo "session KDE fixed $(kreadconfig6 --file kdeglobals --group General --key fixed --default default)"
         if pidof fcitx5 >/dev/null; then
-            echo "session input $(fcitx5-remote -n)"
+            echo "session input group $(fcitx5-remote --check -q)"
         else echo 'session input keyboard'; fi
         awk '$2 == "/usr" { print "session programs", $3, $4 }' /proc/mounts
         if [ -e /sys/class/net/eth0 ]; then
