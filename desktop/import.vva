@@ -11,21 +11,23 @@ fn run(world: &mut World) -> Result<(), &'static str> {
     let listing = args[0].as_slice() == b"list";
     let services = args[0].as_slice() == b"services";
     assert!(listing || services || args[0].as_slice() == b"import");
-    let plan = selection::desktop();
+    let plan = selection::machine(false).desktop;
+    let saved = selection::machine(true).desktop;
     let installed = selection::installed();
     let mode = if installed { "installed" } else { "standalone" };
-    if args[1].as_slice() != mode.as_bytes() || (installed && !plan.includes("plasma")) {
+    if args[1].as_slice() != mode.as_bytes() || (installed && (!plan.includes("plasma") || !saved.includes("plasma"))) {
         return Err("invalid desktop build mode");
     }
-    let issues = plan.issues();
+    let mut issues = plan.issues();
+    if installed { for issue in saved.issues() { issues.push(issue); } }
     if !issues.is_empty() {
         for field in issues { world.stderr().write(format!("{}\n", field).as_bytes()); }
         return Err("invalid declaration");
     }
     let mut out = world.stdout();
     if services {
-        if plan.includes("audio") { out.write(b"pipewire\n"); }
-        if plan.includes("documents") { out.write(b"document_portal\n"); }
+        if plan.includes("audio") || saved.includes("audio") { out.write(b"pipewire\n"); }
+        if plan.includes("documents") || saved.includes("documents") { out.write(b"document_portal\n"); }
         return Ok(());
     }
     let mut inputs = world.directory("inputs").unwrap();
@@ -38,7 +40,7 @@ fn run(world: &mut World) -> Result<(), &'static str> {
         assert_eq!(fields.len(), 6usize);
         if fields[0] == "installed" {
             if !installed { continue; }
-        } else if !plan.includes(fields[0]) { continue; }
+        } else if !plan.includes(fields[0]) && !saved.includes(fields[0]) { continue; }
         let name = format!("{}-{}.apk", fields[1], fields[2]);
         assert!(fields[5].ends_with(&name));
         if listing {

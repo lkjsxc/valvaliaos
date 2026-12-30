@@ -3,6 +3,14 @@ pub enum Session { Shell, Cage, KWin, Plasma }
 pub enum Seat { None, Seatd, Elogind }
 pub enum Program { Jq }
 
+pub struct Machine {
+    pub desktop: Desktop,
+    pub hostname: &'static str,
+    pub address: &'static str,
+    pub gateway: &'static str,
+    pub nameservers: Vec<&'static str>,
+}
+
 pub struct Desktop {
     pub session: Session,
     pub seat: Seat,

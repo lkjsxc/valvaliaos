@@ -10,6 +10,11 @@ for n in $(seq 150); do
                 echo "session process $proc $pid uid=$(awk '/^Uid:/{print $2}' "/proc/$pid/status")"
             done
         done
+        echo "session host $(hostname)"
+        awk '$2 == "/usr" { print "session programs", $3, $4 }' /proc/mounts
+        if [ -e /sys/class/net/eth0 ]; then
+            ip -4 -o address show dev eth0 | awk '{print "session eth0", $4}'
+        else echo 'session eth0 absent'; fi
         loginctl show-session "$XDG_SESSION_ID" -p Active -p State -p Type -p Name
         dbus-send --session --print-reply --dest=org.freedesktop.DBus \
             /org/freedesktop/DBus org.freedesktop.DBus.ListNames

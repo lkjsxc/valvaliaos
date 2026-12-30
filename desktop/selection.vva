@@ -12,7 +12,9 @@ pub fn desktop() -> Desktop {
 }
 
 pub fn installed() -> bool { false }
-pub fn hostname() -> &'static str { "valvalia" }
-pub fn address() -> &'static str { "off" }
-pub fn gateway() -> &'static str { "" }
-pub fn nameservers() -> Vec<&'static str> { Vec::new() }
+pub fn machine(previous: bool) -> crate::system::Machine {
+    crate::system::Machine {
+        desktop: desktop(), hostname: "valvalia",
+        address: "off", gateway: "", nameservers: Vec::new(),
+    }
+}

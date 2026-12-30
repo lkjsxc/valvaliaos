@@ -86,6 +86,8 @@ if [[ -x root/usr/bin/kwin_wayland ]]; then
             # Restore only this APK permission in the guest, never on the host.
             test -x root/usr/bin/fusermount3
             permissions=(-p 'bin/fusermount3 m 4755 0 0')
+            # Install the bus entry at boot only for the selected service.
+            mv root/usr/share/dbus-1/services/org.freedesktop.portal.Documents.service root/etc/
         else
             unlink root/usr/share/dbus-1/services/org.freedesktop.portal.Documents.service
         fi

@@ -1,13 +1,13 @@
-// Generate the installed build's input, leaving the standalone input alone.
+// Generate both runtime selections. They share the installed kernel and packages.
 mod selection;
+mod previous;
 mod system;
 mod profile;
 mod graphical;
 use system::Address;
 
-pub fn main(mut out: Stdout) {
-    let plan = system::system();
-    graphical::check(&plan).unwrap();
+fn emit(out: &mut Stdout, plan: &system::System, name: &str) {
+    graphical::check(plan).unwrap();
     let desktop = graphical::desktop();
     desktop.validate();
     let programs = if desktop.jq { "Program::Jq" } else { "" };
@@ -26,14 +26,19 @@ pub fn main(mut out: Stdout) {
     }
     // The account, DNS, address and hostname validators restrict every
     // interpolated string to its field's ASCII alphabet.
-    out.write(b"use crate::system::{Desktop, Session, Seat, Program};\n\n");
-    out.write(b"pub fn desktop() -> Desktop {\n    Desktop {\n");
+    out.write(format!("fn {}() -> Machine {{\n    let desktop = Desktop {{\n", name).as_bytes());
     out.write(b"        session: Session::Plasma,\n        seat: Seat::Elogind,\n");
     out.write(format!("        user: \"{}\",\n        programs: vec![{}],\n", plan.writer.user, programs).as_bytes());
     out.write(format!("        pipewire: {},\n        document_portal: {},\n", plan.plasma.pipewire, plan.plasma.document_portal).as_bytes());
-    out.write(b"    }\n}\n\npub fn installed() -> bool { true }\n");
-    out.write(format!("pub fn hostname() -> &'static str {{ \"{}\" }}\n", plan.hostname).as_bytes());
-    out.write(format!("pub fn address() -> &'static str {{ \"{}\" }}\n", address).as_bytes());
-    out.write(format!("pub fn gateway() -> &'static str {{ \"{}\" }}\n", gateway).as_bytes());
-    out.write(format!("pub fn nameservers() -> Vec<&'static str> {{ vec![{}] }}\n", nameservers.join(", ")).as_bytes());
+    out.write(b"    };\n    Machine {\n        desktop,\n");
+    out.write(format!("        hostname: \"{}\",\n        address: \"{}\",\n", plan.hostname, address).as_bytes());
+    out.write(format!("        gateway: \"{}\",\n        nameservers: vec![{}],\n", gateway, nameservers.join(", ")).as_bytes());
+    out.write(b"    }\n}\n\n");
+}
+
+pub fn main(mut out: Stdout) {
+    out.write(b"use crate::system::{Desktop, Machine, Session, Seat, Program};\n\n");
+    emit(&mut out, &system::system(), "current");
+    emit(&mut out, &previous::select(system::defaults()), "saved");
+    out.write(b"pub fn installed() -> bool { true }\npub fn machine(previous: bool) -> Machine {\n    if previous { saved() } else { current() }\n}\n");
 }

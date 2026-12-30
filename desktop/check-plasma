@@ -7,9 +7,16 @@ here=$(dirname -- "$0")
 total=26
 case $# in
     1) boot=("$here/run" "$image" --monitor) ;;
-    3)
+    3|4)
         [[ $2 == --installed ]]
-        boot=("$here/run-installed" "$3" --monitor "$image")
+        choice=current
+        option=()
+        if [[ $# == 4 ]]; then
+            [[ $4 == --previous ]]
+            choice=previous
+            option=(--previous)
+        fi
+        boot=("$here/run-installed" "${option[@]}" "$3" --monitor "$image")
         total=29
         rm -f -- "$image/login.ppm"
         ;;
@@ -66,7 +73,7 @@ login_guest() {
     printf 'sendkey ret 90\n'
 }
 {
-    if [[ $# == 3 ]]; then login_guest; fi
+    if [[ $total == 29 ]]; then login_guest; fi
     for ((i=0; i<470; i++)); do
         if grep -q "^session logout check complete" "$log"; then
             echo "returned to login before the session probe" >&2
@@ -112,7 +119,8 @@ login_guest() {
     printf 'quit\n'
     (( latest >= samples + 2 )) || { echo "missing final plasmashell samples" >&2; exit 1; }
 } | timeout 900 "${boot[@]}" > "$image/monitor.log" 2>&1
-if [[ $# == 3 ]]; then
+if [[ $total == 29 ]]; then
+    grep -Ex -m1 "valvalia: desktop settings $choice"$'\r?' "$log"
     user=$(login_name)
     [[ -n $user ]]
     (( n+=1 ))

@@ -1,8 +1,10 @@
 #!/bin/bash
 # Use a disk made with the installer's test flag (valvalia.trace=1).
 set -euo pipefail
+choice=()
+if [[ ${1:-} == --previous ]]; then choice=(--previous); shift; fi
 [[ $# == 2 && -f $2 ]]
 mkdir -p -- "$1"
 here=$(dirname -- "$0")
-"$here/check-plasma" "$1" --installed "$2"
+"$here/check-plasma" "$1" --installed "$2" "${choice[@]}"
 "$here/check-services" "$1"

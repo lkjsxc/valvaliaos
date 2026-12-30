@@ -38,6 +38,9 @@ pub fn main(mut files: ReadDirectory, mut out: Stdout) {
     let init = read(&mut files, "initramfs");
     assert!(kernel.len() + init.len() <= 124 * 1024 * 1024 && !init.is_empty());
     let mut disk = boot::boot_image(&loader, &app, &kernel, &init, b"", b"", false);
+    // Distinguish disks that understand --previous from earlier releases.
+    assert!(disk[416..432] == [0u8; 16]);
+    disk[416..432].copy_from_slice(b"VVA-PLASMA-DUAL1");
     disk[446..510].copy_from_slice(&desktop.partitions());
     let length = disk.len();
     efi::partition(&mut disk[478..494], length);

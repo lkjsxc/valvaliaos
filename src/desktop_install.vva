@@ -77,7 +77,7 @@ fn install(world: &mut World, out: &mut Stdout) -> Result<(), &'static str> {
                 if sector == 0 {
                     boot.copy_from_slice(&block[..512]);
                     if boot[510] != 0x55 || boot[511] != 0xaa ||
-                       boot[446..510] != partitions { return Err("boot signature"); }
+                       &boot[416..432] != b"VVA-PLASMA-DUAL1" || boot[446..510] != partitions { return Err("boot signature"); }
                     skip = 512;
                 } else if &block[..4] != b"hsqs" { return Err("image data"); }
             }

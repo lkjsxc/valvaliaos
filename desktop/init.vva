@@ -1,22 +1,29 @@
 mod system;
 mod selection;
 
-fn launch(world: &mut World, command: &str, name: &str) -> Child {
+fn launch(world: &mut World, command: &str, machine: &system::Machine) -> Child {
     let shell = world.open_executable("/usr/bin/dash").unwrap();
     let mut script = "exec </dev/console >/dev/console 2>&1\nset -e\nexport PATH=/usr/bin:/bin:/usr/sbin:/sbin\n".to_string();
     if selection::installed() { script.push_str("installed=yes\n"); }
     else { script.push_str("installed=no\n"); }
     script.push_str(command);
-    let args = vec![b"-c".to_vec(), script.as_bytes().to_vec(), b"session".to_vec(), name.as_bytes().to_vec(),
-                    selection::hostname().as_bytes().to_vec(), selection::address().as_bytes().to_vec(),
-                    selection::gateway().as_bytes().to_vec(), selection::nameservers().join(" ").as_bytes().to_vec()];
+    let args = vec![b"-c".to_vec(), script.as_bytes().to_vec(), b"session".to_vec(), machine.desktop.user.as_bytes().to_vec(),
+                    machine.hostname.as_bytes().to_vec(), machine.address.as_bytes().to_vec(),
+                    machine.gateway.as_bytes().to_vec(), machine.nameservers.join(" ").as_bytes().to_vec()];
     let sink = world.temporary_file().unwrap();
     world.process().spawn_file(&shell, &args, &sink, &sink, &sink, &sink).unwrap()
 }
 
-fn session(world: &mut World, plan: &system::Desktop) -> i64 {
-    let mut startup = "busybox mount -t proc proc /proc\n".to_string();
+fn session(world: &mut World, machine: &system::Machine) -> i64 {
+    let plan = &machine.desktop;
+    let mut startup = String::new();
+    if !selection::installed() { startup.push_str("/bin/busybox mount -t proc proc /proc\n"); }
     if plan.includes("kwin") {
+        if !selection::installed() {
+            startup.push_str("/bin/busybox mount -t sysfs sysfs /sys\n/bin/busybox mount -t devtmpfs devtmpfs /dev\n");
+        }
+        if plan.document_portal { startup.push_str("options=ro\n"); }
+        else { startup.push_str("options=ro,nosuid\n"); }
         startup.push_str(include_str!("early.sh"));
     } else {
         startup.push_str("/bin/busybox --install -s\n");
@@ -27,7 +34,7 @@ fn session(world: &mut World, plan: &system::Desktop) -> i64 {
     match plan.session {
         system::Session::Shell => {
             startup.push_str("exec /usr/bin/dash -i\n");
-            let mut child = launch(world, &startup, plan.user);
+            let mut child = launch(world, &startup, machine);
             child.wait().unwrap()
         }
         _ => {
@@ -42,7 +49,10 @@ fn session(world: &mut World, plan: &system::Desktop) -> i64 {
                 let enabled = |yes: bool| if yes { "yes" } else { "no" };
                 let audio = enabled(plan.pipewire);
                 let documents = enabled(plan.document_portal);
-                if plan.document_portal { startup.push_str("/sbin/modprobe fuse\n"); }
+                if plan.document_portal {
+                    startup.push_str("/sbin/modprobe fuse\nmkdir -p /run/share/dbus-1/services\n");
+                    startup.push_str("cp /etc/org.freedesktop.portal.Documents.service /run/share/dbus-1/services/\n");
+                }
                 startup.push_str(&format!("echo 'valvalia: plasma pipewire={} documents={}'\n", audio, documents));
                 startup.push_str("cat >/etc/start-plasma <<'SESSION'\n");
                 startup.push_str(&format!("pipewire={}\ndocuments={}\n", audio, documents));
@@ -51,18 +61,18 @@ fn session(world: &mut World, plan: &system::Desktop) -> i64 {
                 startup.push_str(include_str!("trace-plasma.sh"));
                 startup.push_str("PROBE\nfi\n");
             }
-            let mut devices = launch(world, &startup, plan.user);
+            let mut devices = launch(world, &startup, machine);
             let code = devices.wait().unwrap();
             if code != 0 { return code; }
             let mut seat = match plan.seat {
-                system::Seat::Seatd => launch(world, "exec seatd -g video", plan.user),
+                system::Seat::Seatd => launch(world, "exec seatd -g video", machine),
                 system::Seat::None => panic!("missing seat"),
-                system::Seat::Elogind => launch(world, "exec /usr/libexec/elogind/elogind", plan.user),
+                system::Seat::Elogind => launch(world, "exec /usr/libexec/elogind/elogind", machine),
             };
             let mut client = match plan.session {
-                system::Session::Cage => launch(world, include_str!("cage.sh"), plan.user),
-                system::Session::KWin => launch(world, &format!("set -- \"$1\" kwin\n{}", include_str!("login.sh")), plan.user),
-                system::Session::Plasma => launch(world, &format!("set -- \"$1\" plasma\n{}", include_str!("login.sh")), plan.user),
+                system::Session::Cage => launch(world, include_str!("cage.sh"), machine),
+                system::Session::KWin => launch(world, &format!("set -- \"$1\" kwin\n{}", include_str!("login.sh")), machine),
+                system::Session::Plasma => launch(world, &format!("set -- \"$1\" plasma\n{}", include_str!("login.sh")), machine),
                 system::Session::Shell => panic!("missing session"),
             };
             let result = client.wait().unwrap();
@@ -80,9 +90,20 @@ pub fn main(mut world: World) {
     assert_eq!(stop.target().unwrap(), 1u32);
     let mut serial = world.stdout();
     serial.write(b"valvalia: desktop init pid 1\n");
-    let plan = selection::desktop();
-    assert!(plan.issues().is_empty());
-    let code = session(&mut world, &plan);
+    let mut machine = selection::machine(false);
+    if selection::installed() {
+        let mut choice = launch(&mut world, include_str!("choose.sh"), &machine);
+        match choice.wait().unwrap() {
+            0 => serial.write(b"valvalia: desktop settings current\n"),
+            42 => {
+                machine = selection::machine(true);
+                serial.write(b"valvalia: desktop settings previous\n");
+            }
+            _ => panic!("desktop selection failed"),
+        }
+    }
+    assert!(machine.desktop.issues().is_empty());
+    let code = session(&mut world, &machine);
     serial.write(format!("valvalia: session exit {}\n", code).as_bytes());
     let mut clock = world.clock();
     let mut events = world.readiness().unwrap();
