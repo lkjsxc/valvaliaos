@@ -1,6 +1,7 @@
 // The shell gives this executable its own empty directory and absolute
 // tool paths. No other checkout supplies a compiler, guest or disk.
 mod guest;
+mod power;
 mod recovery;
 mod verify_store;
 mod verify_history;
@@ -152,8 +153,9 @@ pub fn main(mut world: World) {
     let mut args = Vec::new();
     for arg in world.args() { args.push(string(arg)); }
     let mut out = world.stdout();
-    if args.len() != 9 && (args.len() != 11 || args[9] != "--iso") {
-        out.write(b"Usage: ./check [--iso NEW_FILE]\n");
+    let power = args.len() == 10 && args[9] == "--power";
+    if args.len() != 9 && !power && (args.len() != 11 || args[9] != "--iso") {
+        out.write(b"Usage: ./check [--iso NEW_FILE | --power]\n");
         world.set_exit_status(1);
         return;
     }
@@ -171,6 +173,11 @@ pub fn main(mut world: World) {
         return;
     }
     let (mut selection, mut saved) = plans::verify(&mut rig, &preview.output);
+    if power && !selection.standard {
+        rig.out.write(b"The power test needs the default services and home files. Restore src/selection.vva first.\n");
+        rig.world.set_exit_status(1);
+        return;
+    }
     let program = match (selection.programs.as_slice(), saved.programs.as_slice()) {
         ([app], []) | ([], [app]) => app.name.clone(),
         _ => String::new(),

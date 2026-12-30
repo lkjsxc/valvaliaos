@@ -1,6 +1,6 @@
 // Reconstruct every disk byte independently. Services and the console
 // are the only writers on the installed disk. Damage only separate copies.
-use crate::{guest::boot, plans::Selection, read, write, Rig};
+use crate::{guest::boot, plans::Selection, power, read, write, Rig};
 use std::sha256::{digest, hex_digest};
 
 const DATA: usize = 63488 * 512;
@@ -267,11 +267,57 @@ valvaliaos> ";
     compare(rig, DISK, image);
 }
 
+// Stop a fresh copy before each write of the upgrade. Each expected
+// disk starts with the same edited home and queued version 2 boot.
+fn interruptions(rig: &mut Rig, source: &[u8]) {
+    let data = DATA / 512;
+    let destinations = [1usize, data + 6, data + 7, data + 8, data + 9, data + 1,
+                        data + 2, data + 3, data + 4, data + 5, data + 1, data + 10, data + 4, data + 1];
+    for (i, &destination) in destinations.iter().enumerate() {
+        let step = i + 1;
+        let mut expected = source.to_vec();
+        write(&mut rig.work, COPY, source);
+        power::stop(rig, COPY, step, destination, MIDPOINT);
+        let phase = if step <= 6 { b'1' } else if step <= 11 { b'M' } else { b'2' };
+        let staged = if step == 14 { b"1a1Z" } else { b"1a0Z" };
+        let next = if step == 1 { 2u8 } else { 1u8 };
+        values(&mut expected, phase, staged, step.saturating_sub(7).min(4), next);
+        for j in 0usize..step.saturating_sub(2).min(4) {
+            sector(&mut expected, 6 + j, [b'1', j as u8, b'=', b"1a0Z"[j]]);
+        }
+        if step >= 13 { sector(&mut expected, 10, [b'1', 2, b'=', b'1']); }
+        compare(rig, COPY, &expected);
+        if next == 2 {
+            // The selector was still 2. The next boot retries the upgrade.
+            boot(rig, COPY, false, &[(MIDPOINT.to_string(), "y\n")],
+                 "valvalia: v2 editor acknowledged and stopped\nvalvalia: v2 records 1a1Z\n", false);
+            for j in 0usize..4 {
+                sector(&mut expected, 6 + j, [b'1', j as u8, b'=', b"1a0Z"[j]]);
+            }
+            values(&mut expected, b'A', b"1a1Z", 4, 1);
+            sector(&mut expected, 10, [b'1', 2, b'=', b'1']);
+            compare(rig, COPY, &expected);
+        }
+        let restored = if next == 2 { "valvalia: v1 restored snapshot and replayed write\n" }
+                       else if phase == b'1' { "" } else { "valvalia: v1 restored snapshot\n" };
+        let records = if next == 2 { "1a1Z" } else { "1a0Z" };
+        let report = format!("{}valvalia: v1 records {}\n{}{}{}{}author> ",
+                             restored, records, UPGRADE, GREETING, WARNING, RETURNING);
+        boot(rig, COPY, false, &[(report, "cat todo\n")], &format!("{}author> ", TODO), false);
+        values(&mut expected, b'1', records.as_bytes(), 0, 1);
+        compare(rig, COPY, &expected);
+        rig.out.write(format!("recovered after interruption {}/14\n", step).as_bytes());
+    }
+    compare(rig, DISK, source);
+    rig.out.write(b"Power check complete, 14/14 interrupted writes, 14/14 recoveries, 29/29 additional disk boots\n");
+}
+
 fn standard(rig: &mut Rig, mut image: Vec<u8>, prompt: &str) -> Vec<u8> {
     edit(rig, prompt);
     edited(&mut image);
     values(&mut image, b'1', b"1a0Z", 0, 2);
     compare(rig, DISK, &image);
+    if rig.args.len() == 10 { interruptions(rig, &image); }
     boot(rig, DISK, false, &[], MIDPOINT, true);
     for i in 0usize..4 { sector(&mut image, 6 + i, [b'1', i as u8, b'=', b"1a0Z"[i]]); }
     values(&mut image, b'M', b"1a0Z", 2, 1);

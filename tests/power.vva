@@ -1,0 +1,33 @@
+// Ask QEMU to stop on a specified disk write, before it reports an error
+// to the guest. Only kill the QEMU process after it confirms that stop.
+use crate::{guest, write, Rig};
+
+fn rules(step: usize, sector: usize) -> String {
+    let mut text = String::new();
+    for i in 1usize..step {
+        text.push_str(&format!("[set-state]\nevent = \"write_aio\"\nstate = \"{}\"\nnew_state = \"{}\"\n\n", i, i + 1));
+    }
+    text.push_str(&format!("[inject-error]\nevent = \"write_aio\"\nstate = \"{}\"\nsector = \"{}\"\n", step, sector));
+    text.push_str("errno = \"5\"\nonce = \"on\"\n");
+    text
+}
+
+pub fn stop(rig: &mut Rig, disk: &str, step: usize, sector: usize, midpoint: &str) {
+    let timeout = rig.args[4].parse::<usize>().unwrap();
+    write(&mut rig.work, "cut.cfg", rules(step, sector).as_bytes());
+    let (mut input, mut output, mut child) = guest::launch(rig, disk, false, true);
+    let mut log = Vec::new();
+    let deadline = rig.world.clock().nanoseconds().unwrap() + timeout * 1000000000;
+    // After the second conversion the normal upgrade waits for consent.
+    let ready = step <= 8 ||
+        (guest::read_until(&mut rig.world, &mut output, &mut rig.out, deadline, midpoint, &mut log) &&
+         input.write_all(b"y\n").is_ok());
+    let paused = ready && guest::read_until(&mut rig.world, &mut output, &mut rig.out, deadline,
+                                           " (io-error)\n", &mut log);
+    child.terminate().unwrap();
+    assert_eq!(child.wait().unwrap(), 137i64);
+    assert!(paused);
+    let line = String::from_utf8(log).unwrap();
+    assert!(line.lines().any(|s| s.starts_with("vm_state_notify running 0 reason ") && s.ends_with(" (io-error)")));
+    rig.out.write(format!("stopped QEMU before upgrade write {} at sector {}\n", step, sector).as_bytes());
+}
