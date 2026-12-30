@@ -66,6 +66,12 @@ Set these under `defaults.plasma`. Omitted fields keep their defaults.
 | `mounts` | Temporary file systems in RAM. Use `MountPoint::Home`, `MountPoint::Tmp` or `MountPoint::Work` once each for `/home`, `/tmp` or `/work`. Each limit is 1 to 3072 MiB. |
 | `pipewire`, `document_portal` | [Sound and file sharing](installed.html#choose-the-settings) are on by default. |
 
+The desktop, swap and temporary file systems share the guest's 3 GiB of RAM.
+A mount limit puts a ceiling on use. It does not set memory aside.
+
+For a home file, start with a dot and a letter or digit. Use only English letters,
+digits, dots, dashes and underscores. Leave directory names such as `.config` free.
+
 ## Time and incoming connections
 
 By default the firewall is off and the clock uses no time servers.
