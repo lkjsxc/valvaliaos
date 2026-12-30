@@ -120,11 +120,16 @@ The tests start each image in QEMU 8.2.2 without a window.
 |---|---|
 | Plasma | The desktop runs as `author` on Wayland. A virtual keyboard opens the launcher, starts KCalc and calculates 6 × 7. We looked at the five captures. |
 | Cage | A virtual keyboard types `uname -sr`, and the terminal receives every key. We looked at the capture. |
+| Dash | The serial shell finds `/dev/null` and reads exit code 37 from a background command. |
 
 ```sh
 desktop/check-plasma target/plasma
 desktop/check-wayland target/cage
 ```
+
+For the Dash check, set `session` to `Session::Shell` and `seat` to `Seat::None`.
+Keep `Program::Jq`. Run `desktop/build target/shell`, then `desktop/check-shell target/shell`.
+This shell runs as root inside the disposable guest. It has no job control.
 
 The start script uses QEMU’s `Nehalem` CPU to avoid a drawing problem that can restart the Plasma shell.
 We tested this setting once here and [20 times on the installed desktop](installed.html#what-was-tested).

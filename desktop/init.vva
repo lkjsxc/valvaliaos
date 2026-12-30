@@ -87,7 +87,8 @@ fn session(world: &mut World, machine: &system::Machine) -> i64 {
     }
     match plan.session {
         system::Session::Shell => {
-            startup.push_str("exec /usr/bin/dash -i\n");
+            // Dash opens /dev/null for a background command on the serial console.
+            startup.push_str("mount -t devtmpfs devtmpfs /dev\nexec /usr/bin/dash -i\n");
             let mut child = launch(world, &startup, machine);
             child.wait().unwrap()
         }

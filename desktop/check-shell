@@ -5,7 +5,7 @@ image=$(realpath -e -- "${1:?image directory}")
 qemu=${VALVALIA_QEMU:-qemu-system-x86_64}
 log="$image/serial.log"
 n=0
-trap 'code=$?; if (( code == 0 && n == 6 )); then result=complete; else result="failed exit=$code"; fi; echo "$n/6 shell checks, $n results $result"' EXIT
+trap 'code=$?; if (( code == 0 && n == 8 )); then result=complete; else result="failed exit=$code"; fi; echo "$n/8 shell checks, $n results $result"' EXIT
 # Input echoed before Dash prints its prompt can put "# " on the result line.
 : > "$log"
 {
@@ -13,7 +13,8 @@ trap 'code=$?; if (( code == 0 && n == 6 )); then result=complete; else result="
         if grep -qE '^# $|valvalia: session exit' "$log"; then break; fi
         sleep 0.1
     done
-    printf 'jq -Mne "21 * 4"\nexit\n'
+    printf '%s\n' 'jq -Mne "21 * 4"' 'test -c /dev/null && echo null-device' \
+        '(exit 37) & child=$!; wait "$child"; echo "background exit $?"' 'exit'
     for ((attempt=0; attempt<120; attempt++)); do
         if grep -qF "valvalia: session exit" "$log"; then break; fi
         sleep 0.1
@@ -23,8 +24,9 @@ trap 'code=$?; if (( code == 0 && n == 6 )); then result=complete; else result="
     -serial mon:stdio -no-reboot -nic none -kernel "$image/kernel" \
     -initrd "$image/initramfs" -append 'console=ttyS0,115200 rdinit=/init quiet panic=1' \
     > "$log" 2>&1
-tr -d '\r' < "$log" > "$image/serial.txt"
-for pattern in '^valvalia: desktop init pid 1$' '^jq-1\.8\.2$' '^42$' '/usr/lib/libjq\.so\.' '^84$' 'valvalia: session exit 0$'; do
+tr -d '\r' < "$log" | sed -E 's/^(# )+//' > "$image/serial.txt"
+for pattern in '^valvalia: desktop init pid 1$' '^jq-1\.8\.2$' '^42$' '/usr/lib/libjq\.so\.' \
+        '^84$' '^null-device$' '^background exit 37$' '^valvalia: session exit 0$'; do
     grep -E -m1 "$pattern" "$image/serial.txt"
     (( n+=1 ))
 done
