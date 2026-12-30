@@ -15,7 +15,7 @@ pub fn defaults() -> System {
         plasma: Plasma {
             pipewire: true, document_portal: true, login: Login::Name, shell: Shell::Sh,
             font: Font::Default, fixed_font: Font::Default, input: InputMethod::Keyboard,
-            dotfiles: Vec::new(),
+            dotfiles: Vec::new(), mounts: Vec::new(), zram_mib: 0,
         },
         etc: Vec::new(),
         writer: service(editor.out, author, read_write(Notes), change.writer),
@@ -113,6 +113,14 @@ pub enum Login { Name, Automatic }
 pub enum Shell { Sh, Dash, Bash }
 pub enum Font { Default, NotoSans, DejaVuSans, DejaVuSansMono, Hack, IpaGothic }
 pub enum InputMethod { Keyboard, Anthy }
+pub enum MountPoint { Home, Tmp, Work }
+pub struct Tmpfs { pub at: MountPoint, pub mib: usize }
+
+impl MountPoint {
+    pub fn path(&self) -> &'static str {
+        match self { MountPoint::Home => "/home", MountPoint::Tmp => "/tmp", MountPoint::Work => "/work" }
+    }
+}
 
 impl Shell {
     pub fn path(&self) -> &'static str {
@@ -142,6 +150,8 @@ pub struct Plasma {
     pub fixed_font: Font,
     pub input: InputMethod,
     pub dotfiles: Vec<Seed>,
+    pub mounts: Vec<Tmpfs>,
+    pub zram_mib: usize,
 }
 
 pub struct System {

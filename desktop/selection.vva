@@ -18,5 +18,6 @@ pub fn machine(previous: bool) -> crate::system::Machine {
         address: "off", gateway: "", nameservers: Vec::new(),
         automatic: false, shell: "/bin/sh", font: "", fixed_font: "",
         anthy: false, dotfiles: Vec::new(),
+        mounts: Vec::new(), zram_mib: 0, timezone: "UTC", localtime: Vec::new(),
     }
 }

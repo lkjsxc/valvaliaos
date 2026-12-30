@@ -15,6 +15,10 @@ pub struct Machine {
     pub fixed_font: &'static str,
     pub anthy: bool,
     pub dotfiles: Vec<(&'static str, &'static str)>,
+    pub mounts: Vec<(&'static str, usize)>,
+    pub zram_mib: usize,
+    pub timezone: &'static str,
+    pub localtime: Vec<u8>,
 }
 
 impl Machine {

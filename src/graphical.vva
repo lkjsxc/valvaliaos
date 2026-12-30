@@ -83,6 +83,20 @@ pub fn issues(plan: &crate::system::System) -> Vec<(String, String)> {
         if net.interface != "eth0" { add.push(("network.interface", "Use eth0. The Plasma image has no other interface.".to_string())); }
         if net.test.is_some() { add.push(("network.test", "The echo test is not available with Plasma. Use None.".to_string())); }
     }
+    if plan.plasma.zram_mib > 3072 {
+        add.push(("plasma.zram_mib", "Use up to 3072 MiB of compressed swap. Use 0 to turn it off.".to_string()));
+    }
+    let mut paths = Vec::new();
+    for fs in &plan.plasma.mounts {
+        let path = fs.at.path();
+        if fs.mib == 0 || fs.mib > 3072 {
+            add.push(("plasma.mounts", format!("Choose a limit of 1 to 3072 MiB for {}.", path)));
+        }
+        if paths.contains(&path) {
+            add.push(("plasma.mounts", format!("Mount {} only once.", path)));
+        }
+        paths.push(path);
+    }
     let mut names = Vec::new();
     for file in &plan.plasma.dotfiles {
         if !dotfile(file.name) {

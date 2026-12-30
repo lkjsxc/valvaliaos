@@ -17,6 +17,31 @@ fn launch(world: &mut World, command: &str, machine: &system::Machine) -> Child 
     world.process().spawn_file(&shell, &args, &sink, &sink, &sink, &sink).unwrap()
 }
 
+fn prepare(world: &mut World, startup: &mut String, machine: &system::Machine) {
+    // Use the same TZif data as the console. It is ready before the
+    // desktop daemons read the local time.
+    let mut etc = world.directory("/etc").unwrap();
+    let mut zone = etc.create_new("localtime").unwrap();
+    zone.write_all(&machine.localtime).unwrap();
+    let mut name = etc.create_new("timezone").unwrap();
+    name.write_all(format!("{}\n", machine.timezone).as_bytes()).unwrap();
+    startup.push_str("chmod 644 /etc/localtime /etc/timezone\n");
+    for (path, size) in &machine.mounts {
+        let mode = match *path {
+            "/home" => "mode=0755",
+            "/tmp" => "mode=1777",
+            "/work" => "mode=0700,uid=1000,gid=1000",
+            _ => panic!("unknown mount point"),
+        };
+        startup.push_str(&format!("mkdir -p {}\nmount -t tmpfs -o nosuid,nodev,{},size={}m tmpfs {}\n", path, mode, size, path));
+    }
+    if machine.zram_mib != 0 {
+        startup.push_str("/sbin/modprobe zram num_devices=1\n");
+        startup.push_str(&format!("echo {} > /sys/block/zram0/disksize\n", machine.zram_mib * 1048576));
+        startup.push_str("mkswap /dev/zram0\nswapon /dev/zram0\n");
+    }
+}
+
 fn session(world: &mut World, machine: &system::Machine) -> i64 {
     let plan = &machine.desktop;
     let mut startup = String::new();
@@ -44,6 +69,7 @@ fn session(world: &mut World, machine: &system::Machine) -> i64 {
             if matches!(plan.session, system::Session::Cage) {
                 startup.push_str("mount -t sysfs sysfs /sys\nmount -t devtmpfs devtmpfs /dev\n");
             }
+            if selection::installed() { prepare(world, &mut startup, machine); }
             startup.push_str(include_str!("devices.sh"));
             if selection::installed() || plan.includes("audio") { startup.push_str(include_str!("sound.sh")); }
             if selection::installed() { startup.push_str(include_str!("hardware.sh")); }

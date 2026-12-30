@@ -38,6 +38,12 @@ fn emit(out: &mut Stdout, plan: &system::System, name: &str) {
     out.write(format!("        automatic: {},\n        shell: \"{}\",\n", automatic, profile.shell.path()).as_bytes());
     out.write(format!("        font: \"{}\",\n        fixed_font: \"{}\",\n", profile.font.family(), profile.fixed_font.family()).as_bytes());
     out.write(format!("        anthy: {},\n", matches!(profile.input, system::InputMethod::Anthy)).as_bytes());
+    let mut mounts = Vec::new();
+    for fs in &profile.mounts { mounts.push(format!("(\"{}\", {})", fs.at.path(), fs.mib)); }
+    out.write(format!("        mounts: vec![{}], zram_mib: {},\n", mounts.join(", "), profile.zram_mib).as_bytes());
+    let mut localtime = Vec::new();
+    for byte in plan.localtime() { localtime.push(byte.to_string()); }
+    out.write(format!("        timezone: \"{}\", localtime: vec![{}],\n", plan.timezone, localtime.join(", ")).as_bytes());
     out.write(b"        dotfiles: vec![\n");
     for file in &profile.dotfiles {
         // This is data for init. It never becomes part of a shell command.

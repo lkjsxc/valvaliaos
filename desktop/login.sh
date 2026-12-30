@@ -49,7 +49,7 @@ PROFILE
         # The APKs supply data, but their installation triggers never run.
         # Generate the session caches in RAM since /usr is read-only.
         ln -s /proc/self/mounts /etc/mtab
-        ln -s /usr/share/zoneinfo/UTC /etc/localtime
+        if [ "$installed" = no ]; then ln -s /usr/share/zoneinfo/UTC /etc/localtime; fi
         mkdir -p /tmp/.X11-unix /run/share/mime /run/share/glib-2.0/schemas
         chmod 1777 /tmp/.X11-unix
         glib-compile-schemas --targetdir=/run/share/glib-2.0/schemas /usr/share/glib-2.0/schemas

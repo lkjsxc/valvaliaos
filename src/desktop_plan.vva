@@ -24,6 +24,8 @@ fn settings(plan: &system::System) -> Vec<(String, String)> {
     let enabled = |yes: bool| if yes { "on" } else { "off" };
     let font = |name: &str| if name.is_empty() { "desktop default".to_string() } else { name.to_string() };
     let profile = &plan.plasma;
+    let mut mounts = Vec::new();
+    for fs in &profile.mounts { mounts.push(format!("{} up to {} MiB", fs.at.path(), fs.mib)); }
     vec![row("host name", plan.hostname), row("user", plan.writer.user),
          row("desktop", "KDE Plasma"), row("programs", if graphical::desktop().jq { "jq" } else { "none" }),
          row("PipeWire sound", enabled(plan.plasma.pipewire)),
@@ -32,7 +34,10 @@ fn settings(plan: &system::System) -> Vec<(String, String)> {
          row("user shell", profile.shell.path()),
          ("desktop font".to_string(), font(profile.font.family())),
          ("fixed font".to_string(), font(profile.fixed_font.family())),
-         row("input method", if matches!(profile.input, system::InputMethod::Anthy) { "Japanese, Fcitx 5 and Anthy" } else { "keyboard" })]
+         row("input method", if matches!(profile.input, system::InputMethod::Anthy) { "Japanese, Fcitx 5 and Anthy" } else { "keyboard" }),
+         row("time zone", plan.timezone),
+         ("compressed swap".to_string(), if profile.zram_mib == 0 { "off".to_string() } else { format!("{} MiB on zram", profile.zram_mib) }),
+         ("tmpfs mounts".to_string(), if mounts.is_empty() { "none added".to_string() } else { mounts.join(", ") })]
 }
 
 fn network(plan: &system::System) -> Vec<(String, String)> {
@@ -126,5 +131,5 @@ pub fn main(mut out: Stdout, mut status: ExitStatus) {
     table(&mut out, &[("kernel messages".to_string(), messages),
                       ("restart on panic".to_string(), seconds(boot.panic_seconds as usize)),
                       ("kernel options".to_string(), boot.command())]);
-    out.write(b"\nNot part of this installation\n  Console services and home, files in /etc, other users, groups, time zone,\n  locale and programs of the console selection\n");
+    out.write(b"\nNot part of this installation\n  Console services and home, files in /etc, other users, groups,\n  locale and programs of the console selection\n");
 }
