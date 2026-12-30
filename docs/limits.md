@@ -47,9 +47,11 @@ The host compares the whole disk with an independent expectation after each boot
   in `/work`, the guest kept the disk mounted. We left the directory and ran `poweroff`.
 - **Sound.** During login, QEMU sometimes repeated part of the test sound or left gaps.
   The test now prepares the tones first and waits for the desktop to settle.
-  We have not checked long streams or speakers.
-- **Desktop files.** The [work disk](work.html) uses ext4 in QEMU. The tests do not cover power loss,
-  repair or a full disk. Both desktop settings give the same user access to saved files.
+  Our longest test lasted [three minutes](installed.html#what-was-tested).
+  We checked the recording from the virtual sound card. We did not try speakers.
+- **Desktop files.** We filled the [work disk](work.html#if-the-disk-fills-up) in QEMU,
+  freed space and read the old and new files after a restart. We did not test power loss
+  or repair. Both settings use the same user ID when they mount this disk.
 - **[SSH from the host](ssh.html).** Only the installed desktop in QEMU supports it.
   Each boot makes a new server identity. Anyone at the QEMU window can still
   [log in locally](desktop-settings.html#fields) without a password.

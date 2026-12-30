@@ -46,6 +46,12 @@ Close files in `/work` and leave that directory before running `poweroff`.
 If a program is using the disk, shutdown stops. Close the program, type `cd` in
 any terminal still in `/work`, then try again. Closing QEMU directly may interrupt writes.
 
+## If the disk fills up
+
+If a copy stops with `No space left on device`, check the available space with `df /work`.
+The new file may contain only the beginning of the original. Keep the original, free
+space on the work disk, then copy the file again and check its contents.
+
 ## Try the previous settings
 
 Use `--work` only when the selected settings need it. Stop QEMU between starts.

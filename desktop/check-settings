@@ -9,8 +9,8 @@ n=0
 finish() {
     local code=$?
     rm -rf -- "$work"
-    if (( code == 0 && n == 48 )); then result=complete; else result="failed exit=$code"; fi
-    echo "$n/48 settings checks, $n results $result"
+    if (( code == 0 && n == 50 )); then result=complete; else result="failed exit=$code"; fi
+    echo "$n/50 settings checks, $n results $result"
 }
 trap finish EXIT
 cp src/{desktop_plan,desktop_selection,system,profile,graphical}.vva "$work"
@@ -83,11 +83,16 @@ SETTINGS
     esac
     printf '%s\n' '    defaults' '}' 'pub fn install(base: Installation) -> Installation { base }'
 }
-for spec in 'all saved' 'none all' 'font none' 'none none' 'path none' 'duplicate none' 'none reserved' \
+for spec in 'all saved' 'none all' 'font none' 'path none' 'duplicate none' 'none reserved' \
             'invalid none' 'none ports' 'greeter none' 'none greeter' 'conflict none' 'none conflict' \
             'work none' 'none work' 'overlap none' 'none overlap' \
-            'ssh none' 'none ssh' 'dhcp none' 'blocked none' 'none blocked' 'outside none' 'none outside'; do
-    read -r current previous <<< "$spec"
+            'ssh none' 'none ssh' 'dhcp none' 'blocked none' 'none blocked' 'outside none' 'none outside' \
+            'none none true' 'none none false'; do
+    read -r current previous jq <<< "$spec"
+    # The installer shares this choice between the current and previous settings.
+    if [[ -n $jq ]]; then
+        sed -E "s/^([[:space:]]*jq:[[:space:]]*)(true|false),/\1$jq,/" src/graphical.vva > "$work/graphical.vva"
+    fi
     select_user "$current" > "$work/selection.vva"
     select_user "$previous" > "$work/previous.vva"
     for engine in interpreter native; do
@@ -135,7 +140,21 @@ for spec in 'all saved' 'none all' 'font none' 'none none' 'path none' 'duplicat
             (cd "$work/guest"; "$compiler" build import.vva -o import; ./import list installed) > "$work/packages"
             awk -F '\t' '$1 ~ /^(bash|font-ipa|fcitx5-anthy|chrony|nftables|greetd|greetd-gtkgreet|gtk-layer-shell|json-c|openssh-keygen|openssh-server|openssh-server-common)-[0-9]/ {print $1}' "$work/packages" | sort > "$work/list"
             case $spec in
-                'none none') grep -q 'settings are the same' "$work/$engine"; test ! -s "$work/list" ;;
+                'none none '*)
+                    grep -q 'settings are the same' "$work/$engine"
+                    test ! -s "$work/list"
+                    preview=$(awk '$1=="programs" {print $2}' "$work/$engine")
+                    values=$(awk '$1=="programs:" {print $2}' "$work/guest/selection.vva")
+                    tools=$(awk -F- '/^(jq|oniguruma)-[0-9]/ {print $1}' "$work/packages" | sort)
+                    if [[ $jq == true ]]; then
+                        [[ $preview == jq && $tools == $'jq\noniguruma' ]]
+                        [[ $values == $'vec![Program::Jq],\nvec![Program::Jq],' ]]
+                        grep -Ev '^(jq|oniguruma)-[0-9]' "$work/packages" > "$work/$engine.without-jq"
+                    else
+                        [[ $preview == none && -z $tools ]]
+                        [[ $values == $'vec![],\nvec![],' ]]
+                        cmp "$work/$engine.without-jq" "$work/packages"
+                    fi ;;
                 'font none') [[ $(wc -l < "$work/list") == 1 ]]; grep -q '^font-ipa-' "$work/list" ;;
                 'ssh none'|'none ssh'|'dhcp none')
                     grep -Eq 'SSH server +127\.0\.0\.1:2222 to guest port 22' "$work/$engine"
