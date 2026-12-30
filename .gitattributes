@@ -1,7 +1,10 @@
 /check linguist-detectable=false
+/plasma linguist-detectable=false
+/tests/fetch.sh linguist-detectable=false
 /src/bios.s linguist-detectable=false
 /desktop/build linguist-detectable=false
 /desktop/check-* linguist-detectable=false
 /desktop/run linguist-detectable=false
+/desktop/run-installed linguist-detectable=false
 /desktop/*.sh linguist-detectable=false
 /src/launch.s linguist-detectable=false
