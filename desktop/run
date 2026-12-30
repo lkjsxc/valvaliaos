@@ -18,7 +18,9 @@ if [[ -f $image/usr.squashfs ]]; then
     memory=3072
     disk=(-drive "file=$image/usr.squashfs,if=virtio,format=raw,readonly=on")
 fi
-exec "$qemu" -accel tcg -cpu max -m "$memory" -nodefaults -no-reboot -nic none \
+# QEMU 8.2 TCG can fault on a masked AVX2 load in Qt's pixel blender.
+# Let Qt select a supported path on this virtual CPU.
+exec "$qemu" -accel tcg -cpu Nehalem -m "$memory" -nodefaults -no-reboot -nic none \
     "${console[@]}" "${disk[@]}" -device virtio-gpu-pci,xres=1024,yres=768 \
     -device virtio-keyboard-pci -device virtio-tablet-pci -device virtio-rng-pci \
     -kernel "$image/kernel" -initrd "$image/initramfs" -append "$cmdline"

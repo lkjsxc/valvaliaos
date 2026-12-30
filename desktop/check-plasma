@@ -68,6 +68,11 @@ login_guest() {
 {
     if [[ $# == 3 ]]; then login_guest; fi
     for ((i=0; i<470; i++)); do
+        if grep -q "^session logout check complete" "$log"; then
+            echo "returned to login before the session probe" >&2
+            printf "quit\n"
+            exit 1
+        fi
         if grep -qF 'valvalia: session exit' "$log"; then break; fi
         if grep -Eq 'session probe (complete|failed)' "$log"; then break; fi
         sleep 1
@@ -102,7 +107,7 @@ login_guest() {
         sleep 1
         latest=$(grep -c '^session sample plasmashell ' "$log" || true)
         if (( latest >= samples + 2 )); then break; fi
-        if grep -qF 'KCrash:' "$log"; then break; fi
+        if grep -qE 'KCrash:|valvalia: signal sig=' "$log"; then break; fi
     done
     printf 'quit\n'
     (( latest >= samples + 2 )) || { echo "missing final plasmashell samples" >&2; exit 1; }
@@ -116,7 +121,8 @@ if [[ $# == 3 ]]; then
     tr -d '\r' < "$log" | grep -Fx "Name=$user"
     (( n+=1 ))
 fi
-"$(dirname -- "$0")/check-plasma-session" "$log"
+grep -m1 '^valvalia: signal logging enabled' "$log"
+"$here/check-plasma-session" "$log"
 (( n+=1 ))
 for pattern in 'valvalia: desktop init pid 1' 'uid=1000' 'seat0 tty1 active' 'runtime=/run/user/1000 type=wayland' \
     '^Type=wayland' '^Active=yes' 'session process kwin_wayland .* uid=1000' 'session process plasmashell .* uid=1000' \

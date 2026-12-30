@@ -1,3 +1,4 @@
+ulimit -c 0
 for n in $(seq 100); do
     if loginctl list-seats --no-legend 2>/dev/null | grep -q seat0; then break; fi
     sleep .1
@@ -119,6 +120,16 @@ PROMPT
         echo "valvalia: login tty1 user=$1"
         openvt -c 1 -f -s -w -- /usr/bin/dash /etc/tty-login "$1" || true
         sleep 2
+        if grep -qw valvalia.trace=1 /proc/cmdline; then
+            # A shell left in the process list may already have exited.
+            for pid in $(pidof plasmashell); do
+                awk -v pid="$pid" '
+                    /^State:/ { state=$2 }
+                    /^PPid:/ { print "session leftover plasmashell", pid, "state=" state, "parent=" $2 }
+                ' "/proc/$pid/status" || true
+            done
+            echo 'session logout check complete'
+        fi
     done
 fi
 exec openvt -c 1 -f -s -w -- /bin/login -f -p "$1"
