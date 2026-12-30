@@ -15,7 +15,7 @@ digest, so you only choose the home file that it receives.
 | `wc` | Counts lines, words and bytes | The same BusyBox file |
 
 ValvaliaOS did not write these programs, and its repository does not contain them. They have nothing to do with the packages of the
-[graphical test image](desktop.html), which come from Alpine Linux.
+[graphical test image](desktop.html) or the [installed desktop](installed.html), which come from Alpine Linux.
 
 **Use a disposable virtual disk.** The programs run with full privileges in the guest and could change other files, including the
 installed disk. To add another program, see [Run a Linux program](program.html).

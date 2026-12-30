@@ -26,6 +26,7 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Echo test | One service exchanges a message with an [isolated test server](echo.html). Init refuses the other service. |
 | Linux programs | Unmodified jq 1.8.1, and `sort` and `wc` from BusyBox 1.36.1, [run from the console](tools.html) with a declared input. |
 | Graphical session | A [separate image](desktop.html) with borrowed packages starts a KDE Plasma desktop. A virtual keyboard opens its launcher and starts a calculator. |
+| Installed desktop | The [Plasma installer](installed.html) refuses a disk that is not empty and stops at a damaged ISO. The installed disk starts the desktop without the ISO. |
 
 For a selection with other services or home files, the check boots two installations and
 reads back every declared file. The upgrade tests run only with the default services and home files. The prompt and boot settings may differ.
@@ -66,4 +67,7 @@ The host compares the whole disk with an independent expectation after each boot
 - Data migrations other than the tested one
 - Passwords, logins and home directories for more users
 - Daylight saving time, and locales for languages
-- A graphical interface in the installed system. A separate [test image](desktop.html) starts one.
+- A desktop and the console in one installation. The [installed desktop](installed.html) has its own disk.
+- Saved files, a previous system and audible sound in the installed desktop
+- A reliable second login after Log Out in the installed desktop. Restart QEMU first.
+- A stable Plasma shell. It crashed and restarted in 3 of 20 starts of the installed desktop. We do not know the cause.

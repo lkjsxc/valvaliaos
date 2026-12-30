@@ -9,7 +9,8 @@ Use a **disposable virtual disk only**. This installer writes a raw disk
 layout for QEMU with SeaBIOS. Keep physical drives and existing disk
 images disconnected.
 
-There is also a [ready-made ISO](release.html) with the default selection.
+This guide installs the console system. There is also a [ready-made ISO](release.html) with the default selection.
+For a desktop, see [Install KDE Plasma](installed.html).
 
 ## Build the ISO
 

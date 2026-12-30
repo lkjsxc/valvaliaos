@@ -207,4 +207,4 @@ override alone still runs the full default test.
 - Recipes for external packages
 - Return to more than one previous system, and arbitrary data migrations
 - UEFI or real hardware
-- A graphical interface in the installed system. A separate [test image](https://lkjsxc.github.io/valvaliaos/desktop.html) starts one with packages borrowed from Alpine Linux.
+- A desktop and the console in one installation. [KDE Plasma](https://lkjsxc.github.io/valvaliaos/installed.html), borrowed from Alpine Linux, installs on its own virtual disk and keeps no files yet.

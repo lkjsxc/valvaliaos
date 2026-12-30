@@ -7,7 +7,7 @@ description: Download the console system, check it, install it on a virtual disk
 
 This is the shortest way to try ValvaliaOS. You need neither the compiler nor a kernel of your own. The ISO installs the
 [default selection](declaration.html) with its text console. It has no graphical desktop and none of the
-[additional programs](tools.html).
+[additional programs](tools.html). You can build a [desktop ISO](installed.html) yourself.
 
 Use it in QEMU with a **new virtual disk only**. Never connect a physical drive or a disk image that holds data.
 

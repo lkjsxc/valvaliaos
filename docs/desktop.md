@@ -10,7 +10,8 @@ written in valvalia. The Linux kernel, KDE Plasma and all other programs are
 **borrowed from Alpine Linux v3.23**.
 
 It is a separate image for QEMU. It does not use your
-[selection](declaration.html), cannot be installed yet and keeps no changes after it stops.
+[selection](declaration.html) and keeps no changes after it stops. To start the desktop from a virtual disk with your
+host name, user and network, [install KDE Plasma](installed.html).
 
 ![The KDE Plasma desktop with a panel at the bottom and an open KCalc window that shows 42.](assets/desktop-plasma.webp)
 
@@ -40,6 +41,7 @@ time to appear. On our test computer it was ready within two minutes. It logs in
 
 Press the Meta key to open the launcher, type `kcalc` and press Enter. If your own desktop reacts to the Meta key,
 press Ctrl+Alt+G first, so that QEMU sends all keys to the guest.
+The QEMU window opens small. You can enlarge it, which we tested with the [installed desktop](installed.html#start-the-desktop).
 Press Ctrl+Alt+Q or close the QEMU window to stop the guest.
 
 ![The open launcher with a search field. KCalc is listed under Favorites.](assets/desktop-launcher.webp)
