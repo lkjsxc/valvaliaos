@@ -26,6 +26,13 @@ fn settings(plan: &system::System) -> Vec<(String, String)> {
     let profile = &plan.plasma;
     let mut mounts = Vec::new();
     for fs in &profile.mounts { mounts.push(format!("{} up to {} MiB", fs.at.path(), fs.mib)); }
+    let mut servers = Vec::new();
+    for server in &profile.time_servers { servers.push(format!("{}:{}", server.address, server.port)); }
+    let opened = |ports: &[u16]| if ports.is_empty() { "none".to_string() } else { system::ports(ports) };
+    let firewall = match &profile.firewall {
+        system::Firewall::Off => "off".to_string(),
+        system::Firewall::On { tcp, udp } => format!("on, allow TCP {}, UDP {}", opened(tcp), opened(udp)),
+    };
     vec![row("host name", plan.hostname), row("user", plan.writer.user),
          row("desktop", "KDE Plasma"), row("programs", if graphical::desktop().jq { "jq" } else { "none" }),
          row("PipeWire sound", enabled(plan.plasma.pipewire)),
@@ -36,6 +43,8 @@ fn settings(plan: &system::System) -> Vec<(String, String)> {
          ("fixed font".to_string(), font(profile.fixed_font.family())),
          row("input method", if matches!(profile.input, system::InputMethod::Anthy) { "Japanese, Fcitx 5 and Anthy" } else { "keyboard" }),
          row("time zone", plan.timezone),
+         ("time servers".to_string(), if servers.is_empty() { "off".to_string() } else { servers.join(", ") }),
+         ("firewall".to_string(), firewall),
          ("compressed swap".to_string(), if profile.zram_mib == 0 { "off".to_string() } else { format!("{} MiB on zram", profile.zram_mib) }),
          ("tmpfs mounts".to_string(), if mounts.is_empty() { "none added".to_string() } else { mounts.join(", ") })]
 }

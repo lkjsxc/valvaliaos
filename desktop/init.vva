@@ -25,6 +25,24 @@ fn prepare(world: &mut World, startup: &mut String, machine: &system::Machine) {
     zone.write_all(&machine.localtime).unwrap();
     let mut name = etc.create_new("timezone").unwrap();
     name.write_all(format!("{}\n", machine.timezone).as_bytes()).unwrap();
+    if let Some((tcp, udp)) = machine.firewall {
+        let mut rules = "table inet valvalia {\n chain input {\n  type filter hook input priority 0; policy drop;\n".to_string();
+        rules.push_str("  iifname \"lo\" accept\n  ct state established,related accept\n");
+        if machine.address == "dhcp" { rules.push_str("  udp sport 67 udp dport 68 accept\n"); }
+        if !tcp.is_empty() { rules.push_str(&format!("  tcp dport {{ {} }} accept\n", tcp)); }
+        if !udp.is_empty() { rules.push_str(&format!("  udp dport {{ {} }} accept\n", udp)); }
+        rules.push_str(" }\n}\n");
+        let mut file = etc.create_new("valvalia.nft").unwrap();
+        file.write_all(rules.as_bytes()).unwrap();
+    }
+    if !machine.time_servers.is_empty() {
+        let mut config = "port 0\ncmdport 0\nbindcmdaddress /run/chrony/chronyd.sock\nmakestep 1.0 3\n".to_string();
+        for (address, port) in &machine.time_servers {
+            config.push_str(&format!("server {} port {} iburst\n", address, port));
+        }
+        let mut file = etc.create_new("valvalia-clock.conf").unwrap();
+        file.write_all(config.as_bytes()).unwrap();
+    }
     startup.push_str("chmod 644 /etc/localtime /etc/timezone\n");
     for (path, size) in &machine.mounts {
         let mode = match *path {

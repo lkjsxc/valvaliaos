@@ -17,6 +17,8 @@ pub struct Machine {
     pub dotfiles: Vec<(&'static str, &'static str)>,
     pub mounts: Vec<(&'static str, usize)>,
     pub zram_mib: usize,
+    pub firewall: Option<(&'static str, &'static str)>,
+    pub time_servers: Vec<(&'static str, u16)>,
     pub timezone: &'static str,
     pub localtime: Vec<u8>,
 }
@@ -27,6 +29,8 @@ impl Machine {
             "bash" => self.shell == "/bin/bash",
             "ipa" => self.anthy || self.font == "IPAGothic" || self.fixed_font == "IPAGothic",
             "japanese" => self.anthy,
+            "clock" => !self.time_servers.is_empty(),
+            "firewall" => self.firewall.is_some(),
             _ => self.desktop.includes(group),
         }
     }
