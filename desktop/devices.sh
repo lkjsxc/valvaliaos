@@ -9,7 +9,8 @@ printf '127.0.0.1 localhost %s\n' "$2" >/etc/hosts
 # Only the disposable VM's local desktop account may log in without a password.
 field='!'
 if [ "$installed" = yes ]; then field=''; fi
-printf 'root:!:0:0:root:/root:/bin/sh\n%s:%s:1000:1000::/home/%s:/bin/sh\n' "$1" "$field" "$1" >/etc/passwd
+test -x "$6"
+printf 'root:!:0:0:root:/root:/bin/sh\n%s:%s:1000:1000::/home/%s:%s\n' "$1" "$field" "$1" "$6" >/etc/passwd
 printf 'root:x:0:\ntty:x:5:\nvideo:x:27:%s\ninput:x:28:%s\nrender:x:29:%s\n%s:x:1000:\n' "$1" "$1" "$1" "$1" >/etc/group
 chown 1000:1000 /run/user/1000 "/home/$1"
 chmod 700 /run/user/1000 "/home/$1"

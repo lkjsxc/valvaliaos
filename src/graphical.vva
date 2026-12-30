@@ -61,6 +61,17 @@ pub fn console_check(plan: &crate::system::System) -> Result<(), &'static str> {
     Ok(())
 }
 
+fn dotfile(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.len() < 2 || bytes.len() > 255 || bytes[0] != b'.' || !bytes[1].is_ascii_alphanumeric() {
+        return false;
+    }
+    for c in bytes {
+        if !c.is_ascii_alphanumeric() && !matches!(*c, b'.' | b'-' | b'_') { return false; }
+    }
+    !matches!(name, ".config" | ".cache" | ".local" | ".dbus" | ".kde" | ".kde4" | ".ssh" | ".gnupg")
+}
+
 pub fn issues(plan: &crate::system::System) -> Vec<(String, String)> {
     let mut rows = Vec::new();
     let mut add = Vec::new();
@@ -71,6 +82,18 @@ pub fn issues(plan: &crate::system::System) -> Vec<(String, String)> {
     if let Some(net) = &plan.network {
         if net.interface != "eth0" { add.push(("network.interface", "Use eth0. The Plasma image has no other interface.".to_string())); }
         if net.test.is_some() { add.push(("network.test", "The echo test is not available with Plasma. Use None.".to_string())); }
+    }
+    let mut names = Vec::new();
+    for file in &plan.plasma.dotfiles {
+        if !dotfile(file.name) {
+            add.push(("plasma.dotfiles", "Use a single file name such as .bashrc in the home directory.".to_string()));
+        } else if names.contains(&file.name) {
+            add.push(("plasma.dotfiles", format!("Set {} only once.", file.name)));
+        }
+        names.push(file.name);
+        if file.text.as_bytes().iter().any(|c| (*c < 32 && *c != 9 && *c != 10) || *c == 127) {
+            add.push(("plasma.dotfiles", "Use plain text, line breaks and tabs.".to_string()));
+        }
     }
     for (field, reason) in add { rows.push((field.to_string(), reason)); }
     rows

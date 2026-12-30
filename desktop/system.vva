@@ -9,6 +9,23 @@ pub struct Machine {
     pub address: &'static str,
     pub gateway: &'static str,
     pub nameservers: Vec<&'static str>,
+    pub automatic: bool,
+    pub shell: &'static str,
+    pub font: &'static str,
+    pub fixed_font: &'static str,
+    pub anthy: bool,
+    pub dotfiles: Vec<(&'static str, &'static str)>,
+}
+
+impl Machine {
+    pub fn includes(&self, group: &str) -> bool {
+        match group {
+            "bash" => self.shell == "/bin/bash",
+            "ipa" => self.anthy || self.font == "IPAGothic" || self.fixed_font == "IPAGothic",
+            "japanese" => self.anthy,
+            _ => self.desktop.includes(group),
+        }
+    }
 }
 
 pub struct Desktop {

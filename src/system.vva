@@ -12,7 +12,11 @@ pub fn defaults() -> System {
         reader: service(viewer.out, guest, read(Notes), change.reader),
         home: profile(),
         hostname: "valvaliaos",
-        plasma: Plasma { pipewire: true, document_portal: true },
+        plasma: Plasma {
+            pipewire: true, document_portal: true, login: Login::Name, shell: Shell::Sh,
+            font: Font::Default, fixed_font: Font::Default, input: InputMethod::Keyboard,
+            dotfiles: Vec::new(),
+        },
         etc: Vec::new(),
         writer: service(editor.out, author, read_write(Notes), change.writer),
         storage: media_defaults().previous,
@@ -105,9 +109,39 @@ impl DiskLayout {
 }
 
 // Plasma sessions on the installed desktop. Console services are separate.
+pub enum Login { Name, Automatic }
+pub enum Shell { Sh, Dash, Bash }
+pub enum Font { Default, NotoSans, DejaVuSans, DejaVuSansMono, Hack, IpaGothic }
+pub enum InputMethod { Keyboard, Anthy }
+
+impl Shell {
+    pub fn path(&self) -> &'static str {
+        match self { Shell::Sh => "/bin/sh", Shell::Dash => "/usr/bin/dash", Shell::Bash => "/bin/bash" }
+    }
+}
+
+impl Font {
+    pub fn family(&self) -> &'static str {
+        match self {
+            Font::Default => "",
+            Font::NotoSans => "Noto Sans",
+            Font::DejaVuSans => "DejaVu Sans",
+            Font::DejaVuSansMono => "DejaVu Sans Mono",
+            Font::Hack => "Hack",
+            Font::IpaGothic => "IPAGothic",
+        }
+    }
+}
+
 pub struct Plasma {
     pub pipewire: bool,
     pub document_portal: bool,
+    pub login: Login,
+    pub shell: Shell,
+    pub font: Font,
+    pub fixed_font: Font,
+    pub input: InputMethod,
+    pub dotfiles: Vec<Seed>,
 }
 
 pub struct System {

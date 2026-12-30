@@ -11,8 +11,10 @@ fn run(world: &mut World) -> Result<(), &'static str> {
     let listing = args[0].as_slice() == b"list";
     let services = args[0].as_slice() == b"services";
     assert!(listing || services || args[0].as_slice() == b"import");
-    let plan = selection::machine(false).desktop;
-    let saved = selection::machine(true).desktop;
+    let current = selection::machine(false);
+    let previous = selection::machine(true);
+    let plan = &current.desktop;
+    let saved = &previous.desktop;
     let installed = selection::installed();
     let mode = if installed { "installed" } else { "standalone" };
     if args[1].as_slice() != mode.as_bytes() || (installed && (!plan.includes("plasma") || !saved.includes("plasma"))) {
@@ -40,7 +42,7 @@ fn run(world: &mut World) -> Result<(), &'static str> {
         assert_eq!(fields.len(), 6usize);
         if fields[0] == "installed" {
             if !installed { continue; }
-        } else if !plan.includes(fields[0]) && !saved.includes(fields[0]) { continue; }
+        } else if !current.includes(fields[0]) && !previous.includes(fields[0]) { continue; }
         let name = format!("{}-{}.apk", fields[1], fields[2]);
         assert!(fields[5].ends_with(&name));
         if listing {

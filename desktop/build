@@ -82,6 +82,11 @@ if [[ -x root/usr/bin/kwin_wayland ]]; then
     if [[ -x root/usr/bin/plasmashell ]]; then
         # The login starts the declared services once, on the session bus.
         unlink root/etc/xdg/autostart/pipewire.desktop
+        if [[ -x root/usr/bin/fcitx5 ]]; then
+            # KWin starts Fcitx only in selections with Japanese input.
+            unlink root/etc/xdg/autostart/org.fcitx.Fcitx5.desktop
+            unlink root/usr/share/dbus-1/services/org.fcitx.Fcitx5.service
+        fi
         if grep -Fxq document_portal services; then
             # Restore only this APK permission in the guest, never on the host.
             test -x root/usr/bin/fusermount3

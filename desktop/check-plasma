@@ -44,7 +44,7 @@ capture_frame() {
     return 1
 }
 login_name() {
-    sed -n 's/^valvalia: login tty1 user=\([a-z][a-z0-9_-]*\)\r\?$/\1/p' "$log" | head -n 1
+    sed -nE 's/^valvalia: (automatic )?login tty1 user=([a-z][a-z0-9_-]*)\r?$/\2/p' "$log" | head -n 1
 }
 
 login_guest() {
@@ -55,6 +55,7 @@ login_guest() {
         if grep -qF 'valvalia: session exit' "$log"; then break; fi
         sleep 1
     done
+    if [[ -n $name ]] && grep -q '^valvalia: automatic login tty1 user=' "$log"; then return 0; fi
     if [[ -z $name || ${#name} -gt 31 ]] || grep -q 'seat0 tty1 active' "$log"; then
         printf 'quit\n'
         return 1
@@ -124,7 +125,12 @@ if [[ $total == 29 ]]; then
     user=$(login_name)
     [[ -n $user ]]
     (( n+=1 ))
-    "$here/check-frame" "$image/login.ppm"
+    if grep -q '^valvalia: automatic login tty1 user=' "$log"; then
+        [[ ! -e $image/login.ppm ]]
+        ! grep -q '^valvalia: login tty1 user=' "$log" || exit 1
+    else
+        "$here/check-frame" "$image/login.ppm"
+    fi
     (( n+=1 ))
     tr -d '\r' < "$log" | grep -Fx "Name=$user"
     (( n+=1 ))

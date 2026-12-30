@@ -33,6 +33,18 @@ fn emit(out: &mut Stdout, plan: &system::System, name: &str) {
     out.write(b"    };\n    Machine {\n        desktop,\n");
     out.write(format!("        hostname: \"{}\",\n        address: \"{}\",\n", plan.hostname, address).as_bytes());
     out.write(format!("        gateway: \"{}\",\n        nameservers: vec![{}],\n", gateway, nameservers.join(", ")).as_bytes());
+    let profile = &plan.plasma;
+    let automatic = matches!(profile.login, system::Login::Automatic);
+    out.write(format!("        automatic: {},\n        shell: \"{}\",\n", automatic, profile.shell.path()).as_bytes());
+    out.write(format!("        font: \"{}\",\n        fixed_font: \"{}\",\n", profile.font.family(), profile.fixed_font.family()).as_bytes());
+    out.write(format!("        anthy: {},\n", matches!(profile.input, system::InputMethod::Anthy)).as_bytes());
+    out.write(b"        dotfiles: vec![\n");
+    for file in &profile.dotfiles {
+        // This is data for init. It never becomes part of a shell command.
+        let text = file.text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\t", "\\t").replace("\n", "\\n");
+        out.write(format!("            (\"{}\", \"{}\"),\n", file.name, text).as_bytes());
+    }
+    out.write(b"        ],\n");
     out.write(b"    }\n}\n\n");
 }
 

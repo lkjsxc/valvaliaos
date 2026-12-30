@@ -11,9 +11,17 @@ for n in $(seq 150); do
             done
         done
         echo "session host $(hostname)"
+        echo "session shell $SHELL"
+        echo "session font $(fc-match -f '%{family[0]}' sans-serif)"
+        echo "session fixed $(fc-match -f '%{family[0]}' monospace)"
+        echo "session KDE font $(kreadconfig6 --file kdeglobals --group General --key font --default default)"
+        echo "session KDE fixed $(kreadconfig6 --file kdeglobals --group General --key fixed --default default)"
+        if pidof fcitx5 >/dev/null; then
+            echo "session input $(fcitx5-remote -n)"
+        else echo 'session input keyboard'; fi
         awk '$2 == "/usr" { print "session programs", $3, $4 }' /proc/mounts
         if [ -e /sys/class/net/eth0 ]; then
-            ip -4 -o address show dev eth0 | awk '{print "session eth0", $4}'
+            ip -4 -o address show dev eth0 | awk '{print "session eth0", $4} END {if (NR == 0) print "session eth0 unconfigured"}'
         else echo 'session eth0 absent'; fi
         loginctl show-session "$XDG_SESSION_ID" -p Active -p State -p Type -p Name
         dbus-send --session --print-reply --dest=org.freedesktop.DBus \

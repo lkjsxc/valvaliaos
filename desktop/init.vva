@@ -7,9 +7,12 @@ fn launch(world: &mut World, command: &str, machine: &system::Machine) -> Child 
     if selection::installed() { script.push_str("installed=yes\n"); }
     else { script.push_str("installed=no\n"); }
     script.push_str(command);
+    let switch = |yes: bool| if yes { b"yes".to_vec() } else { b"no".to_vec() };
     let args = vec![b"-c".to_vec(), script.as_bytes().to_vec(), b"session".to_vec(), machine.desktop.user.as_bytes().to_vec(),
                     machine.hostname.as_bytes().to_vec(), machine.address.as_bytes().to_vec(),
-                    machine.gateway.as_bytes().to_vec(), machine.nameservers.join(" ").as_bytes().to_vec()];
+                    machine.gateway.as_bytes().to_vec(), machine.nameservers.join(" ").as_bytes().to_vec(),
+                    machine.shell.as_bytes().to_vec(), machine.font.as_bytes().to_vec(), machine.fixed_font.as_bytes().to_vec(),
+                    switch(machine.anthy), switch(machine.automatic)];
     let sink = world.temporary_file().unwrap();
     world.process().spawn_file(&shell, &args, &sink, &sink, &sink, &sink).unwrap()
 }
@@ -46,6 +49,7 @@ fn session(world: &mut World, machine: &system::Machine) -> i64 {
             if selection::installed() { startup.push_str(include_str!("hardware.sh")); }
             if matches!(plan.seat, system::Seat::Elogind) { startup.push_str(include_str!("logind.sh")); }
             if plan.includes("plasma") {
+                if selection::installed() { startup.push_str(include_str!("preferences.sh")); }
                 let enabled = |yes: bool| if yes { "yes" } else { "no" };
                 let audio = enabled(plan.pipewire);
                 let documents = enabled(plan.document_portal);
@@ -64,6 +68,17 @@ fn session(world: &mut World, machine: &system::Machine) -> i64 {
             let mut devices = launch(world, &startup, machine);
             let code = devices.wait().unwrap();
             if code != 0 { return code; }
+            if !machine.dotfiles.is_empty() {
+                let mut home = world.directory(&format!("/home/{}", plan.user)).unwrap();
+                for (name, text) in &machine.dotfiles {
+                    let mut file = home.create_new(name).unwrap();
+                    file.write_all(text.as_bytes()).unwrap();
+                    drop(file);
+                    let mut check = home.open_regular(name).unwrap();
+                    assert!(check.read_to_end().unwrap().as_slice() == text.as_bytes());
+                }
+                world.stdout().write(format!("valvalia: prepared {} home files\n", machine.dotfiles.len()).as_bytes());
+            }
             let mut seat = match plan.seat {
                 system::Seat::Seatd => launch(world, "exec seatd -g video", machine),
                 system::Seat::None => panic!("missing seat"),

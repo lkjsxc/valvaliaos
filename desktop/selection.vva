@@ -16,5 +16,7 @@ pub fn machine(previous: bool) -> crate::system::Machine {
     crate::system::Machine {
         desktop: desktop(), hostname: "valvalia",
         address: "off", gateway: "", nameservers: Vec::new(),
+        automatic: false, shell: "/bin/sh", font: "", fixed_font: "",
+        anthy: false, dotfiles: Vec::new(),
     }
 }

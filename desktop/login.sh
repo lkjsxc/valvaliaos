@@ -66,6 +66,7 @@ esac
 tail -f /run/session.log &
 export XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_SESSION_DESKTOP=KDE
 if [ "$installed" = yes ]; then
+    chown -R 1000:1000 "/home/$1"
     # Return to the same prompt after a failed login, timeout or logout.
     printf '\nLOGIN_RETRIES 1\n' >>/etc/login.defs
     cat > /etc/tty-login <<'PROMPT'
@@ -74,8 +75,14 @@ printf 'Type %s and press Enter. There is no password.\n\n' "$1"
 exec /bin/login -p
 PROMPT
     while :; do
-        echo "valvalia: login tty1 user=$1"
-        openvt -c 1 -f -s -w -- /usr/bin/dash /etc/tty-login "$1" || true
+        if [ -e /run/automatic-login ]; then
+            rm /run/automatic-login
+            echo "valvalia: automatic login tty1 user=$1"
+            openvt -c 1 -f -s -w -- /bin/login -f -p "$1" || true
+        else
+            echo "valvalia: login tty1 user=$1"
+            openvt -c 1 -f -s -w -- /usr/bin/dash /etc/tty-login "$1" || true
+        fi
         sleep 2
         if grep -qw valvalia.trace=1 /proc/cmdline; then
             # A shell left in the process list may already have exited.
