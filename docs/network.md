@@ -130,6 +130,6 @@ then opens about 12 seconds later. With `defaults.network = None` there is no su
 | `did not accept a connection on port 80` | Whether the site offers HTTP without encryption |
 | `a redirect` | The site probably serves the page over `https://` only |
 
-The [check](setup.html) keeps its guests off the internet. IPv6, incoming connections and
-a firewall are not available. The [echo test](echo.html) is a separate, closed test of
-one service.
+The [check](setup.html) keeps its guests off the internet. The console has no IPv6,
+incoming connections or firewall. The [echo test](echo.html) is a separate, closed test of
+one service. The installed desktop has its own [firewall setting](desktop-settings.html#time-and-incoming-connections).

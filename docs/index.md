@@ -53,6 +53,7 @@ To try the console system without building it, use the [ready-made ISO](release.
 - [Use jq, sort and wc](tools.html) adds ready-made programs, and [Run a Linux program](program.html)
   adds one of your own.
 - [Install KDE Plasma](installed.html) puts a desktop with borrowed packages on its own virtual disk.
+- [Choose the desktop settings](desktop-settings.html) adds Japanese input, fonts, home files and more. Start the same disk with either selection.
 - [Use the console](console.html) to keep notes, change settings and move your home to
   a new installation.
 - {: #try-a-refused-edit}[Declaration fields](fields.html) lists every value you can change and

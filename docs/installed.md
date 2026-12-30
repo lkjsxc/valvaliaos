@@ -9,8 +9,8 @@ This guide installs a KDE Plasma desktop on its own virtual disk. The disk then 
 installer, the init process and the image builder are written in valvalia. The installed Linux kernel, KDE Plasma and all other
 programs are **borrowed from Alpine Linux v3.23**.
 
-This is a separate installation from the [console system](install.html). Its disk holds only the desktop, without the
-ValvaliaOS console or a [previous system](rollback.html).
+This is a separate installation from the [console system](install.html). The disk holds
+one desktop with [two sets of settings](desktop-settings.html#try-the-previous-settings).
 
 **The installed desktop keeps no files yet.** The system uses the disk read-only. Everything you save or change in the desktop is
 lost when it stops.
@@ -68,7 +68,9 @@ pub fn select(mut defaults: System) -> System {
 Both switches are on by default. Use `false` to turn either one off. The portal uses FUSE and a copy of `fusermount3`
 that runs as root inside the guest. Turning the portal off removes that permission.
 
-The desktop ignores the console services and home files, files in `/etc`, other users and groups, the time zone, locale and `tools`.
+See [Choose the desktop settings](desktop-settings.html) for login, fonts, Japanese input, the shell,
+home files, time, firewall, swap and temporary file systems. The desktop ignores the console services
+and home files, files in `/etc`, other users and groups, locale and `tools`.
 
 jq is installed by default. To leave it out, set `jq: false` in `src/graphical.vva`. We tested the installation only with jq.
 
@@ -88,12 +90,24 @@ Plasma installation
   programs         jq
   PipeWire sound   on
   document portal  on
+  login            type the name
+  user shell       /bin/sh
+  desktop font     desktop default
+  fixed font       desktop default
+  input method     keyboard
+  time zone        UTC
+  time servers     off
+  firewall         off
+  compressed swap  off
+  tmpfs mounts     none added
 
 Network
   interface     eth0
   address       10.0.2.15/24, static
   gateway       10.0.2.2
   name servers  10.0.2.3
+
+The previous desktop settings are the same.
 
 Disk
   target disk  sda, 2048 MiB, must be blank
@@ -107,8 +121,8 @@ Boot
   kernel options    console=ttyS0,115200 rdinit=/init quiet panic=1 scsi_mod.scan=sync
 
 Not part of this installation
-  Console services, home files, files in /etc, other users, groups, time zone,
-  locale, programs and previous system of your selection
+  Console services and home, files in /etc, other users, groups,
+  locale and programs of the console selection
 ```
 
 ## Build the ISO
@@ -119,7 +133,7 @@ The output directory must be new.
 ./plasma --iso target/plasma-disk
 ```
 
-The first build downloads 589 packages, 737 MiB in total, and compares each one with its declared SHA-256 digest. Later builds
+The first build with the defaults downloads 589 packages, 737 MiB in total, and compares each one with its declared SHA-256 digest. Later builds
 use the copies in `target/desktop`. At the end, the command prints the name of the ISO and its digest.
 
 ```text

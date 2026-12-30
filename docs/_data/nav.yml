@@ -20,6 +20,7 @@
     - { url: /program.html, name: Run a Linux program }
     - { url: /desktop.html, name: Start a graphical session }
     - { url: /installed.html, name: Install KDE Plasma }
+    - { url: /desktop-settings.html, name: Choose the desktop settings }
     - { url: /echo.html, name: Run the echo test }
 - title: Reference
   pages:

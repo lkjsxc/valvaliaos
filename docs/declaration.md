@@ -20,6 +20,9 @@ description. ValvaliaOS runs in QEMU only for now.
 - [The previous selection](https://github.com/lkjsxc/valvaliaos/blob/main/src/previous.vva)
   is installed next to it, so that you can [return to it](rollback.html).
 
+For a KDE Plasma installation, see [Choose the desktop settings](desktop-settings.html).
+The console and desktop use separate disks.
+
 ## Change the system
 
 [Set up the compiler and paths](setup.html) first. Then start from the

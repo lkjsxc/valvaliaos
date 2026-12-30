@@ -10,6 +10,9 @@ Set these fields in
 Fields that you leave out keep their defaults. [Declare a system](declaration.html)
 shows how to change, preview and install a selection.
 
+Set `plasma` to choose the [desktop settings](desktop-settings.html#fields).
+Only the [Plasma installer](installed.html) uses that field.
+
 ## Host
 
 Set these in `select`, for example `defaults.hostname = "workstation";`.
