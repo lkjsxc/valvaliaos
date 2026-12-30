@@ -1,0 +1,47 @@
+#!/bin/bash
+# Check the disk arguments without starting QEMU.
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+mkdir -p target
+out=$(mktemp -d "$PWD/target/disk.XXXXXXXX")
+n=0
+trap 'code=$?; rm -rf -- "$out"; if ((code == 0 && n == 12)); then result=complete; else result="failed exit=$code"; fi; echo "$n/12 work disk checks, $n results $result"' EXIT
+export VALVALIA_QEMU="$out/show"
+printf '%s\n' '#!/bin/bash' 'printf "%s\\n" "$@" > "$VALVALIA_QEMU.log"' > "$VALVALIA_QEMU"
+chmod +x "$VALVALIA_QEMU"
+disk=$out/system
+work="$out/one, two"
+truncate -s 2G "$disk"
+printf 'VVA-PLASMA-DUAL1WORK' | dd of="$disk" bs=1 seek=416 conv=notrunc status=none
+desktop/new-work "$work"
+[[ $(stat -c %s "$work") == 1073741824 ]]
+((n+=1))
+refuse() {
+    rm -f -- "$out/show.log"
+    if "$@" > "$out/error" 2>&1; then exit 1; fi
+    [[ ! -e $out/show.log && -s $out/error ]]
+    ((n+=1))
+}
+refuse desktop/new-work "$work"
+refuse desktop/new-work "$out"
+ln -s nowhere "$out/link"
+refuse desktop/new-work "$out/link"
+refuse desktop/run-installed "$disk"
+refuse desktop/run-installed --work "$disk" "$disk"
+refuse desktop/run-installed --previous --work "$work" "$disk"
+truncate -s 1G "$out/blank"
+refuse desktop/run-installed --work "$out/blank" "$disk"
+printf 'VVA-PLASMA-WORK1' | dd of="$out/blank" conv=notrunc status=none
+refuse desktop/run-installed --work "$out/blank" "$disk"
+desktop/run-installed --work "$work" "$disk"
+grep -Fxq "file=$disk,if=virtio,format=raw,readonly=on" "$out/show.log"
+grep -Fxq "file=${work//,/,,},if=virtio,format=raw" "$out/show.log"
+((n+=1))
+desktop/run-installed --previous "$disk"
+[[ $(grep -c 'format=raw' "$out/show.log") == 1 ]]
+((n+=1))
+printf WORK | dd of="$disk" bs=1 seek=436 conv=notrunc status=none
+desktop/run-installed --previous --work "$work" "$disk"
+grep -Fxq 'name=opt/valvaliaos/desktop,string=previous' "$out/show.log"
+grep -Fxq "file=${work//,/,,},if=virtio,format=raw" "$out/show.log"
+((n+=1))

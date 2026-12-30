@@ -54,6 +54,7 @@ To try the console system without building it, use the [ready-made ISO](release.
   adds one of your own.
 - [Install KDE Plasma](installed.html) puts a desktop with borrowed packages on its own virtual disk.
 - [Choose the desktop settings](desktop-settings.html) adds Japanese input, fonts, home files and more. Start the same disk with either selection.
+- [Keep files in /work](work.html) adds a separate virtual disk to the installed desktop.
 - [Use the console](console.html) to keep notes, change settings and move your home to
   a new installation.
 - {: #try-a-refused-edit}[Declaration fields](fields.html) lists every value you can change and
@@ -67,5 +68,5 @@ To try the console system without building it, use the [ready-made ISO](release.
 
 ValvaliaOS is a test system. It has not been run on real hardware or
 through a power loss. It keeps one previous system and has no package system for other
-projects. The installed desktop is separate from the console system and keeps no files yet.
+projects. The installed desktop is separate from the console system. Its home directory is temporary.
 [What is not proven](limits.html) lists what the tests show and where they stop.

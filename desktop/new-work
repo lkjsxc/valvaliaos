@@ -1,0 +1,22 @@
+#!/bin/bash
+# Only format a new file in a private directory. Publish it without replacing a path.
+set -euo pipefail
+umask 077
+if [[ $# != 1 || -z $1 ]]; then
+    echo 'Usage: desktop/new-work NEW_FILE' >&2
+    exit 2
+fi
+if [[ -e $1 || -L $1 ]]; then
+    echo 'Choose a new file for the work disk.' >&2
+    exit 1
+fi
+export PATH="$PATH:/usr/sbin:/sbin"
+parent=$(realpath -e -- "$(dirname -- "$1")")
+work=$(mktemp -d -- "$parent/.work.XXXXXXXX")
+trap 'rm -f -- "$work/data" && rmdir -- "$work"' EXIT
+truncate -s 1G -- "$work/data"
+mkfs.ext4 -q -m 0 -L VALVALIA-WORK -E root_owner=1000:1000 "$work/data"
+# ext4 reserves the first 1024 bytes before its superblock.
+printf 'VVA-PLASMA-WORK1' | dd of="$work/data" conv=notrunc status=none
+ln -T -- "$work/data" "$1"
+echo "Created a 1 GiB ext4 disk in $1"

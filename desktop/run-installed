@@ -1,12 +1,18 @@
 #!/bin/bash
-# Boot the installed virtual disk alone. The home partition is still reserved.
+# Keep the installed disk read-only. Attach /work only when selected.
 set -euo pipefail
 usage() {
-    echo 'Usage: desktop/run-installed [--previous] DISK' >&2
+    echo 'Usage: desktop/run-installed [--previous] [--work FILE] DISK' >&2
     exit 2
 }
 choice=current
 if [[ ${1:-} == --previous ]]; then choice=previous; shift; fi
+work=
+if [[ ${1:-} == --work ]]; then
+    [[ $# -ge 3 && -n $2 ]] || usage
+    work=$2
+    shift 2
+fi
 case $# in
     1)
         console=(-serial stdio -monitor none)
@@ -27,11 +33,32 @@ if [[ $choice == previous ]] && ! printf 'VVA-PLASMA-DUAL1' | cmp -n 16 -i 0:416
     echo 'This disk does not support the previous desktop settings.' >&2
     exit 1
 fi
+offset=432
+if [[ $choice == previous ]]; then offset=436; fi
+extra=()
+if printf 'VVA-PLASMA-DUAL1' | cmp -s -n 16 -i 0:416 - "$disk" &&
+   printf WORK | cmp -s -n 4 -i 0:"$offset" - "$disk"; then
+    if [[ -z $work ]]; then
+        echo 'These settings need a work disk. Use --work FILE before the system disk.' >&2
+        exit 1
+    fi
+    if ! work=$(realpath -e -- "$work" 2>/dev/null) ||
+       [[ ! -f $work || ! -w $work || $work -ef $disk || $(stat -c %s -- "$work") != 1073741824 ]] ||
+       ! printf 'VVA-PLASMA-WORK1' | cmp -s -n 16 - "$work" ||
+       ! printf '\x53\xef' | cmp -s -n 2 -i 0:1080 - "$work"; then
+        echo 'Use a writable file made with desktop/new-work for /work.' >&2
+        exit 1
+    fi
+    extra=(-drive "file=${work//,/,,},if=virtio,format=raw")
+elif [[ -n $work ]]; then
+    echo 'These settings do not use a work disk. Leave out --work FILE.' >&2
+    exit 1
+fi
 # QEMU 8.2 TCG can fault on a masked AVX2 load in Qt's pixel blender.
 # Let Qt select a supported path on this virtual CPU.
 exec "${VALVALIA_QEMU:-qemu-system-x86_64}" -accel tcg -cpu Nehalem -m 3072 -nodefaults -no-reboot \
     -fw_cfg "name=opt/valvaliaos/desktop,string=$choice" "${console[@]}" -boot c -drive "file=${disk//,/,,},if=virtio,format=raw,readonly=on" \
-    -netdev user,id=net0 -device virtio-net-pci,netdev=net0,romfile= \
+    "${extra[@]}" -netdev user,id=net0 -device virtio-net-pci,netdev=net0,romfile= \
     "${audio[@]}" \
     -device virtio-gpu-pci,xres=1024,yres=768 -device virtio-keyboard-pci \
     -device virtio-tablet-pci -device virtio-rng-pci

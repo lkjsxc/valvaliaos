@@ -14,6 +14,17 @@ printf 'root:!:0:0:root:/root:/bin/sh\n%s:%s:1000:1000::/home/%s:%s\n' "$1" "$fi
 printf 'root:x:0:\ntty:x:5:\nvideo:x:27:%s\ninput:x:28:%s\nrender:x:29:%s\n%s:x:1000:\n' "$1" "$1" "$1" "$1" >/etc/group
 chown 1000:1000 /run/user/1000 "/home/$1"
 chmod 700 /run/user/1000 "/home/$1"
+if [ "$installed" = yes ]; then
+    # The desktop group can request shutdown. Read a single byte from a root-owned pipe.
+    mkfifo /run/desktop-power
+    chown 0:1000 /run/desktop-power
+    chmod 620 /run/desktop-power
+    (
+        while request=$(dd if=/run/desktop-power bs=1 count=1 2>/dev/null); do
+            if [ "$request" = p ]; then /sbin/poweroff || continue; fi
+        done
+    ) &
+fi
 for driver in virtio_rng virtio_gpu evdev virtio_input; do
     /sbin/modprobe "$driver"
 done

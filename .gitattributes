@@ -4,6 +4,7 @@
 /src/bios.s linguist-detectable=false
 /desktop/build linguist-detectable=false
 /desktop/check-* linguist-detectable=false
+/desktop/new-work linguist-detectable=false
 /desktop/run linguist-detectable=false
 /desktop/run-installed linguist-detectable=false
 /desktop/*.sh linguist-detectable=false

@@ -7,16 +7,11 @@ here=$(dirname -- "$0")
 total=26
 case $# in
     1) boot=("$here/run" "$image" --monitor) ;;
-    3|4)
+    3|4|5|6)
         [[ $2 == --installed ]]
         choice=current
-        option=()
-        if [[ $# == 4 ]]; then
-            [[ $4 == --previous ]]
-            choice=previous
-            option=(--previous)
-        fi
-        boot=("$here/run-installed" "${option[@]}" "$3" --monitor "$image")
+        if [[ ${4:-} == --previous ]]; then choice=previous; fi
+        boot=("$here/run-installed" "${@:4}" "$3" --monitor "$image")
         total=29
         rm -f -- "$image/login.ppm"
         ;;
@@ -131,7 +126,26 @@ login_guest() {
         if (( latest >= samples + 2 )); then break; fi
         if grep -qE 'KCrash:|valvalia: signal sig=' "$log"; then break; fi
     done
-    printf 'quit\n'
+    # Let the installed guest unmount a writable work disk before closing QEMU.
+    if grep -q '^valvalia: work disk mounted at /work' "$log"; then
+        printf 'sendkey ctrl-alt-t 100\n'
+        sleep 20
+        for key in slash s b i n slash p o w e r o f f ret; do
+            printf 'sendkey %s 75\n' "$key"
+            sleep .3
+        done
+        for ((i=0; i<45; i++)); do
+            if grep -q '^valvalia: work disk unmounted' "$log"; then break; fi
+            sleep 1
+        done
+        if ! grep -q '^valvalia: work disk unmounted' "$log"; then
+            echo 'The guest did not finish closing the work disk.' >&2
+            printf 'quit\n'
+            exit 1
+        fi
+    else
+        printf 'quit\n'
+    fi
     (( latest >= samples + 2 )) || { echo "missing final plasmashell samples" >&2; exit 1; }
 } | timeout 900 "${boot[@]}" > "$image/monitor.log" 2>&1
 if [[ $total == 29 ]]; then

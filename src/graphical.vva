@@ -121,6 +121,7 @@ pub fn issues(plan: &crate::system::System) -> Vec<(String, String)> {
         add.push(("plasma.zram_mib", "Use up to 3072 MiB of compressed swap. Use 0 to turn it off.".to_string()));
     }
     let mut paths = Vec::new();
+    if plan.plasma.work_disk { paths.push("/work"); }
     for fs in &plan.plasma.mounts {
         let path = fs.at.path();
         if fs.mib == 0 || fs.mib > 3072 {

@@ -50,7 +50,8 @@ fn settings(plan: &system::System) -> Vec<(String, String)> {
          ("time servers".to_string(), if servers.is_empty() { "off".to_string() } else { servers.join(", ") }),
          ("firewall".to_string(), firewall),
          ("compressed swap".to_string(), if profile.zram_mib == 0 { "off".to_string() } else { format!("{} MiB on zram", profile.zram_mib) }),
-         ("tmpfs mounts".to_string(), if mounts.is_empty() { "none added".to_string() } else { mounts.join(", ") })]
+         ("tmpfs mounts".to_string(), if mounts.is_empty() { "none added".to_string() } else { mounts.join(", ") }),
+         row("work disk", if profile.work_disk { "ext4 at /work, start with --work FILE" } else { "off" })]
 }
 
 fn network(plan: &system::System) -> Vec<(String, String)> {

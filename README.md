@@ -6,8 +6,8 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 8,708 lines of valvalia, 472 of x86 assembly, 1,058 of Bash and
-450 of shell script for the guest. The assembly and scripts are left out of GitHub's
+The source contains 8,724 lines of valvalia, 472 of x86 assembly, 1,195 of Bash and
+497 of shell script for the guest. The assembly and scripts are left out of GitHub's
 language chart, because the chart does not yet recognize valvalia.
 
 [The declaration](src/system.vva) names two packages, two users and the
@@ -211,4 +211,4 @@ override alone still runs the full default test.
 - Recipes for external packages
 - Return to more than one previous system, and arbitrary data migrations
 - Secure Boot or real hardware
-- A desktop and the console in one installation. [KDE Plasma](https://lkjsxc.github.io/valvaliaos/installed.html), borrowed from Alpine Linux, installs on its own virtual disk and keeps no files yet.
+- A desktop and the console in one installation. [KDE Plasma](https://lkjsxc.github.io/valvaliaos/installed.html), borrowed from Alpine Linux, installs on its own virtual disk. A separate [work disk](https://lkjsxc.github.io/valvaliaos/work.html) can keep files.

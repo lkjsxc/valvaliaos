@@ -53,6 +53,9 @@ fn prepare(world: &mut World, startup: &mut String, machine: &system::Machine) {
         };
         startup.push_str(&format!("mkdir -p {}\nmount -t tmpfs -o nosuid,nodev,{},size={}m tmpfs {}\n", path, mode, size, path));
     }
+    if machine.work_disk {
+        startup.push_str(include_str!("work.sh"));
+    }
     if machine.zram_mib != 0 {
         startup.push_str("/sbin/modprobe zram num_devices=1\n");
         startup.push_str(&format!("echo {} > /sys/block/zram0/disksize\n", machine.zram_mib * 1048576));

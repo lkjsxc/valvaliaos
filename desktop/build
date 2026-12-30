@@ -69,12 +69,9 @@ if [[ -x root/usr/bin/kwin_wayland ]]; then
         fi
     done < root/etc/busybox-paths.d/busybox
     if [[ $mode == installed ]]; then
-        # Elogind calls /sbin/poweroff. PID 1 is Valvalia, so tell BusyBox
-        # to sync and power off this read-only VM without signalling init.
         test "$(readlink root/sbin/poweroff)" = /bin/busybox
         unlink root/sbin/poweroff
-        printf '%s\n' '#!/bin/sh' 'exec /bin/busybox poweroff -f' > root/sbin/poweroff
-        chmod 0755 root/sbin/poweroff
+        install -m 0755 src/poweroff.sh root/sbin/poweroff
     fi
     mkdir -p root/usr/share/icons/default
     printf '[Icon Theme]\nInherits=breeze_cursors\n' > root/usr/share/icons/default/index.theme

@@ -45,6 +45,7 @@ fn emit(out: &mut Stdout, plan: &system::System, name: &str) {
     let mut mounts = Vec::new();
     for fs in &profile.mounts { mounts.push(format!("(\"{}\", {})", fs.at.path(), fs.mib)); }
     out.write(format!("        mounts: vec![{}], zram_mib: {},\n", mounts.join(", "), profile.zram_mib).as_bytes());
+    out.write(format!("        work_disk: {},\n", profile.work_disk).as_bytes());
     let mut servers = Vec::new();
     for server in &profile.time_servers { servers.push(format!("(\"{}\", {})", server.address, server.port)); }
     out.write(format!("        time_servers: vec![{}],\n", servers.join(", ")).as_bytes());

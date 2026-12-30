@@ -12,12 +12,12 @@ programs are **borrowed from Alpine Linux v3.23**.
 This is a separate installation from the [console system](install.html). The disk holds
 one desktop with [two sets of settings](desktop-settings.html#try-the-previous-settings).
 
-**The installed desktop keeps no files yet.** The system uses the disk read-only. Everything you save or change in the desktop is
-lost when it stops.
+The system disk stays read-only. **The home directory starts fresh each time.**
+To keep files in `/work`, choose a separate [work disk](work.html) before building.
 
 For a second login, restart QEMU first. See [what happened after Log Out](#second-login-after-log-out).
 
-Use a **new virtual disk only**. Never connect a physical drive or a disk image that holds data.
+Use a **new virtual disk only**. Keep physical drives and existing disk images away from the installer.
 
 ## What you need
 
@@ -71,7 +71,7 @@ Both switches are on by default. Use `false` to turn either one off. The portal 
 that runs as root inside the guest. Turning the portal off removes that permission.
 
 See [Choose the desktop settings](desktop-settings.html) for login, fonts, Japanese input, the shell,
-home files, time, firewall, swap and temporary file systems. The desktop ignores the console services
+home files, time, firewall, swap and file systems. The desktop ignores the console services
 and home files, files in `/etc`, other users and groups, locale and `tools`.
 
 jq is installed by default. To leave it out, set `jq: false` in `src/graphical.vva`. We tested the installation only with jq.
@@ -102,6 +102,7 @@ Plasma installation
   firewall         off
   compressed swap  off
   tmpfs mounts     none added
+  work disk        off
 
 Network
   interface     eth0
@@ -186,6 +187,8 @@ Run this in the same shell. In another shell, set `disk` to the name of the disk
 desktop/run-installed "$disk"
 ```
 
+If you chose a [work disk](work.html#start-with-the-disk), add `--work "$work"` before `"$disk"`.
+
 QEMU opens a window. It emulates the processor, so each step needs time. With the default settings, this prompt appeared within half a minute on our test computer.
 
 ```text
@@ -221,8 +224,11 @@ Anyone who can use the QEMU window can log in.
   Stop QEMU and start it again before the next login. A second login in the same start is [not reliable yet](#second-login-after-log-out).
 - Sound goes to the virtual sound card. What you hear depends on the audio output available to QEMU on your computer.
 
-The launcher has no entry to shut down yet. Press Ctrl+Alt+Q or close the QEMU window to stop the guest. QEMU does not ask
-for confirmation. The disk does not change, so the next start is the same as the first one.
+## Shut down
+
+Save your files and close programs. Press **Ctrl+Alt+T** to open Konsole and run `poweroff`.
+The guest finishes writing and unmounts a [work disk](work.html) before QEMU closes.
+If you close QEMU directly, it stops immediately and can interrupt a write.
 
 ## If something goes wrong
 
@@ -234,13 +240,14 @@ for confirmation. The disk does not change, so the next start is the same as the
 | `valvalia: refused disk size` | Create the disk with `truncate -s 2G`, as shown above. |
 | `valvalia: refused disk not empty` | Create a new disk. The installer did not change this one. |
 | `valvalia: refused confirmation` | Start the installer again and type exactly `install`. |
+| `Close open files in /work` | Close any program using the work disk. In each terminal there, type `cd`, then try `poweroff` again. |
 | The panel disappears | Wait a minute for the Plasma shell to restart. If the panel does not come back, stop QEMU and start it again. |
 | The screen turns black while you use the desktop | This is normal for a short time when you lock the screen or log out. If it stays black, stop QEMU and start it again. |
 | A line that begins with `valvalia: failed` | Create a new disk. If the line says that the image is damaged, also build the ISO again. |
 
 ## Remove it
 
-To remove the installation, delete the disk file. `target/plasma-disk` holds the ISO and the build, and `target/desktop` holds the
+To remove the installation, delete the system disk file. Keep any separate work disk. `target/plasma-disk` holds the ISO and the build, and `target/desktop` holds the
 downloaded packages. Delete them too if you no longer need them.
 
 ## What was tested
@@ -290,6 +297,10 @@ selection on a test disk. The first command needs only the compiler.
 desktop/check-settings
 desktop/check-installed --previous target/previous-check "$disk"
 ```
+
+For a [work disk](work.html), run `desktop/check-work` on the host. When the selected settings use
+a work disk, make a separate one for the test with `desktop/new-work target/test-work.raw`.
+Add `--work target/test-work.raw` before the output directory in `desktop/check-installed`.
 
 We tried the name prompt, the graphical login and automatic login.
 We checked Bash home files, fonts and Japanese input in a terminal.

@@ -41,6 +41,10 @@ The host compares the whole disk with an independent expectation after each boot
 - **Real hardware and Secure Boot.** Both firmware tests run in QEMU with Secure Boot off.
 - **Power loss.** The tests stop the QEMU process. They do not cut power or leave a
   sector half written.
+- **Desktop shutdown.** Use [poweroff in Konsole](installed.html#shut-down). In one trial with
+  QEMU’s virtual power button an elogind helper stopped on signal 11.
+- **Desktop files.** The [work disk](work.html) uses ext4 in QEMU. The tests do not cover power loss,
+  repair or a full disk. Both desktop settings give the same user access to saved files.
 - **Interrupted home changes.** One interrupted change can make all saved edits unreadable.
 - **A system that does not reach its console.** You choose the previous system in the console, so a
   current system that stops earlier cannot be left that way.
@@ -71,6 +75,6 @@ The host compares the whole disk with an independent expectation after each boot
 - Passwords, logins and home directories for more users
 - Daylight saving time, and locales for languages
 - A desktop and the console in one installation. The [installed desktop](installed.html) has its own disk.
-- Saved files and audible sound in the installed desktop. Its two sets of settings share one system.
+- A persistent home directory and verified audible sound in the installed desktop. Its two sets of settings share one system.
 - An SSH server. All three [Plasma login choices](desktop-settings.html#fields) are local and use no password.
 - A reliable second login after Log Out in the installed desktop. Restart QEMU first.

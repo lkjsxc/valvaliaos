@@ -17,6 +17,7 @@ pub struct Machine {
     pub anthy: bool,
     pub dotfiles: Vec<(&'static str, &'static str)>,
     pub mounts: Vec<(&'static str, usize)>,
+    pub work_disk: bool,
     pub zram_mib: usize,
     pub firewall: Option<(&'static str, &'static str)>,
     pub time_servers: Vec<(&'static str, u16)>,

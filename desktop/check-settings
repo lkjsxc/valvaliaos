@@ -9,8 +9,8 @@ n=0
 finish() {
     local code=$?
     rm -rf -- "$work"
-    if (( code == 0 && n == 26 )); then result=complete; else result="failed exit=$code"; fi
-    echo "$n/26 settings checks, $n results $result"
+    if (( code == 0 && n == 34 )); then result=complete; else result="failed exit=$code"; fi
+    echo "$n/34 settings checks, $n results $result"
 }
 trap finish EXIT
 cp src/{desktop_plan,desktop_selection,system,profile,graphical}.vva "$work"
@@ -41,6 +41,10 @@ SETTINGS
             ;;
         saved) echo '    defaults.plasma.dotfiles = vec![Seed { name: ".bashrc", text: "export EDITOR=\"ed\"\n" }];' ;;
         font) echo '    defaults.plasma.font = Font::IpaGothic;' ;;
+        work) echo '    defaults.plasma.work_disk = true;' ;;
+        overlap)
+            echo '    defaults.plasma.work_disk = true;'
+            echo '    defaults.plasma.mounts = vec![Tmpfs { at: MountPoint::Work, mib: 128 }];' ;;
         greeter) echo '    defaults.plasma.login = Login::Greeter;' ;;
         conflict) echo '    defaults.plasma.login = Login::Greeter; defaults.writer.user = "greetd";' ;;
         duplicate) echo '    defaults.plasma.dotfiles = vec![Seed { name: ".a", text: "" }, Seed { name: ".a", text: "" }];' ;;
@@ -65,7 +69,8 @@ SETTINGS
     printf '%s\n' '    defaults' '}' 'pub fn install(base: Installation) -> Installation { base }'
 }
 for spec in 'all saved' 'none all' 'font none' 'none none' 'path none' 'duplicate none' 'none reserved' \
-            'invalid none' 'none ports' 'greeter none' 'none greeter' 'conflict none' 'none conflict'; do
+            'invalid none' 'none ports' 'greeter none' 'none greeter' 'conflict none' 'none conflict' \
+            'work none' 'none work' 'overlap none' 'none overlap'; do
     read -r current previous <<< "$spec"
     select_user "$current" > "$work/selection.vva"
     select_user "$previous" > "$work/previous.vva"
@@ -84,6 +89,10 @@ for spec in 'all saved' 'none all' 'font none' 'none none' 'path none' 'duplicat
             else
                 grep -q '^Previous desktop settings refused' "$work/$engine"
             fi
+        elif [[ $current == overlap || $previous == overlap ]]; then
+            [[ $code == 1 ]]
+            grep -q 'Mount /work only once' "$work/$engine"
+            if [[ $previous == overlap ]]; then grep -q '^Previous desktop settings refused' "$work/$engine"; fi
         elif [[ $current == conflict || $previous == conflict ]]; then
             [[ $code == 1 ]]
             grep -q 'writer.user .*graphical login uses greetd' "$work/$engine"
@@ -101,6 +110,14 @@ for spec in 'all saved' 'none all' 'font none' 'none none' 'path none' 'duplicat
             case $spec in
                 'none none') grep -q 'settings are the same' "$work/$engine"; test ! -s "$work/list" ;;
                 'font none') [[ $(wc -l < "$work/list") == 1 ]]; grep -q '^font-ipa-' "$work/list" ;;
+                'work none'|'none work')
+                    grep -Eq 'work disk +ext4 at /work, start with --work FILE$' "$work/$engine"
+                    grep -Eq 'work disk +off$' "$work/$engine"
+                    grep -q '^Changes with --previous' "$work/$engine"
+                    test ! -s "$work/list"
+                    values=$(awk '/work_disk:/ {print $2}' "$work/guest/selection.vva")
+                    if [[ $current == work ]]; then [[ $values == $'true,\nfalse,' ]]
+                    else [[ $values == $'false,\ntrue,' ]]; fi ;;
                 'greeter none'|'none greeter')
                     grep -Eq 'login +graphical login with greetd' "$work/$engine"
                     grep -Eq 'login +type the name' "$work/$engine"

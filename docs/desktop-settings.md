@@ -1,13 +1,13 @@
 ---
 title: Choose the desktop settings
-description: Choose fonts, Japanese input, login, a shell, home files, a firewall, time servers, swap and temporary file systems
+description: Choose fonts, Japanese input, login, a shell, home files, a firewall, time servers, swap and file systems
 ---
 
 # Choose the desktop settings
 
 The [Plasma installer](installed.html) puts two sets of settings on the same disk.
 Both use the same kernel, boot options and installed packages. The desktop reads
-the settings at startup. All changes you make in the running guest disappear when it stops.
+the settings at startup. The home directory starts fresh. A separate [work disk](work.html) can keep files.
 
 ## Use the example
 
@@ -83,6 +83,7 @@ Set these under `defaults.plasma`. Omitted fields keep their defaults.
 | `input` | `InputMethod::Keyboard` by default. `InputMethod::Anthy` adds Japanese input with Fcitx 5. |
 | `dotfiles` | A list of `Seed` values. Each creates a text file directly in the home directory. Use names like `.bashrc` once each. Keep private data out of the ISO. |
 | `zram_mib` | Compressed swap in RAM, up to 3072 MiB. The default is 0, off. |
+| `work_disk` | Set to `true` to [keep files in `/work`](work.html) on a separate ext4 disk. The default is `false`. |
 | `mounts` | Temporary file systems in RAM. Use `MountPoint::Home`, `MountPoint::Tmp` or `MountPoint::Work` once each for `/home`, `/tmp` or `/work`. Each limit is 1 to 3072 MiB. |
 | `pipewire`, `document_portal` | [Sound and file sharing](installed.html#choose-the-settings) are on by default. |
 
