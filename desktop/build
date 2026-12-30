@@ -15,7 +15,7 @@ compiler=$(realpath -e -- "${VALVALIA_COMPILER:?set VALVALIA_COMPILER}")
 [[ $(sha256sum < "$compiler" | cut -d' ' -f1) == 35610f67629d45ddb4c287f54d872ad4c7d62f2318a055357ce6028e2a0570f8 ]]
 cd -- "$(dirname -- "$0")/.."
 cache=$(realpath -m -- "${VALVALIA_DESKTOP:-target/desktop}")
-mkdir -p "$cache"/{inputs,store}
+mkdir -p "$cache"/{inputs,store} "$(dirname -- "$out")"
 mkdir -- "$out"
 work=$(mktemp -d "$cache/build.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
