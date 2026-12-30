@@ -186,7 +186,7 @@ Run this in the same shell. In another shell, set `disk` to the name of the disk
 desktop/run-installed "$disk"
 ```
 
-QEMU opens a window. It emulates the processor, so each step needs time. On our test computer, the login appeared within half a minute.
+QEMU opens a window. It emulates the processor, so each step needs time. With the default settings, this prompt appeared within half a minute on our test computer.
 
 ```text
 ValvaliaOS with KDE Plasma
@@ -205,7 +205,9 @@ takes the new size. The login text only becomes larger.
 
 This picture is a capture of the guest's screen, started from the installed disk. It was taken without a QEMU window, at 1024 × 768 pixels.
 
-If nobody logs in for about a minute, the same login appears again. Anyone who can use the QEMU window can log in.
+The default prompt repeats after about a minute. You can also choose a
+[graphical login or automatic login](desktop-settings.html#fields).
+Anyone who can use the QEMU window can log in.
 
 ## Use the desktop
 
@@ -289,7 +291,8 @@ desktop/check-settings
 desktop/check-installed --previous target/previous-check "$disk"
 ```
 
-We tried automatic login, Bash home files, fonts and Japanese input in a terminal.
+We tried the name prompt, the graphical login and automatic login.
+We checked Bash home files, fonts and Japanese input in a terminal.
 We also checked the clock against a local test server, read the firewall rules back from
 Linux and checked the sizes of three temporary file systems and the swap device.
 

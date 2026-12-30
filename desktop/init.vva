@@ -12,7 +12,7 @@ fn launch(world: &mut World, command: &str, machine: &system::Machine) -> Child 
                     machine.hostname.as_bytes().to_vec(), machine.address.as_bytes().to_vec(),
                     machine.gateway.as_bytes().to_vec(), machine.nameservers.join(" ").as_bytes().to_vec(),
                     machine.shell.as_bytes().to_vec(), machine.font.as_bytes().to_vec(), machine.fixed_font.as_bytes().to_vec(),
-                    switch(machine.anthy), switch(machine.automatic)];
+                    switch(machine.anthy), switch(matches!(machine.login, system::Login::Automatic))];
     let sink = world.temporary_file().unwrap();
     world.process().spawn_file(&shell, &args, &sink, &sink, &sink, &sink).unwrap()
 }
@@ -94,6 +94,9 @@ fn session(world: &mut World, machine: &system::Machine) -> i64 {
             if matches!(plan.seat, system::Seat::Elogind) { startup.push_str(include_str!("logind.sh")); }
             if plan.includes("plasma") {
                 if selection::installed() { startup.push_str(include_str!("preferences.sh")); }
+                if matches!(machine.login, system::Login::Greeter) {
+                    startup.push_str(include_str!("greeter.sh"));
+                }
                 let enabled = |yes: bool| if yes { "yes" } else { "no" };
                 let audio = enabled(plan.pipewire);
                 let documents = enabled(plan.document_portal);

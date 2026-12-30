@@ -110,7 +110,7 @@ impl DiskLayout {
 }
 
 // Plasma sessions on the installed desktop. Console services are separate.
-pub enum Login { Name, Automatic }
+pub enum Login { Name, Automatic, Greeter }
 pub enum Shell { Sh, Dash, Bash }
 pub enum Font { Default, NotoSans, DejaVuSans, DejaVuSansMono, Hack, IpaGothic }
 pub enum InputMethod { Keyboard, Anthy }

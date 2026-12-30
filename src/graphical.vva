@@ -85,6 +85,9 @@ pub fn issues(plan: &crate::system::System) -> Vec<(String, String)> {
     let mut rows = Vec::new();
     let mut add = Vec::new();
     if plan.writer.uid != 1000 { add.push(("writer.uid", "Plasma needs the number 1000 for this user.".to_string())); }
+    if matches!(plan.plasma.login, crate::system::Login::Greeter) && plan.writer.user == "greetd" {
+        add.push(("writer.user", "The graphical login uses greetd. Choose another name.".to_string()));
+    }
     if matches!(plan.writer.user, "tty" | "video" | "input" | "render" | "messagebus" | "nobody") {
         add.push(("writer.user", format!("The name {} is reserved in the Plasma image. Choose another name.", plan.writer.user)));
     }

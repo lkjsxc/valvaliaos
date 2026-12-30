@@ -2,6 +2,7 @@
 pub enum Session { Shell, Cage, KWin, Plasma }
 pub enum Seat { None, Seatd, Elogind }
 pub enum Program { Jq }
+pub enum Login { Name, Automatic, Greeter }
 
 pub struct Machine {
     pub desktop: Desktop,
@@ -9,7 +10,7 @@ pub struct Machine {
     pub address: &'static str,
     pub gateway: &'static str,
     pub nameservers: Vec<&'static str>,
-    pub automatic: bool,
+    pub login: Login,
     pub shell: &'static str,
     pub font: &'static str,
     pub fixed_font: &'static str,
@@ -27,8 +28,10 @@ impl Machine {
     pub fn includes(&self, group: &str) -> bool {
         match group {
             "bash" => self.shell == "/bin/bash",
+            "greetd" => matches!(self.login, Login::Greeter),
             "ipa" => self.anthy || self.font == "IPAGothic" || self.fixed_font == "IPAGothic",
             "japanese" => self.anthy,
+            "json-c" => self.anthy || matches!(self.login, Login::Greeter),
             "clock" => !self.time_servers.is_empty(),
             "firewall" => self.firewall.is_some(),
             _ => self.desktop.includes(group),

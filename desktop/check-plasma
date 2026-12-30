@@ -44,7 +44,7 @@ capture_frame() {
     return 1
 }
 login_name() {
-    sed -nE 's/^valvalia: (automatic )?login tty1 user=([a-z][a-z0-9_-]*)\r?$/\2/p' "$log" | head -n 1
+    sed -nE 's/^valvalia: ((automatic|graphical) )?login tty1 user=([a-z][a-z0-9_-]*)\r?$/\3/p' "$log" | head -n 1
 }
 
 login_guest() {
@@ -60,7 +60,21 @@ login_guest() {
         printf 'quit\n'
         return 1
     fi
-    sleep 3
+    if grep -q '^valvalia: graphical login tty1 user=' "$log"; then
+        # The login screen starts a separate Wayland session before Plasma.
+        for ((i=0; i<60; i++)); do
+            if grep -qE '^New session [^ ]+ of user greetd\.' "$log"; then break; fi
+            if grep -qF 'valvalia: session exit' "$log"; then break; fi
+            sleep 1
+        done
+        sleep 15
+        if ! grep -qE '^New session [^ ]+ of user greetd\.' "$log" || grep -qF 'valvalia: session exit' "$log"; then
+            printf 'quit\n'
+            return 1
+        fi
+    else
+        sleep 3
+    fi
     capture_frame login
     for ((i=0; i<${#name}; i++)); do
         key=${name:i:1}
@@ -130,6 +144,11 @@ if [[ $total == 29 ]]; then
         ! grep -q '^valvalia: login tty1 user=' "$log" || exit 1
     else
         "$here/check-frame" "$image/login.ppm"
+        if grep -q '^valvalia: graphical login tty1 user=' "$log"; then
+            greeter=$(sed -nE 's/^New session ([a-zA-Z0-9]+) of user greetd\.\r?$/\1/p' "$log")
+            [[ $greeter =~ ^[a-zA-Z0-9]+$ ]]
+            grep -F "Removed session $greeter." "$log"
+        fi
     fi
     (( n+=1 ))
     tr -d '\r' < "$log" | grep -Fx "Name=$user"

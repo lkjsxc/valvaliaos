@@ -72,5 +72,5 @@ The host compares the whole disk with an independent expectation after each boot
 - Daylight saving time, and locales for languages
 - A desktop and the console in one installation. The [installed desktop](installed.html) has its own disk.
 - Saved files and audible sound in the installed desktop. Its two sets of settings share one system.
-- An SSH server or a graphical login screen. Plasma uses a name prompt or automatic login.
+- An SSH server. All three [Plasma login choices](desktop-settings.html#fields) are local and use no password.
 - A reliable second login after Log Out in the installed desktop. Restart QEMU first.

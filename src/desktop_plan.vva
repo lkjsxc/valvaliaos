@@ -37,7 +37,11 @@ fn settings(plan: &system::System) -> Vec<(String, String)> {
          row("desktop", "KDE Plasma"), row("programs", if graphical::desktop().jq { "jq" } else { "none" }),
          row("PipeWire sound", enabled(plan.plasma.pipewire)),
          row("document portal", enabled(profile.document_portal)),
-         row("login", if matches!(profile.login, system::Login::Automatic) { "automatic on first login" } else { "type the name" }),
+         row("login", match profile.login {
+             system::Login::Name => "type the name",
+             system::Login::Automatic => "automatic on first login",
+             system::Login::Greeter => "graphical login with greetd",
+         }),
          row("user shell", profile.shell.path()),
          ("desktop font".to_string(), font(profile.font.family())),
          ("fixed font".to_string(), font(profile.fixed_font.family())),

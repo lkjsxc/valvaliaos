@@ -34,8 +34,12 @@ fn emit(out: &mut Stdout, plan: &system::System, name: &str) {
     out.write(format!("        hostname: \"{}\",\n        address: \"{}\",\n", plan.hostname, address).as_bytes());
     out.write(format!("        gateway: \"{}\",\n        nameservers: vec![{}],\n", gateway, nameservers.join(", ")).as_bytes());
     let profile = &plan.plasma;
-    let automatic = matches!(profile.login, system::Login::Automatic);
-    out.write(format!("        automatic: {},\n        shell: \"{}\",\n", automatic, profile.shell.path()).as_bytes());
+    let login = match profile.login {
+        system::Login::Name => "Name",
+        system::Login::Automatic => "Automatic",
+        system::Login::Greeter => "Greeter",
+    };
+    out.write(format!("        login: crate::system::Login::{},\n        shell: \"{}\",\n", login, profile.shell.path()).as_bytes());
     out.write(format!("        font: \"{}\",\n        fixed_font: \"{}\",\n", profile.font.family(), profile.fixed_font.family()).as_bytes());
     out.write(format!("        anthy: {},\n", matches!(profile.input, system::InputMethod::Anthy)).as_bytes());
     let mut mounts = Vec::new();

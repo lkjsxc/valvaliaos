@@ -77,7 +77,7 @@ Set these under `defaults.plasma`. Omitted fields keep their defaults.
 
 | Field | Choices |
 |---|---|
-| `login` | `Login::Name` asks for the name on tty1. `Login::Automatic` skips the first prompt. Neither asks for a password. |
+| `login` | `Login::Name` asks for the name on tty1. `Login::Greeter` shows a graphical login screen. `Login::Automatic` skips the first prompt. |
 | `shell` | `Shell::Sh` by default, or `Shell::Dash` or `Shell::Bash`. |
 | `font`, `fixed_font` | `Font::Default`, `Font::NotoSans`, `Font::DejaVuSans`, `Font::DejaVuSansMono`, `Font::Hack` or `Font::IpaGothic`. |
 | `input` | `InputMethod::Keyboard` by default. `InputMethod::Anthy` adds Japanese input with Fcitx 5. |
@@ -85,6 +85,11 @@ Set these under `defaults.plasma`. Omitted fields keep their defaults.
 | `zram_mib` | Compressed swap in RAM, up to 3072 MiB. The default is 0, off. |
 | `mounts` | Temporary file systems in RAM. Use `MountPoint::Home`, `MountPoint::Tmp` or `MountPoint::Work` once each for `/home`, `/tmp` or `/work`. Each limit is 1 to 3072 MiB. |
 | `pipewire`, `document_portal` | [Sound and file sharing](installed.html#choose-the-settings) are on by default. |
+
+To use a graphical login, set `defaults.plasma.login = Login::Greeter;` in `select`.
+The screen runs as the user `greetd`, so choose a different name for the desktop.
+Type your name in **Username**, leave **start-plasma** selected and press Enter.
+All three login choices work without a password.
 
 The desktop, swap and temporary file systems share the guest's 3 GiB of RAM.
 A mount limit puts a ceiling on use. It does not set memory aside.

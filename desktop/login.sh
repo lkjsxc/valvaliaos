@@ -67,6 +67,10 @@ tail -f /run/session.log &
 export XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_SESSION_DESKTOP=KDE
 if [ "$installed" = yes ]; then
     chown -R 1000:1000 "/home/$1"
+    if [ -f /etc/greetd/valvalia.toml ]; then
+        echo "valvalia: graphical login tty1 user=$1"
+        exec /usr/sbin/greetd -c /etc/greetd/valvalia.toml
+    fi
     # Return to the same prompt after a failed login, timeout or logout.
     printf '\nLOGIN_RETRIES 1\n' >>/etc/login.defs
     cat > /etc/tty-login <<'PROMPT'
