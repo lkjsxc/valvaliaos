@@ -20,6 +20,7 @@ pub struct Machine {
     pub work_disk: bool,
     pub zram_mib: usize,
     pub firewall: Option<(&'static str, &'static str)>,
+    pub ssh_server: bool,
     pub time_servers: Vec<(&'static str, u16)>,
     pub timezone: &'static str,
     pub localtime: Vec<u8>,
@@ -35,6 +36,7 @@ impl Machine {
             "json-c" => self.anthy || matches!(self.login, Login::Greeter),
             "clock" => !self.time_servers.is_empty(),
             "firewall" => self.firewall.is_some(),
+            "sshd" => self.ssh_server,
             _ => self.desktop.includes(group),
         }
     }

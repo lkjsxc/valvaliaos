@@ -16,7 +16,7 @@ pub fn defaults() -> System {
             pipewire: true, document_portal: true, login: Login::Name, shell: Shell::Sh,
             font: Font::Default, fixed_font: Font::Default, input: InputMethod::Keyboard,
             dotfiles: Vec::new(), mounts: Vec::new(), work_disk: false, zram_mib: 0,
-            firewall: Firewall::Off, time_servers: Vec::new(),
+            firewall: Firewall::Off, time_servers: Vec::new(), ssh_port: None,
         },
         etc: Vec::new(),
         writer: service(editor.out, author, read_write(Notes), change.writer),
@@ -172,6 +172,7 @@ pub struct Plasma {
     pub work_disk: bool,
     pub zram_mib: usize,
     pub firewall: Firewall,
+    pub ssh_port: Option<u16>,
     pub time_servers: Vec<TimeServer>,
 }
 

@@ -2,7 +2,7 @@
 # Keep the installed disk read-only. Attach /work only when selected.
 set -euo pipefail
 usage() {
-    echo 'Usage: desktop/run-installed [--previous] [--work FILE] DISK' >&2
+    echo 'Usage: desktop/run-installed [--previous] [--work FILE] [--ssh-public FILE.pub] DISK' >&2
     exit 2
 }
 choice=current
@@ -11,6 +11,12 @@ work=
 if [[ ${1:-} == --work ]]; then
     [[ $# -ge 3 && -n $2 ]] || usage
     work=$2
+    shift 2
+fi
+public=
+if [[ ${1:-} == --ssh-public ]]; then
+    [[ $# -ge 3 && -n $2 ]] || usage
+    public=$2
     shift 2
 fi
 case $# in
@@ -29,14 +35,17 @@ if ! disk=$(realpath -e -- "$1" 2>/dev/null) || [[ ! -f $disk || $(stat -c %s --
     echo 'Use the 2 GiB disk file from the Plasma installation.' >&2
     exit 1
 fi
-if [[ $choice == previous ]] && ! printf 'VVA-PLASMA-DUAL1' | cmp -n 16 -i 0:416 - "$disk"; then
+dual=no
+if printf 'VVA-PLASMA-DUAL1' | cmp -s -n 16 -i 0:416 - "$disk"; then dual=yes; fi
+if [[ $choice == previous && $dual == no ]]; then
     echo 'This disk does not support the previous desktop settings.' >&2
     exit 1
 fi
 offset=432
-if [[ $choice == previous ]]; then offset=436; fi
+ssh=520
+if [[ $choice == previous ]]; then offset=436; ssh=528; fi
 extra=()
-if printf 'VVA-PLASMA-DUAL1' | cmp -s -n 16 -i 0:416 - "$disk" &&
+if [[ $dual == yes ]] &&
    printf WORK | cmp -s -n 4 -i 0:"$offset" - "$disk"; then
     if [[ -z $work ]]; then
         echo 'These settings need a work disk. Use --work FILE before the system disk.' >&2
@@ -54,11 +63,33 @@ elif [[ -n $work ]]; then
     echo 'These settings do not use a work disk. Leave out --work FILE.' >&2
     exit 1
 fi
+network=user,id=net0
+if [[ $dual == yes ]] && printf SSH1 | cmp -s -n 4 -i 0:"$ssh" - "$disk"; then
+    read -r lo hi host < <(od -An -tu1 -j $((ssh+4)) -N 3 -- "$disk")
+    port=$((lo + hi * 256))
+    if (( port < 1024 || host == 0 || host == 2 || host == 3 || host == 255 )); then
+        echo 'Invalid SSH settings on this disk.' >&2
+        exit 1
+    fi
+    source "$(dirname -- "$0")/public-key.sh"
+    if [[ $public != *.pub ]] || ! public=$(realpath -e -- "$public" 2>/dev/null) ||
+       [[ $public != *.pub || ! -f $public || ! -r $public || $(stat -c %s -- "$public") -gt 4096 ]] ||
+       ! desktop_public_key "$public" >/dev/null; then
+        echo 'Use --ssh-public FILE.pub with one Ed25519 public key.' >&2
+        exit 1
+    fi
+    extra+=(-fw_cfg "name=opt/valvaliaos/public,file=${public//,/,,}")
+    network+=",hostfwd=tcp:127.0.0.1:$port-10.0.2.$host:22"
+    echo "SSH on 127.0.0.1 port $port" >&2
+elif [[ -n $public ]]; then
+    echo 'These settings leave SSH off. Leave out --ssh-public FILE.pub.' >&2
+    exit 1
+fi
 # QEMU 8.2 TCG can fault on a masked AVX2 load in Qt's pixel blender.
 # Let Qt select a supported path on this virtual CPU.
 exec "${VALVALIA_QEMU:-qemu-system-x86_64}" -accel tcg -cpu Nehalem -m 3072 -nodefaults -no-reboot \
     -fw_cfg "name=opt/valvaliaos/desktop,string=$choice" "${console[@]}" -boot c -drive "file=${disk//,/,,},if=virtio,format=raw,readonly=on" \
-    "${extra[@]}" -netdev user,id=net0 -device virtio-net-pci,netdev=net0,romfile= \
+    "${extra[@]}" -netdev "$network" -device virtio-net-pci,netdev=net0,romfile= \
     "${audio[@]}" \
     -device virtio-gpu-pci,xres=1024,yres=768 -device virtio-keyboard-pci \
     -device virtio-tablet-pci -device virtio-rng-pci

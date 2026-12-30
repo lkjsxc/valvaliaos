@@ -84,6 +84,7 @@ Set these under `defaults.plasma`. Omitted fields keep their defaults.
 | `dotfiles` | A list of `Seed` values. Each creates a text file directly in the home directory. Use names like `.bashrc` once each. Keep private data out of the ISO. |
 | `zram_mib` | Compressed swap in RAM, up to 3072 MiB. The default is 0, off. |
 | `work_disk` | Set to `true` to [keep files in `/work`](work.html) on a separate ext4 disk. The default is `false`. |
+| `ssh_port` | `None` by default. `Some(2222)` enables [SSH from the host](ssh.html) on local port 2222. |
 | `mounts` | Temporary file systems in RAM. Use `MountPoint::Home`, `MountPoint::Tmp` or `MountPoint::Work` once each for `/home`, `/tmp` or `/work`. Each limit is 1 to 3072 MiB. |
 | `pipewire`, `document_portal` | [Sound and file sharing](installed.html#choose-the-settings) are on by default. |
 
@@ -115,3 +116,4 @@ The [time zone](accounts.html#time-zone) sets the offset from UTC independently.
 The firewall accepts local traffic, replies, related traffic and DHCP replies when using DHCP.
 It drops other incoming traffic except on the listed ports. Empty lists allow no extra ports.
 The lists do not start a server or forward ports from the host.
+For [SSH](ssh.html), allow TCP port 22 and set `ssh_port` separately.

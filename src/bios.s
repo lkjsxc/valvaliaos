@@ -49,6 +49,7 @@ blocks: .word 0                  # 32 KiB in BIOS blocks (64 disk, 16 CD)
 # Slots 1 and 3 persist. Slot 2 is the current selection's upgrade.
 .org 512
 slot:   .byte 1
+# Installed desktops reserve bytes 520..535 for SSH forwarding settings.
 .org 1024
 setup:  .long 0                  # first block after loader
 kernel: .long 0                  # protected-mode kernel in 32 KiB chunks

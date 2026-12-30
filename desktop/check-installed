@@ -9,11 +9,28 @@ if [[ ${1:-} == --work ]]; then
     shift 2
     work=yes
 fi
+ssh=no
+if [[ ${1:-} == --ssh-public ]]; then
+    choice+=(--ssh-public "${2:?public key}")
+    shift 2
+    ssh=yes
+fi
 [[ $# == 2 && -f $2 ]]
 mkdir -p -- "$1"
 here=$(dirname -- "$0")
 "$here/check-plasma" "$1" --installed "$2" "${choice[@]}"
 "$here/check-services" "$1"
+if [[ $ssh == yes ]]; then
+    grep -q '^valvalia: SSH host key SHA256:' "$1/serial.log"
+    grep -F 'session SSH server running' "$1/serial.log"
+    for setting in 'permitrootlogin no' 'passwordauthentication no' 'kbdinteractiveauthentication no' \
+        'authenticationmethods publickey' 'pubkeyacceptedalgorithms ssh-ed25519' 'disableforwarding yes'; do
+        grep -Eq "^$setting"$'\r?$' "$1/serial.log"
+    done
+else
+    grep -F 'session SSH server off' "$1/serial.log"
+    ! grep -q '^valvalia: SSH host key' "$1/serial.log" || exit 1
+fi
 if [[ $work == yes ]]; then
     grep -F 'valvalia: work disk mounted at /work' "$1/serial.log"
     grep -E '^session mount /work ext4 rw,' "$1/serial.log"

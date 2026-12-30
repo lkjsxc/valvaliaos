@@ -19,6 +19,6 @@ pub fn machine(previous: bool) -> crate::system::Machine {
         login: crate::system::Login::Name, shell: "/bin/sh", font: "", fixed_font: "",
         anthy: false, dotfiles: Vec::new(),
         mounts: Vec::new(), work_disk: false, zram_mib: 0, timezone: "UTC", localtime: Vec::new(),
-        firewall: None, time_servers: Vec::new(),
+        firewall: None, time_servers: Vec::new(), ssh_server: false,
     }
 }

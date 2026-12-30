@@ -25,6 +25,11 @@ fn prepare(world: &mut World, startup: &mut String, machine: &system::Machine) {
     zone.write_all(&machine.localtime).unwrap();
     let mut name = etc.create_new("timezone").unwrap();
     name.write_all(format!("{}\n", machine.timezone).as_bytes()).unwrap();
+    if machine.ssh_server {
+        let mut server = etc.create_new("start-ssh").unwrap();
+        server.write_all(include_bytes!("public-key.sh")).unwrap();
+        server.write_all(include_bytes!("ssh.sh")).unwrap();
+    }
     if let Some((tcp, udp)) = machine.firewall {
         let mut rules = "table inet valvalia {\n chain input {\n  type filter hook input priority 0; policy drop;\n".to_string();
         rules.push_str("  iifname \"lo\" accept\n  ct state established,related accept\n");

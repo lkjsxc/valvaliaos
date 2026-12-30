@@ -71,7 +71,7 @@ Both switches are on by default. Use `false` to turn either one off. The portal 
 that runs as root inside the guest. Turning the portal off removes that permission.
 
 See [Choose the desktop settings](desktop-settings.html) for login, fonts, Japanese input, the shell,
-home files, time, firewall, swap and file systems. The desktop ignores the console services
+home files, time, firewall, SSH, swap and file systems. The desktop ignores the console services
 and home files, files in `/etc`, other users and groups, locale and `tools`.
 
 jq is installed by default. To leave it out, set `jq: false` in `src/graphical.vva`. We tested the installation only with jq.
@@ -100,6 +100,7 @@ Plasma installation
   time zone        UTC
   time servers     off
   firewall         off
+  SSH server       off
   compressed swap  off
   tmpfs mounts     none added
   work disk        off
@@ -188,6 +189,7 @@ desktop/run-installed "$disk"
 ```
 
 If you chose a [work disk](work.html#start-with-the-disk), add `--work "$work"` before `"$disk"`.
+For [SSH from the host](ssh.html), add `--ssh-public FILE.pub` after any work disk option.
 
 QEMU opens a window. It emulates the processor, so each step needs time. With the default settings, this prompt appeared within half a minute on our test computer.
 
@@ -301,6 +303,10 @@ desktop/check-installed --previous target/previous-check "$disk"
 For a [work disk](work.html), run `desktop/check-work` on the host. When the selected settings use
 a work disk, make a separate one for the test with `desktop/new-work target/test-work.raw`.
 Add `--work target/test-work.raw` before the output directory in `desktop/check-installed`.
+
+Run `desktop/check-ssh` to check the SSH options with a temporary test key.
+When the selected settings enable SSH, add `--ssh-public FILE.pub` after any work disk option
+and before the output directory. The check reads the server settings and checks for a running server.
 
 We tried the name prompt, the graphical login and automatic login.
 We checked Bash home files, fonts and Japanese input in a terminal.

@@ -55,6 +55,7 @@ To try the console system without building it, use the [ready-made ISO](release.
 - [Install KDE Plasma](installed.html) puts a desktop with borrowed packages on its own virtual disk.
 - [Choose the desktop settings](desktop-settings.html) adds Japanese input, fonts, home files and more. Start the same disk with either selection.
 - [Keep files in /work](work.html) adds a separate virtual disk to the installed desktop.
+- [Use SSH from the host](ssh.html) opens a terminal on the installed desktop.
 - [Use the console](console.html) to keep notes, change settings and move your home to
   a new installation.
 - {: #try-a-refused-edit}[Declaration fields](fields.html) lists every value you can change and

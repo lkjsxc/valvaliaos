@@ -22,6 +22,7 @@
     - { url: /installed.html, name: Install KDE Plasma }
     - { url: /desktop-settings.html, name: Choose the desktop settings }
     - { url: /work.html, name: Keep files in /work }
+    - { url: /ssh.html, name: Use SSH from the host }
     - { url: /echo.html, name: Run the echo test }
 - title: Reference
   pages:

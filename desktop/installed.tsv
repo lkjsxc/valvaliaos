@@ -15,3 +15,6 @@ firewall	nftables	1.1.5-r2	cacfd72780ff6d25ffee86e7339131510df808c7e3d86ebc38714
 greetd	greetd	0.10.3-r8	1601bce5b88c5c72483245130187e7a27fef79c3db5a97dbe65c65fb12557398	GPL-3.0-only	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/greetd-0.10.3-r8.apk
 greetd	greetd-gtkgreet	0.8-r0	1b1e614e8df75050dcc1189232dfafbb3580463f22354d0584f176ae4f46ab47	GPL-3.0-only	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/greetd-gtkgreet-0.8-r0.apk
 greetd	gtk-layer-shell	0.10.0-r0	2465879708684412a52a85cee70c5b03078e7bc24989c58fb417c3629493d18f	LGPL-3.0-or-later AND MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/gtk-layer-shell-0.10.0-r0.apk
+sshd	openssh-keygen	10.2_p1-r2	d9095202291d33c9685c1f6bc5177b541fad363de3063a7439efb62ba19ce310	SSH-OpenSSH	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/openssh-keygen-10.2_p1-r2.apk
+sshd	openssh-server	10.2_p1-r2	640f3988c393b4476d589d8b22ab8699a7b5c384e537a3bfb14aae21e2a64c36	SSH-OpenSSH	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/openssh-server-10.2_p1-r2.apk
+sshd	openssh-server-common	10.2_p1-r2	9051bac5328ae371698355131c50c1113858ed330a51e34c8218277dd705087f	SSH-OpenSSH	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/openssh-server-common-10.2_p1-r2.apk

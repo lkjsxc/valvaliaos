@@ -1,0 +1,65 @@
+#!/bin/bash
+# Verify the exact QEMU arguments with a recorder and a temporary test key.
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+mkdir -p target
+out=$(mktemp -d "$PWD/target/ssh.XXXXXXXX")
+n=0
+trap 'code=$?; rm -rf -- "$out"; if ((code == 0 && n == 17)); then result=complete; else result="failed exit=$code"; fi; echo "$n/17 SSH launcher checks, $n results $result"' EXIT
+export VALVALIA_QEMU="$out/show"
+printf '%s\n' '#!/bin/bash' 'printf "%s\\n" "$@" > "$VALVALIA_QEMU.log"' > "$VALVALIA_QEMU"
+chmod +x "$VALVALIA_QEMU"
+disk=$out/system
+pub="$out/new, client.pub"
+ssh-keygen -q -t ed25519 -C 'desktop check' -N '' -f "${pub%.pub}"
+source desktop/public-key.sh
+desktop_public_key "$pub" | ssh-keygen -lf - >/dev/null
+((n+=1))
+truncate -s 2G "$disk"
+printf 'VVA-PLASMA-DUAL1' | dd of="$disk" bs=1 seek=416 conv=notrunc status=none
+refuse() {
+    rm -f -- "$out/show.log"
+    if desktop/run-installed "$@" "$disk" > "$out/error" 2>&1; then exit 1; fi
+    [[ ! -e $out/show.log && -s $out/error ]]
+    ((n+=1))
+}
+off() {
+    desktop/run-installed "$@" "$disk"
+    grep -Fxq 'user,id=net0' "$out/show.log"
+    ! grep -Eq 'hostfwd|valvaliaos/public' "$out/show.log" || exit 1
+    ((n+=1))
+}
+on() {
+    local target=$1
+    shift
+    desktop/run-installed "$@" --ssh-public "$pub" "$disk"
+    grep -Fxq "user,id=net0,hostfwd=tcp:127.0.0.1:$target:22" "$out/show.log"
+    grep -Fxq "name=opt/valvaliaos/public,file=${pub//,/,,}" "$out/show.log"
+    grep -Fxq "file=$disk,if=virtio,format=raw,readonly=on" "$out/show.log"
+    ((n+=1))
+}
+off
+refuse --ssh-public "$pub"
+printf 'SSH1\xae\x08\x0f\0' | dd of="$disk" bs=1 seek=520 conv=notrunc status=none
+on 2222-10.0.2.15
+off --previous
+refuse --previous --ssh-public "$pub"
+refuse
+refuse --ssh-public "$out/missing.pub"
+refuse --ssh-public "$disk"
+printf 'unknown\n' > "$out/bad.pub"
+refuse --ssh-public "$out/bad.pub"
+cat "$pub" "$pub" > "$out/bad.pub"
+refuse --ssh-public "$out/bad.pub"
+printf 'option ' > "$out/bad.pub"
+cat "$pub" >> "$out/bad.pub"
+refuse --ssh-public "$out/bad.pub"
+truncate -s 4097 "$out/bad.pub"
+refuse --ssh-public "$out/bad.pub"
+printf 'SSH1\xff\xff\x11\0' | dd of="$disk" bs=1 seek=528 conv=notrunc status=none
+on 65535-10.0.2.17 --previous
+on 2222-10.0.2.15
+printf '\x16\0' | dd of="$disk" bs=1 seek=524 conv=notrunc status=none
+refuse --ssh-public "$pub"
+printf '\x02' | dd of="$disk" bs=1 seek=534 conv=notrunc status=none
+refuse --previous --ssh-public "$pub"

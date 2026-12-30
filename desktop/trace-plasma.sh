@@ -11,6 +11,7 @@ for n in $(seq 150); do
             done
         done
         echo "session host $(hostname)"
+        if pidof sshd >/dev/null; then echo 'session SSH server running'; else echo 'session SSH server off'; fi
         echo "session time zone $(date +%z)"
         awk '$2 == "/home" || $2 == "/tmp" || $2 == "/work" {print "session mount", $2, $3, $4}' /proc/mounts
         awk 'NR > 1 {print "session swap", $1, $3} END {if (NR == 1) print "session swap off"}' /proc/swaps

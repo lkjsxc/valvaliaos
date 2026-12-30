@@ -81,6 +81,18 @@ fn valid_ports(ports: &[u16]) -> bool {
     true
 }
 
+// QEMU's user network starts DHCP at 10.0.2.15. Forward to the selected
+// address on that same network when the guest has a static address.
+pub fn ssh_host(net: &crate::system::Network) -> Option<u8> {
+    if matches!(net.address, crate::system::Address::Dhcp) { return Some(15); }
+    let (host, _) = net.address().split_once('/')?;
+    let ip = host.parse::<std::net::Ipv4Addr>().ok()?.octets();
+    if ip[0] != 10 || ip[1] != 0 || ip[2] != 2 || matches!(ip[3], 0 | 2 | 3 | 255) {
+        return None;
+    }
+    Some(ip[3])
+}
+
 pub fn issues(plan: &crate::system::System) -> Vec<(String, String)> {
     let mut rows = Vec::new();
     let mut add = Vec::new();
@@ -98,6 +110,26 @@ pub fn issues(plan: &crate::system::System) -> Vec<(String, String)> {
     if let crate::system::Firewall::On { tcp, udp } = &plan.plasma.firewall {
         if !valid_ports(tcp) || !valid_ports(udp) {
             add.push(("plasma.firewall", "Use ports from 1 to 65535. List each port once per protocol.".to_string()));
+        }
+    }
+    if let Some(port) = plan.plasma.ssh_port {
+        if port < 1024 {
+            add.push(("plasma.ssh_port", "Choose a local port from 1024 to 65535.".to_string()));
+        }
+        if plan.writer.user == "sshd" {
+            add.push(("writer.user", "The SSH server uses sshd. Choose another name.".to_string()));
+        }
+        if let Some(net) = &plan.network {
+            if ssh_host(net).is_none() {
+                add.push(("network.address", "Use DHCP or a guest address such as 10.0.2.15/24 for SSH in QEMU.".to_string()));
+            }
+        } else {
+            add.push(("plasma.ssh_port", "Choose a network before enabling SSH.".to_string()));
+        }
+        if let crate::system::Firewall::On { tcp, .. } = &plan.plasma.firewall {
+            if !tcp.contains(&22) {
+                add.push(("plasma.firewall", "Allow TCP port 22 in the guest to use SSH.".to_string()));
+            }
         }
     }
     if !plan.plasma.time_servers.is_empty() {

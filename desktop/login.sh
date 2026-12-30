@@ -6,6 +6,7 @@ done
 loginctl list-seats
 loginctl seat-status seat0 || true
 cat > /etc/profile <<'PROFILE'
+if [ -n "$SSH_CONNECTION" ]; then return 0; fi
 if [ -f /etc/tty-login ]; then
     [ "$(tty)" = /dev/tty1 ] || return 0
     printf '\nStarting KDE Plasma. This can take a while in QEMU.\n'
@@ -67,6 +68,7 @@ tail -f /run/session.log &
 export XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_SESSION_DESKTOP=KDE
 if [ "$installed" = yes ]; then
     chown -R 1000:1000 "/home/$1"
+    if [ -f /etc/start-ssh ]; then ( . /etc/start-ssh ); fi
     if [ -f /etc/greetd/valvalia.toml ]; then
         echo "valvalia: graphical login tty1 user=$1"
         exec /usr/sbin/greetd -c /etc/greetd/valvalia.toml

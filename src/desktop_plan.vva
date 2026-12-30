@@ -33,6 +33,10 @@ fn settings(plan: &system::System) -> Vec<(String, String)> {
         system::Firewall::Off => "off".to_string(),
         system::Firewall::On { tcp, udp } => format!("on, allow TCP {}, UDP {}", opened(tcp), opened(udp)),
     };
+    let ssh = match profile.ssh_port {
+        None => "off".to_string(),
+        Some(port) => format!("127.0.0.1:{} to guest port 22, start with --ssh-public FILE.pub", port),
+    };
     vec![row("host name", plan.hostname), row("user", plan.writer.user),
          row("desktop", "KDE Plasma"), row("programs", if graphical::desktop().jq { "jq" } else { "none" }),
          row("PipeWire sound", enabled(plan.plasma.pipewire)),
@@ -49,6 +53,7 @@ fn settings(plan: &system::System) -> Vec<(String, String)> {
          row("time zone", plan.timezone),
          ("time servers".to_string(), if servers.is_empty() { "off".to_string() } else { servers.join(", ") }),
          ("firewall".to_string(), firewall),
+         ("SSH server".to_string(), ssh),
          ("compressed swap".to_string(), if profile.zram_mib == 0 { "off".to_string() } else { format!("{} MiB on zram", profile.zram_mib) }),
          ("tmpfs mounts".to_string(), if mounts.is_empty() { "none added".to_string() } else { mounts.join(", ") }),
          row("work disk", if profile.work_disk { "ext4 at /work, start with --work FILE" } else { "off" })]

@@ -1,3 +1,6 @@
+# The kernel starts with a writable tmpfs root. OpenSSH checks every
+# directory leading to the authorized public key, including /.
+chmod 755 /
 mkdir -p /dev/pts /dev/shm /run/user/1000 /var/tmp /var/cache /var/log "/home/$1"
 mount -t devpts -o gid=5,mode=620 devpts /dev/pts
 mount -t tmpfs tmpfs /dev/shm
