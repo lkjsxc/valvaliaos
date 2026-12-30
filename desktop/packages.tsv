@@ -576,3 +576,13 @@ plasma	zxing-cpp	2.3.0-r1	7bbdc71080721f33bfd424e9d0e0e0271150c27013c6a650f7cfc3
 shell	busybox	1.37.0-r34	fa7fad070289ba79cc3c776f0f4155213a9dc004832ffea9bb8a780ca37ed163	GPL-2.0-only	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/busybox-1.37.0-r34.apk
 shell	dash	0.5.13.1-r2	19efd2b6bc7cda203cfbdf3efa2fbbdd027430fcb5f2a63e9ee9a83cd93771f0	BSD-3-Clause AND GPL-2.0-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/dash-0.5.13.1-r2.apk
 shell	musl	1.2.5-r24	d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-1.2.5-r24.apk
+audio	alsa-ucm-conf	1.2.14-r0	64a6db5358ed5044b3178730c863ddcbb5fe76207ed3ffe4ab8e0ecc63771978	BSD-3-Clause	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/alsa-ucm-conf-1.2.14-r0.apk
+audio	libpulse-mainloop-glib	17.0-r5	66f805b60785f8058e3ec9e876cdb7ed980098afb3269ce84cd0ebb58db1bcfc	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/libpulse-mainloop-glib-17.0-r5.apk
+audio	pipewire-alsa	1.4.9-r5	19e818e0de2af0a882ba5b556408eefd757e5a5f5cde639ec001f9f63e950598	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/pipewire-alsa-1.4.9-r5.apk
+audio	pipewire-pulse	1.4.9-r5	aba13303499617f3f095a09cbc71b70eb9e672cbc27b852f7f5d2b556c206175	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/pipewire-pulse-1.4.9-r5.apk
+audio	pipewire-tools	1.4.9-r5	bc0cd3cb1a6f21652539d3158a25d5d08d6c1cb6fa5f76d8756dc36508b77d4d	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/pipewire-tools-1.4.9-r5.apk
+audio	plasma-pa	6.5.6-r0	ea02c1b4068e9cf5bcfa5f23339ca61d3e0c9b9ebcd796efe3fe11f233fdbbee	LGPL-2.1-only OR LGPL-3.0-only AND GPL-2.0-only	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/plasma-pa-6.5.6-r0.apk
+audio	pulseaudio-qt	1.7.0-r0	22f0a8cc09e4fc4e4a0c3a2f33f1ca424a0d57e4a5a10661596801054a1f8f4f	LGPL-2.1-only OR LGPL-3.0-only	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/pulseaudio-qt-1.7.0-r0.apk
+audio	pulseaudio-utils	17.0-r5	774367fd36eedfae14d44be1869d592dbb62b1b4ac4981e920ad96276ffb5666	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/pulseaudio-utils-17.0-r5.apk
+audio	wireplumber-logind	0.5.13-r0	22daba250b0c64e809f0de10168f9096028574b7a5cf19dfdb0011658d2e71e6	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/wireplumber-logind-0.5.13-r0.apk
+documents	xdg-desktop-portal-kde	6.5.6-r1	b77a531dfd20c397ee2709225f00150ae43298f60ecd085c92618902acf4ca67	LGPL-2.0-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/xdg-desktop-portal-kde-6.5.6-r1.apk

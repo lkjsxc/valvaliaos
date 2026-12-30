@@ -30,6 +30,7 @@ pub fn main(mut out: Stdout) {
     out.write(b"pub fn desktop() -> Desktop {\n    Desktop {\n");
     out.write(b"        session: Session::Plasma,\n        seat: Seat::Elogind,\n");
     out.write(format!("        user: \"{}\",\n        programs: vec![{}],\n", plan.writer.user, programs).as_bytes());
+    out.write(format!("        pipewire: {},\n        document_portal: {},\n", plan.plasma.pipewire, plan.plasma.document_portal).as_bytes());
     out.write(b"    }\n}\n\npub fn installed() -> bool { true }\n");
     out.write(format!("pub fn hostname() -> &'static str {{ \"{}\" }}\n", plan.hostname).as_bytes());
     out.write(format!("pub fn address() -> &'static str {{ \"{}\" }}\n", address).as_bytes());

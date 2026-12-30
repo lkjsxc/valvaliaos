@@ -6,10 +6,14 @@ usage() {
     exit 2
 }
 case $# in
-    1) console=(-serial stdio -monitor none) ;;
+    1)
+        console=(-serial stdio -monitor none)
+        audio=(-device intel-hda -device hda-output)
+        ;;
     3)
         [[ $2 == --monitor && -d $3 ]] || usage
         console=(-display none -serial "file:$3/serial.log" -monitor stdio)
+        audio=(-audiodev "wav,id=audio0,path=${3//,/,,}/sound.wav" -device intel-hda -device hda-output,audiodev=audio0)
         ;;
     *) usage ;;
 esac
@@ -22,6 +26,6 @@ fi
 exec "${VALVALIA_QEMU:-qemu-system-x86_64}" -accel tcg -cpu Nehalem -m 3072 -nodefaults -no-reboot \
     "${console[@]}" -boot c -drive "file=${disk//,/,,},if=virtio,format=raw,readonly=on" \
     -netdev user,id=net0 -device virtio-net-pci,netdev=net0,romfile= \
-    -audiodev none,id=audio0 -device intel-hda -device hda-duplex,audiodev=audio0 \
+    "${audio[@]}" \
     -device virtio-gpu-pci,xres=1024,yres=768 -device virtio-keyboard-pci \
     -device virtio-tablet-pci -device virtio-rng-pci

@@ -1,0 +1,81 @@
+# Run in the same user session as the programs being tested.
+pipewire=$1 documents=$2
+for n in $(seq 150); do
+    if pidof plasmashell >/dev/null && pidof kwin_wayland >/dev/null && pidof ksmserver >/dev/null &&
+        dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+            org.freedesktop.DBus.NameHasOwner string:org.kde.plasmashell | grep -q "boolean true"; then
+        sleep 5
+        for proc in kwin_wayland plasmashell ksmserver; do
+            for pid in $(pidof "$proc"); do
+                echo "session process $proc $pid uid=$(awk '/^Uid:/{print $2}' "/proc/$pid/status")"
+            done
+        done
+        loginctl show-session "$XDG_SESSION_ID" -p Active -p State -p Type -p Name
+        dbus-send --session --print-reply --dest=org.freedesktop.DBus \
+            /org/freedesktop/DBus org.freedesktop.DBus.ListNames
+        WAYLAND_DISPLAY=wayland-0 wayland-info | grep -E 'wl_output|xdg_wm_base|wl_seat|keyboard|pointer'
+        dbus-send --session --print-reply --dest=org.kde.plasmashell /PlasmaShell \
+            org.kde.PlasmaShell.evaluateScript 'string:print("panels=" + panels().length)'
+        if [ "$pipewire" = yes ]; then
+            pactl info | grep '^Server Name: PulseAudio (on PipeWire'
+            wpctl status | grep -m1 'WirePlumber'
+            sink=$(pactl get-default-sink)
+            case $sink in
+                alsa_output.*)
+                    awk 'BEGIN { for(i=0;i<48000;i++) { v=(int(i/4000)%2 ? 0 : (i%48<24 ? 16 : 240)); printf "%c%c%c%c",0,v,0,v }}' |
+                        pacat --playback --raw --format=s16le --rate=48000 --channels=2 &&
+                        echo "session audio $sink"
+                    ;;
+            esac
+        elif [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ] && [ ! -S "$XDG_RUNTIME_DIR/pulse/native" ] &&
+            ! pidof pipewire wireplumber pipewire-pulse >/dev/null; then
+            echo 'session audio off'
+        fi
+        if [ "$documents" = yes ]; then
+            documents_call() {
+                method=$1
+                shift
+                gdbus call --session --timeout 8 --dest org.freedesktop.portal.Documents \
+                    --object-path /org/freedesktop/portal/documents \
+                    --method "org.freedesktop.portal.Documents.$method" "$@"
+            }
+            file=$(mktemp "$XDG_RUNTIME_DIR/portal-test.XXXXXXXX") || exit 1
+            echo 'ValvaliaOS' > "$file"
+            reply=$(documents_call Add 3 true false 3< "$file")
+            id=$(printf "%s" "$reply" | cut -d "'" -f2)
+            case $id in
+                ''|*[!a-f0-9]*) ;;
+                *)
+                    exported="$XDG_RUNTIME_DIR/doc/$id/${file##*/}"
+                    grep -q " $XDG_RUNTIME_DIR/doc fuse.portal " /proc/mounts &&
+                        cmp "$file" "$exported" &&
+                        documents_call Delete "$id" &&
+                        [ ! -e "$exported" ] &&
+                        echo 'session document portal read and removed'
+                    ;;
+            esac
+            rm "$file"
+        elif ! grep -q ' fuse.portal ' /proc/mounts &&
+            dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+                org.freedesktop.DBus.NameHasOwner string:org.freedesktop.portal.Documents | grep -q "boolean false"; then
+            echo 'session document portal off'
+        fi
+        echo 'session probe complete'
+        for tick in $(seq 150); do
+            for pid in $(pidof kcalc); do
+                echo "session process kcalc $pid uid=$(awk '/^Uid:/{print $2}' "/proc/$pid/status")"
+                # Keep sampling until the monitor has taken the last
+                # screenshot, even if the original shell disappears.
+                for sample in $(seq 90); do
+                    echo "session sample plasmashell $(pidof plasmashell)"
+                    sleep 1
+                done
+                exit
+            done
+            sleep 1
+        done
+        exit
+    fi
+    sleep 2
+done
+echo 'session probe failed'

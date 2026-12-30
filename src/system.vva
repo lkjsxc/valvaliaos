@@ -12,6 +12,7 @@ pub fn defaults() -> System {
         reader: service(viewer.out, guest, read(Notes), change.reader),
         home: profile(),
         hostname: "valvaliaos",
+        plasma: Plasma { pipewire: true, document_portal: true },
         etc: Vec::new(),
         writer: service(editor.out, author, read_write(Notes), change.writer),
         storage: media_defaults().previous,
@@ -103,7 +104,14 @@ impl DiskLayout {
     }
 }
 
+// Plasma sessions on the installed desktop. Console services are separate.
+pub struct Plasma {
+    pub pipewire: bool,
+    pub document_portal: bool,
+}
+
 pub struct System {
+    pub plasma: Plasma,
     pub reader: Service,
     pub writer: Service,
     pub home: Profile,

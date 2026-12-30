@@ -9,7 +9,8 @@ use std::sha256::hex_digest;
 fn run(world: &mut World) -> Result<(), &'static str> {
     let args = world.args();
     let listing = args[0].as_slice() == b"list";
-    assert!(listing || args[0].as_slice() == b"import");
+    let services = args[0].as_slice() == b"services";
+    assert!(listing || services || args[0].as_slice() == b"import");
     let plan = selection::desktop();
     let installed = selection::installed();
     let mode = if installed { "installed" } else { "standalone" };
@@ -22,6 +23,11 @@ fn run(world: &mut World) -> Result<(), &'static str> {
         return Err("invalid declaration");
     }
     let mut out = world.stdout();
+    if services {
+        if plan.includes("audio") { out.write(b"pipewire\n"); }
+        if plan.includes("documents") { out.write(b"document_portal\n"); }
+        return Ok(());
+    }
     let mut inputs = world.directory("inputs").unwrap();
     let mut objects = world.directory("store").unwrap();
     let mut manifest = "valvaliaos desktop 1\n".to_string();

@@ -1,0 +1,57 @@
+#!/bin/bash
+# Verify the selected services and the synthetic 1 kHz test signal at the
+# emulated HDA output. A listed device alone tells us little about playback.
+set -euo pipefail
+dir=$(realpath -e -- "$1")
+log="$dir/serial.log"
+n=0
+trap 'code=$?; if ((code==0 && n==3)); then result=complete; else result="failed exit=$code"; fi; echo "$n/3 desktop service checks, $n results $result"' EXIT
+header=$(tr -d '\r' < "$log" | grep '^valvalia: plasma ')
+[[ $header =~ ^valvalia:\ plasma\ pipewire=(yes|no)\ documents=(yes|no)$ ]]
+audio=${BASH_REMATCH[1]}
+documents=${BASH_REMATCH[2]}
+((n+=1))
+if [[ $documents == yes ]]; then
+    grep -m1 '^session document portal read and removed' "$log"
+    ! grep -q '^session document portal off' "$log" || exit 1
+else
+    grep -m1 '^session document portal off' "$log"
+    ! grep -q '^session document portal read and removed' "$log" || exit 1
+fi
+((n+=1))
+if [[ $audio == yes ]]; then
+    grep -m1 '^Server Name: PulseAudio (on PipeWire ' "$log"
+    grep -m1 ' WirePlumber .*pid:' "$log"
+    grep -m1 '^session audio alsa_output\.' "$log"
+    ! grep -q '^session audio off' "$log" || exit 1
+    # QEMU's wav backend writes 44.1 kHz, two channels and 16-bit samples.
+    wave="$dir/sound.wav"
+    [[ $(head -c 4 "$wave") == RIFF ]]
+    [[ $(od -An -v -tx1 -j 8 -N 32 "$wave" | tr -d ' \n') == 57415645666d7420100000000100020044ac000010b102000400100064617461 ]]
+    size=$(stat -c %s -- "$wave")
+    data=$(od -An -v --endian=little -tu4 -j 40 -N 4 "$wave")
+    (( size == data + 44 && data % 4 == 0 ))
+    od -An -v --endian=little -td2 -j 44 "$wave" | awk '
+        {
+            for (i=1; i<=NF; i+=2) {
+                ++frame
+                if ($i < -256 && $(i+1) < -256) low=1
+                if ($i > 256 && $(i+1) > 256 && low) {
+                    if (frame - last >= 40 && frame - last <= 48) {
+                        ++cycles
+                        if (++run > longest) longest=run
+                    } else run=0
+                    low=0
+                    last=frame
+                }
+            }
+        }
+        END {
+            print cycles+0, "cycles near 1 kHz at the HDA output"
+            if (cycles < 100 || longest < 10) exit 1
+        }'
+else
+    grep -m1 '^session audio off' "$log"
+    ! grep -qE '^session audio alsa_output\.|^Server Name: PulseAudio \(on PipeWire ' "$log" || exit 1
+fi
+((n+=1))

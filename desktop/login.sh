@@ -52,52 +52,9 @@ PROFILE
         ln -s /usr/share/zoneinfo/UTC /etc/localtime
         mkdir -p /tmp/.X11-unix /run/share/mime /run/share/glib-2.0/schemas
         chmod 1777 /tmp/.X11-unix
-        /sbin/modprobe fuse
         glib-compile-schemas --targetdir=/run/share/glib-2.0/schemas /usr/share/glib-2.0/schemas
         cp -r /usr/share/mime/packages /run/share/mime/
         XDG_DATA_DIRS=/run/share:/usr/local/share:/usr/share update-mime-database /run/share/mime
-        cat > /etc/start-plasma <<'SESSION'
-if grep -qw valvalia.trace=1 /proc/cmdline; then
-    (
-        for n in $(seq 150); do
-            if pidof plasmashell >/dev/null && pidof kwin_wayland >/dev/null && pidof ksmserver >/dev/null &&
-                dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
-                    org.freedesktop.DBus.NameHasOwner string:org.kde.plasmashell | grep -q "boolean true"; then
-                sleep 5
-                for proc in kwin_wayland plasmashell ksmserver; do
-                    for pid in $(pidof "$proc"); do
-                        echo "session process $proc $pid uid=$(awk '/^Uid:/{print $2}' "/proc/$pid/status")"
-                    done
-                done
-                loginctl show-session "$XDG_SESSION_ID" -p Active -p State -p Type -p Name
-                dbus-send --session --print-reply --dest=org.freedesktop.DBus \
-                    /org/freedesktop/DBus org.freedesktop.DBus.ListNames
-                WAYLAND_DISPLAY=wayland-0 wayland-info | grep -E 'wl_output|xdg_wm_base|wl_seat|keyboard|pointer'
-                dbus-send --session --print-reply --dest=org.kde.plasmashell /PlasmaShell \
-                    org.kde.PlasmaShell.evaluateScript 'string:print("panels=" + panels().length)'
-                echo 'session probe complete'
-                for tick in $(seq 150); do
-                    for pid in $(pidof kcalc); do
-                        echo "session process kcalc $pid uid=$(awk '/^Uid:/{print $2}' "/proc/$pid/status")"
-                        # Keep sampling until the monitor has taken the last
-                        # screenshot, even if the original shell disappears.
-                        for sample in $(seq 90); do
-                            echo "session sample plasmashell $(pidof plasmashell)"
-                            sleep 1
-                        done
-                        exit
-                    done
-                    sleep 1
-                done
-                exit
-            fi
-            sleep 2
-        done
-        echo 'session probe failed'
-    ) &
-fi
-exec startplasma-wayland
-SESSION
         cat >> /etc/profile <<'PROFILE'
 export XDG_DATA_DIRS=/run/share:/usr/local/share:/usr/share
 printf '[General]\nsystemdBoot=false\n' > "$HOME/.config/startkderc"

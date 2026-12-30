@@ -8,10 +8,13 @@ pub struct Desktop {
     pub seat: Seat,
     pub user: &'static str,
     pub programs: Vec<Program>,
+    pub pipewire: bool,
+    pub document_portal: bool,
 }
 
 pub fn defaults() -> Desktop {
-    Desktop { session: Session::Shell, seat: Seat::None, user: "author", programs: Vec::new() }
+    Desktop { session: Session::Shell, seat: Seat::None, user: "author", programs: Vec::new(),
+              pipewire: false, document_portal: false }
 }
 
 
@@ -35,6 +38,10 @@ impl Desktop {
         };
         if !valid { issues.push("desktop.seat".to_string()); }
         if self.programs.len() > 1 { issues.push("desktop.programs".to_string()); }
+        if !matches!(self.session, Session::Plasma) {
+            if self.pipewire { issues.push("desktop.pipewire".to_string()); }
+            if self.document_portal { issues.push("desktop.document_portal".to_string()); }
+        }
         issues
     }
 
@@ -62,12 +69,15 @@ impl Desktop {
             "cage" => !matches!(self.session, Session::Shell),
             "kwin" => matches!(self.session, Session::KWin | Session::Plasma),
             "plasma" => matches!(self.session, Session::Plasma),
+            "audio" => self.pipewire && matches!(self.session, Session::Plasma),
+            "documents" => self.document_portal && matches!(self.session, Session::Plasma),
             _ => panic!("unknown package set"),
         }
     }
 
     pub fn describe(&self) -> String {
         let programs = if self.includes("jq") { "jq" } else { "-" };
-        format!("desktop={} seat={} user={} programs={}", self.session_name(), self.seat_name(), self.user, programs)
+        format!("desktop={} seat={} user={} programs={} pipewire={} document_portal={}",
+                self.session_name(), self.seat_name(), self.user, programs, self.pipewire, self.document_portal)
     }
 }

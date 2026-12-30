@@ -3,4 +3,6 @@
 set -euo pipefail
 [[ $# == 2 && -f $2 ]]
 mkdir -p -- "$1"
-exec "$(dirname -- "$0")/check-plasma" "$1" --installed "$2"
+here=$(dirname -- "$0")
+"$here/check-plasma" "$1" --installed "$2"
+"$here/check-services" "$1"

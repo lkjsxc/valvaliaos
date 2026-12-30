@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compare both engines to independent package inventories for six selections.
+# Compare both engines to independent package inventories for ten selections.
 set -euo pipefail
 compiler=$(realpath -e -- "${VALVALIA_COMPILER:?set VALVALIA_COMPILER}")
 cd -- "$(dirname -- "$0")/.."
@@ -9,33 +9,46 @@ n=0
 finish() {
     local code=$?
     rm -rf -- "$work"
-    if (( code == 0 && n == 12 )); then result=complete; else result="failed exit=$code"; fi
-    echo "$n/12 desktop previews, $n results $result"
+    if (( code == 0 && n == 20 )); then result=complete; else result="failed exit=$code"; fi
+    echo "$n/20 desktop previews, $n results $result"
 }
 trap finish EXIT
 cp desktop/{system.vva,preview.vva,packages.tsv} "$work"
-for selection in off program cage kwin plasma invalid; do
+for selection in off program cage kwin plasma audio documents both invalid no_plasma; do
+    audio=false documents=false
     user=author session=Shell seat=None programs='Vec::new()' status=0
     case $selection in
         off) expected='desktop=off seat=off user=author programs=-' ;;
         program) programs='vec![Program::Jq]'; expected='desktop=off seat=off user=author programs=jq' ;;
         cage) user=second session=Cage seat=Seatd; expected='desktop=cage seat=seatd user=second programs=-' ;;
         kwin) session=KWin seat=Elogind; expected='desktop=kwin seat=elogind user=author programs=-' ;;
-        plasma) user=other session=Plasma seat=Elogind; expected='desktop=plasma seat=elogind user=other programs=-' ;;
+        plasma|audio|documents|both)
+            user=other session=Plasma seat=Elogind
+            [[ $selection != audio && $selection != both ]] || audio=true
+            [[ $selection != documents && $selection != both ]] || documents=true
+            expected='desktop=plasma seat=elogind user=other programs=-' ;;
         invalid) user=root session=Cage status=1 ;;
+        no_plasma) session=Cage seat=Seatd audio=true documents=true status=1 ;;
     esac
     cat > "$work/selection.vva" <<DECLARATION
 use crate::system::{Desktop, Session, Seat, Program};
 pub fn desktop() -> Desktop {
-    Desktop { session: Session::$session, seat: Seat::$seat, user: "$user", programs: $programs }
+    Desktop { session: Session::$session, seat: Seat::$seat, user: "$user", programs: $programs,
+              pipewire: $audio, document_portal: $documents }
 }
 DECLARATION
-    if (( status )); then
+    if [[ $selection == no_plasma ]]; then
+        printf 'invalid\tdesktop.pipewire\ninvalid\tdesktop.document_portal\n' > "$work/expected"
+    elif (( status )); then
         printf 'invalid\tdesktop.user\ninvalid\tdesktop.seat\n' > "$work/expected"
     else
-        printf 'default\tdesktop=off seat=off user=author programs=-\nselected\t%s\n' "$expected" > "$work/expected"
-        awk -F '\t' -v task="$selection" '($1=="jq" && task=="program") || ($1=="cage" && (task=="cage" || task=="kwin" || task=="plasma")) ||
-            ($1=="kwin" && (task=="kwin" || task=="plasma")) || ($1=="plasma" && task=="plasma") {
+        printf 'default\tdesktop=off seat=off user=author programs=- pipewire=false document_portal=false\nselected\t%s pipewire=%s document_portal=%s\n' \
+            "$expected" "$audio" "$documents" > "$work/expected"
+        awk -F '\t' -v task="$selection" -v mode="$session" '
+            ($1=="jq" && task=="program") || ($1=="cage" && mode!="Shell") ||
+            ($1=="kwin" && (mode=="KWin" || mode=="Plasma")) || ($1=="plasma" && mode=="Plasma") ||
+            ($1=="audio" && (task=="audio" || task=="both")) ||
+            ($1=="documents" && (task=="documents" || task=="both")) {
             print "+\t" $2 "\t" $3 "\t" $4
         }' "$work/packages.tsv" >> "$work/expected"
     fi

@@ -37,8 +37,11 @@ pub fn main(mut out: Stdout, mut status: ExitStatus) {
     desktop.validate();
     let row = |key: &str, value: &str| (key.to_string(), value.to_string());
     out.write(b"Plasma installation\n");
+    let setting = |enabled: bool| if enabled { "on" } else { "off" };
     table(&mut out, &[row("host name", plan.hostname), row("user", plan.writer.user),
-                      row("desktop", "KDE Plasma"), row("programs", if desktop.jq { "jq" } else { "none" })]);
+                      row("desktop", "KDE Plasma"), row("programs", if desktop.jq { "jq" } else { "none" }),
+                      row("PipeWire sound", setting(plan.plasma.pipewire)),
+                      row("document portal", setting(plan.plasma.document_portal))]);
     out.write(b"\nNetwork\n");
     if let Some(net) = &plan.network {
         let mut rows = Vec::new();

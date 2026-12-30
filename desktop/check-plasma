@@ -16,7 +16,7 @@ case $# in
     *) exit 2 ;;
 esac
 : > "$log"
-rm -f -- "$image"/{screen,launcher,search,before,kcalc}.ppm
+rm -f -- "$image"/{screen,launcher,search,before,kcalc}.ppm "$image/sound.wav"
 n=0
 trap 'code=$?; if (( code == 0 && n == total )); then result=complete; else result="failed exit=$code"; fi; echo "$n/$total Plasma checks, $n results $result"' EXIT
 

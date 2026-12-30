@@ -6,6 +6,8 @@ pub fn desktop() -> Desktop {
         seat: Seat::Elogind,
         user: "author",
         programs: vec![Program::Jq],
+        pipewire: false,
+        document_portal: false,
     }
 }
 

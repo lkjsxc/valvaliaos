@@ -31,6 +31,7 @@ for exe in init import pack; do
     "$compiler" build "src/$exe.vva" -o "$exe"
 done
 ./import list "$mode" > packages
+./import services "$mode" > services
 while IFS=$'\t' read -r name digest url; do
     if [[ ! -f inputs/$name ]]; then
         curl --fail --location --silent --show-error --retry 2 --proto '=https' "$url" -o incoming
@@ -77,7 +78,17 @@ if [[ -x root/usr/bin/kwin_wayland ]]; then
     fi
     mkdir -p root/usr/share/icons/default
     printf '[Icon Theme]\nInherits=breeze_cursors\n' > root/usr/share/icons/default/index.theme
+    permissions=()
     if [[ -x root/usr/bin/plasmashell ]]; then
+        # The login starts the declared services once, on the session bus.
+        unlink root/etc/xdg/autostart/pipewire.desktop
+        if grep -Fxq document_portal services; then
+            # Restore only this APK permission in the guest, never on the host.
+            test -x root/usr/bin/fusermount3
+            permissions=(-p 'bin/fusermount3 m 4755 0 0')
+        else
+            unlink root/usr/share/dbus-1/services/org.freedesktop.portal.Documents.service
+        fi
         # Seed both applet lists from a desktop file present in this image.
         test -f root/usr/share/applications/org.kde.kcalc.desktop
         scripts=root/usr/share/plasma/look-and-feel/org.kde.breeze.desktop/contents/plasmoidsetupscripts
@@ -97,9 +108,12 @@ EOF
     cp usr/bin/dash root/usr/bin/
     cp -a usr/lib/{libzstd.so.1*,liblzma.so.5*,libz.so.1*,libcrypto.so.3} root/usr/lib/
     mksquashfs usr "$out/usr.squashfs" -processors 1 -noappend -all-root -no-progress \
-        -mkfs-time 0 -all-time 0 -comp zstd -Xcompression-level 1
-    find usr -printf '%p\t%y\t%m\t%l\n' | sort > "$out/usr.tsv"
+        -mkfs-time 0 -all-time 0 -comp zstd -Xcompression-level 1 "${permissions[@]}"
+    find usr -printf '%p\t%y\t%m\t%l\n' | sort |
+        awk -F '\t' -v OFS='\t' -v restore="${#permissions[@]}" '
+            restore && $1 == "usr/bin/fusermount3" { $3="4755" }
+            { print }' > "$out/usr.tsv"
 fi
 find root -mindepth 1 -printf '%P\t%y\t%m\t%l\n' | sort > files.tsv
 ./pack > initramfs
-mv kernel initramfs files.tsv objects packages "$out/"
+mv kernel initramfs files.tsv objects packages services "$out/"

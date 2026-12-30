@@ -35,8 +35,22 @@ fn session(world: &mut World, plan: &system::Desktop) -> i64 {
                 startup.push_str("mount -t sysfs sysfs /sys\nmount -t devtmpfs devtmpfs /dev\n");
             }
             startup.push_str(include_str!("devices.sh"));
+            if selection::installed() || plan.includes("audio") { startup.push_str(include_str!("sound.sh")); }
             if selection::installed() { startup.push_str(include_str!("hardware.sh")); }
             if matches!(plan.seat, system::Seat::Elogind) { startup.push_str(include_str!("logind.sh")); }
+            if plan.includes("plasma") {
+                let enabled = |yes: bool| if yes { "yes" } else { "no" };
+                let audio = enabled(plan.pipewire);
+                let documents = enabled(plan.document_portal);
+                if plan.document_portal { startup.push_str("/sbin/modprobe fuse\n"); }
+                startup.push_str(&format!("echo 'valvalia: plasma pipewire={} documents={}'\n", audio, documents));
+                startup.push_str("cat >/etc/start-plasma <<'SESSION'\n");
+                startup.push_str(&format!("pipewire={}\ndocuments={}\n", audio, documents));
+                startup.push_str(include_str!("start-plasma.sh"));
+                startup.push_str("SESSION\nif grep -qw valvalia.trace=1 /proc/cmdline; then\ncat >/etc/trace-plasma <<'PROBE'\n");
+                startup.push_str(include_str!("trace-plasma.sh"));
+                startup.push_str("PROBE\nfi\n");
+            }
             let mut devices = launch(world, &startup, plan.user);
             let code = devices.wait().unwrap();
             if code != 0 { return code; }
