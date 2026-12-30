@@ -12,25 +12,26 @@ audio=${BASH_REMATCH[1]}
 documents=${BASH_REMATCH[2]}
 ((n+=1))
 if [[ $documents == yes ]]; then
-    grep -m1 '^session document portal read and removed' "$log"
+    grep -Ex -m1 $'session document portal read and removed\r?' "$log"
     ! grep -q '^session document portal off' "$log" || exit 1
 else
-    grep -m1 '^session document portal off' "$log"
+    grep -Ex -m1 $'session document portal off\r?' "$log"
     ! grep -q '^session document portal read and removed' "$log" || exit 1
 fi
 ((n+=1))
+# QEMU writes a 44.1 kHz, two-channel PCM file, even for an idle device.
+wave="$dir/sound.wav"
+[[ $(head -c 4 "$wave") == RIFF ]]
+[[ $(od -An -v -tx1 -j 8 -N 32 "$wave" | tr -d ' \n') == 57415645666d7420100000000100020044ac000010b102000400100064617461 ]]
+size=$(stat -c %s -- "$wave")
+riff=$(od -An -v --endian=little -tu4 -j 4 -N 4 "$wave")
+data=$(od -An -v --endian=little -tu4 -j 40 -N 4 "$wave")
+(( size == riff + 8 && size == data + 44 && data % 4 == 0 ))
 if [[ $audio == yes ]]; then
     grep -m1 '^Server Name: PulseAudio (on PipeWire ' "$log"
     grep -m1 ' WirePlumber .*pid:' "$log"
     grep -m1 '^session audio alsa_output\.' "$log"
     ! grep -q '^session audio off' "$log" || exit 1
-    # QEMU's wav backend writes 44.1 kHz, two channels and 16-bit samples.
-    wave="$dir/sound.wav"
-    [[ $(head -c 4 "$wave") == RIFF ]]
-    [[ $(od -An -v -tx1 -j 8 -N 32 "$wave" | tr -d ' \n') == 57415645666d7420100000000100020044ac000010b102000400100064617461 ]]
-    size=$(stat -c %s -- "$wave")
-    data=$(od -An -v --endian=little -tu4 -j 40 -N 4 "$wave")
-    (( size == data + 44 && data % 4 == 0 ))
     od -An -v --endian=little -td2 -j 44 "$wave" | awk '
         {
             for (i=1; i<=NF; i+=2) {
@@ -51,7 +52,8 @@ if [[ $audio == yes ]]; then
             if (cycles < 100 || longest < 10) exit 1
         }'
 else
-    grep -m1 '^session audio off' "$log"
-    ! grep -qE '^session audio alsa_output\.|^Server Name: PulseAudio \(on PipeWire ' "$log" || exit 1
+    grep -Ex -m1 $'session audio off\r?' "$log"
+    ! grep -qE '^session audio alsa_output\.|^Server Name: PulseAudio \(on PipeWire | WirePlumber .*pid:' "$log" || exit 1
+    if (( data > 0 )); then cmp -n "$data" -i 44:0 "$wave" /dev/zero; fi
 fi
 ((n+=1))

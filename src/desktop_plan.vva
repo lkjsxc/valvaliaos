@@ -64,5 +64,5 @@ pub fn main(mut out: Stdout, mut status: ExitStatus) {
     table(&mut out, &[("kernel messages".to_string(), messages),
                       ("restart on panic".to_string(), seconds(boot.panic_seconds as usize)),
                       ("kernel options".to_string(), boot.command())]);
-    out.write(b"\nNot part of this installation\n  The services, home files, files in /etc, other users, groups, time zone, locale,\n  programs and previous system of your selection\n");
+    out.write(b"\nNot part of this installation\n  Console services, home files, files in /etc, other users, groups, time zone,\n  locale, programs and previous system of your selection\n");
 }
