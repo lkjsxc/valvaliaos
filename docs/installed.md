@@ -277,7 +277,19 @@ The test adds three service checks to the 29 desktop checks. We tried all four c
 Some programs still print warnings about real-time priority and registration with the desktop portal. We have not tested a sandboxed application.
 
 With OVMF we booted the ISO, installed Plasma and started the disk. The same disk then started with SeaBIOS.
-The tests do not cover audible sound, input methods for other languages, real hardware or a power loss.
+The tests do not cover audible sound, real hardware or a power loss.
+
+To check [desktop settings](desktop-settings.html), run the preview tests and try the previous
+selection on a test disk. The first command needs only the compiler.
+
+```sh
+desktop/check-settings
+desktop/check-installed --previous target/previous-check "$disk"
+```
+
+We tried automatic login, Bash home files, fonts and Japanese input in a terminal.
+We also checked the clock against a local test server, read the firewall rules back from
+Linux and checked the sizes of three temporary file systems and the swap device.
 
 ### Second login after Log Out
 

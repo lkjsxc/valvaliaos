@@ -28,6 +28,7 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Linux programs | Unmodified jq 1.8.1, and `sort` and `wc` from BusyBox 1.36.1, [run from the console](tools.html) with a declared input. |
 | Graphical session | A [separate image](desktop.html) with borrowed packages starts a KDE Plasma desktop. A virtual keyboard opens its launcher and starts a calculator. |
 | Desktop sound and files | On the installed desktop, a PipeWire test tone reached both channels of the virtual sound card. The document portal shared a test file. [All four settings](installed.html#what-was-tested) passed. |
+| Desktop settings | We started one disk with the [current settings, the previous settings and the current ones again](desktop-settings.html#try-the-previous-settings). The disk stayed the same. |
 | Installed desktop | The [Plasma installer](installed.html) refuses a disk that is not empty and stops at a damaged ISO. Before the sound and portal changes, with QEMU set to `Nehalem`, all [20 starts](installed.html#what-was-tested) of the disk passed. The earlier setting passed 17 of 20. |
 
 For a selection with other services or home files, the check boots two installations and
@@ -45,8 +46,10 @@ The host compares the whole disk with an independent expectation after each boot
   current system that stops earlier cannot be left that way.
 - **Isolation of services.** Init decides about requests on its own pipes. The services run as separate Linux
   users, but the test does not show that Linux would stop a hostile program.
-- **Time zone and locale in programs.** The test compares the generated files. Whether a program follows them
-  depends on the program.
+- **Time zone and locale in programs.** The desktop's `date` command read the selected offset.
+  Other programs may read their own settings.
+- **Network time and firewall.** We checked the rules Linux loaded and synchronized the clock
+  with a local test server. We did not test an internet time source or all kinds of traffic.
 - **Isolation of Linux programs.** They run with full privileges in the guest. The declaration chooses their input
   and does not limit what they can do.
 - **Internet access.** The check keeps its guests off the internet. A name lookup and a download from one
@@ -58,7 +61,7 @@ The host compares the whole disk with an independent expectation after each boot
 
 ## What is not available
 
-- Incoming connections, a firewall and IPv6
+- Incoming connections and a firewall on the console, and IPv6
 - Encrypted connections in the console
 - A package system for other projects
 - More than two services, and services that keep running while you use the console
@@ -68,5 +71,6 @@ The host compares the whole disk with an independent expectation after each boot
 - Passwords, logins and home directories for more users
 - Daylight saving time, and locales for languages
 - A desktop and the console in one installation. The [installed desktop](installed.html) has its own disk.
-- Saved files, a previous system and audible sound in the installed desktop
+- Saved files and audible sound in the installed desktop. Its two sets of settings share one system.
+- An SSH server or a graphical login screen. Plasma uses a name prompt or automatic login.
 - A reliable second login after Log Out in the installed desktop. Restart QEMU first.
