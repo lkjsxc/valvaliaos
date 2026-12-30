@@ -45,6 +45,9 @@ The host compares the whole disk with an independent expectation after each boot
   With elogind 255.22 the virtual power button caused a helper to stop on signal 11.
   With 255.24, QEMU shut down cleanly under both firmware settings. When a terminal was
   in `/work`, the guest kept the disk mounted. We left the directory and ran `poweroff`.
+- **Sound.** During login, QEMU sometimes repeated part of the test sound or left gaps.
+  The test now prepares the tones first and waits for the desktop to settle.
+  We have not checked long streams or speakers.
 - **Desktop files.** The [work disk](work.html) uses ext4 in QEMU. The tests do not cover power loss,
   repair or a full disk. Both desktop settings give the same user access to saved files.
 - **[SSH from the host](ssh.html).** Only the installed desktop in QEMU supports it.

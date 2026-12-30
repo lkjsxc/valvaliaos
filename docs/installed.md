@@ -264,7 +264,7 @@ logged in as `casey` and reached the desktop.
 | Desktop | The disk starts without the ISO. A virtual keyboard logs in as `author`, opens the launcher, starts KCalc and calculates 6 × 7. In a separate run, a mouse click on the 7 in KCalc entered a 7. |
 | Internet | In Konsole, `curl` reached a public page over HTTP and HTTPS. |
 | QEMU window | On a virtual display, Ctrl+Alt+Q stopped the guest at the desktop, and closing the window stopped it at the login. The disk file was unchanged after both. An enlarged window gave a desktop of 1024 × 768 pixels, which is the only larger size we tried. |
-| Sound | PipeWire played a test tone. A recording from QEMU’s virtual sound card had the expected tone in both channels. |
+| Sound | The test waits up to a minute for the desktop to settle. It plays six short tones through PipeWire. QEMU recorded all six at the expected times in both channels. |
 | Document portal | The test shared a temporary file, read it through the portal, removed the share and checked that it was gone. |
 | Second login | [The old shell stayed in the process list](#second-login-after-log-out). |
 | Repeated starts | We started one installed disk 20 times with UEFI, sound and the document portal. All 20 starts passed the 29 desktop checks and 3 service checks. In each run the shell kept the same process number and KCalc showed 42. |

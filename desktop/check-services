@@ -32,16 +32,21 @@ if [[ $audio == yes ]]; then
     grep -m1 ' WirePlumber .*pid:' "$log"
     grep -m1 '^session audio alsa_output\.' "$log"
     ! grep -q '^session audio off' "$log" || exit 1
+    # Six 1 kHz bursts, each 1/12 s long, with equal pauses. At 44.1 kHz
+    # each burst lasts 3675 frames and starts 7350 frames after the last.
+    # Allow 10 ms of timing error and separate bursts at gaps over 50 ms.
     od -An -v --endian=little -td2 -j 44 "$wave" | awk '
         {
             for (i=1; i<=NF; i+=2) {
                 ++frame
                 if ($i < -256 && $(i+1) < -256) low=1
                 if ($i > 256 && $(i+1) > 256 && low) {
-                    if (frame - last >= 40 && frame - last <= 48) {
+                    if (last && frame - last >= 40 && frame - last <= 48) {
+                        if (!bursts || frame - finish[bursts] > 2205) start[++bursts] = frame
+                        finish[bursts] = frame
+                        ++count[bursts]
                         ++cycles
-                        if (++run > longest) longest=run
-                    } else run=0
+                    }
                     low=0
                     last=frame
                 }
@@ -49,7 +54,14 @@ if [[ $audio == yes ]]; then
         }
         END {
             print cycles+0, "cycles near 1 kHz at the HDA output"
-            if (cycles < 100 || longest < 10) exit 1
+            if (bursts != 6) exit 1
+            for (b=1; b<=bursts; b++) {
+                drift = start[b] - start[1] - (b-1)*7350
+                span = finish[b] - start[b]
+                if (drift < -441 || drift > 441) exit 1
+                if (span < 3234 || span > 4116 || count[b] < 75 || count[b] > 90) exit 1
+            }
+            print "6 stereo bursts at the expected intervals"
         }'
 else
     grep -Ex -m1 $'session audio off\r?' "$log"

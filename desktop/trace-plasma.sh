@@ -1,5 +1,45 @@
 # Run in the same user session as the programs being tested.
 pipewire=$1 documents=$2
+
+# Login can still occupy the emulated CPU after the panel appears. Give it
+# a minute to reach four consecutive seconds with at least 75% idle time.
+wait_for_idle() {
+    quiet=0
+    for sample in $(seq 0 60); do
+        read -r cpu user nice system idle iowait irq softirq steal rest < /proc/stat || return 1
+        [ "$cpu" = cpu ] && [ -n "$steal" ] || return 1
+        total=$((user + nice + system + idle + iowait + irq + softirq + steal))
+        if [ "$sample" -gt 0 ] && [ "$total" -gt "$last" ] &&
+            [ $((4 * (idle - last_idle))) -ge $((3 * (total - last))) ]; then
+            quiet=$((quiet + 1))
+            if [ "$quiet" -eq 4 ]; then
+                echo "session idle after $sample seconds"
+                return 0
+            fi
+        else
+            quiet=0
+        fi
+        last=$total last_idle=$idle
+        [ "$sample" -lt 60 ] && sleep 1 || return 1
+    done
+    return 1
+}
+
+# Generating samples during playback is too slow on the emulated CPU.
+play_tone() (
+    tone=$(mktemp "$XDG_RUNTIME_DIR/tone.XXXXXXXX") || exit 1
+    trap 'rm -f "$tone"' EXIT
+    LC_ALL=C awk 'BEGIN {
+        for (i=0; i<48000; i++) {
+            v = int(i/4000)%2 ? 0 : (i%48<24 ? 16 : 240)
+            printf "%c%c%c%c",0,v,0,v
+        }
+    }' > "$tone" || exit 1
+    [ "$(wc -c < "$tone")" -eq 192000 ] || exit 1
+    wait_for_idle || exit 1
+    pacat --playback --raw --format=s16le --rate=48000 --channels=2 < "$tone"
+)
+
 for n in $(seq 150); do
     if pidof plasmashell >/dev/null && pidof kwin_wayland >/dev/null && pidof ksmserver >/dev/null &&
         dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
@@ -39,9 +79,11 @@ for n in $(seq 150); do
             sink=$(pactl get-default-sink)
             case $sink in
                 alsa_output.*)
-                    awk 'BEGIN { for(i=0;i<48000;i++) { v=(int(i/4000)%2 ? 0 : (i%48<24 ? 16 : 240)); printf "%c%c%c%c",0,v,0,v }}' |
-                        pacat --playback --raw --format=s16le --rate=48000 --channels=2 &&
-                        echo "session audio $sink"
+                    if ! play_tone; then
+                        echo 'session probe failed during sound check'
+                        exit 1
+                    fi
+                    echo "session audio $sink"
                     ;;
             esac
         elif [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ] && [ ! -S "$XDG_RUNTIME_DIR/pulse/native" ] &&
