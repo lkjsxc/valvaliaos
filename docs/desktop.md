@@ -6,8 +6,8 @@ description: Build a separate test image with a KDE Plasma desktop or a single t
 # Start a graphical session
 
 This experiment starts a KDE Plasma desktop on Wayland. The init process and the image builder are
-written in valvalia. The Linux kernel, KDE Plasma and all other programs are
-**borrowed from Alpine Linux v3.23**.
+written in valvalia. The Linux kernel, KDE Plasma and the other programs
+come from [Alpine Linux](#what-is-borrowed).
 
 It is a separate image for QEMU. It does not use your
 [selection](declaration.html) and keeps no changes after it stops. To start the desktop from a virtual disk with your
@@ -103,8 +103,9 @@ the packages.
 | Part | Source |
 |---|---|
 | Init process, package import and image builder | ValvaliaOS |
-| Linux kernel, C library, shell and basic commands | Alpine Linux v3.23 |
-| KDE Plasma, KWin, KCalc and elogind | Alpine Linux v3.23 |
+| Linux kernel, shell and basic commands | Alpine Linux v3.23 |
+| KDE Plasma, KWin and KCalc | Alpine Linux v3.23 |
+| musl C library, elogind, its libraries and busctl | Alpine Linux v3.24 |
 | Cage, foot and seatd | Alpine Linux v3.23 |
 | Graphics libraries and fonts | Alpine Linux v3.23 |
 

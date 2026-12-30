@@ -29,7 +29,7 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Graphical session | A [separate image](desktop.html) with borrowed packages starts a KDE Plasma desktop. A virtual keyboard opens its launcher and starts a calculator. |
 | Desktop sound and files | On the installed desktop, a PipeWire test tone reached both channels of the virtual sound card. The document portal shared a test file. [All four settings](installed.html#what-was-tested) passed. |
 | Desktop settings | We started one disk with the [current settings, the previous settings and the current ones again](desktop-settings.html#try-the-previous-settings). The disk stayed the same. |
-| Installed desktop | The [Plasma installer](installed.html) refuses a disk that is not empty and stops at a damaged ISO. Before the sound and portal changes, with QEMU set to `Nehalem`, all [20 starts](installed.html#what-was-tested) of the disk passed. The earlier setting passed 17 of 20. |
+| Installed desktop | The [Plasma installer](installed.html) refuses a disk that is not empty and stops at a damaged ISO. With QEMU set to `Nehalem`, all [20 starts](installed.html#what-was-tested) with sound and the portal passed. The earlier CPU setting passed 17 of 20. |
 
 For a selection with other services or home files, the check boots two installations and
 reads back every declared file. The upgrade tests run only with the default services and home files. The prompt and boot settings may differ.
@@ -41,8 +41,10 @@ The host compares the whole disk with an independent expectation after each boot
 - **Real hardware and Secure Boot.** Both firmware tests run in QEMU with Secure Boot off.
 - **Power loss.** The tests stop the QEMU process. They do not cut power or leave a
   sector half written.
-- **Desktop shutdown.** Use [poweroff in Konsole](installed.html#shut-down). In one trial with
-  QEMU’s virtual power button an elogind helper stopped on signal 11.
+- **Desktop shutdown.** Use [poweroff in Konsole](installed.html#shut-down).
+  With elogind 255.22 the virtual power button caused a helper to stop on signal 11.
+  With 255.24, QEMU shut down cleanly under both firmware settings. When a terminal was
+  in `/work`, the guest kept the disk mounted. We left the directory and ran `poweroff`.
 - **Desktop files.** The [work disk](work.html) uses ext4 in QEMU. The tests do not cover power loss,
   repair or a full disk. Both desktop settings give the same user access to saved files.
 - **[SSH from the host](ssh.html).** Only the installed desktop in QEMU supports it.

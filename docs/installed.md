@@ -6,8 +6,8 @@ description: Build an ISO with a KDE Plasma desktop, install it on a virtual dis
 # Install KDE Plasma
 
 This guide installs a KDE Plasma desktop on its own virtual disk. The disk then starts in QEMU without the ISO. The
-installer, the init process and the image builder are written in valvalia. The installed Linux kernel, KDE Plasma and all other
-programs are **borrowed from Alpine Linux v3.23**.
+installer, the init process and the image builder are written in valvalia. The installed Linux kernel, KDE Plasma
+and the other programs come from [Alpine Linux](desktop.html#what-is-borrowed).
 
 This is a separate installation from the [console system](install.html). The disk holds
 one desktop with [two sets of settings](desktop-settings.html#try-the-previous-settings).
@@ -267,7 +267,7 @@ logged in as `casey` and reached the desktop.
 | Sound | PipeWire played a test tone. A recording from QEMU’s virtual sound card had the expected tone in both channels. |
 | Document portal | The test shared a temporary file, read it through the portal, removed the share and checked that it was gone. |
 | Second login | [The old shell stayed in the process list](#second-login-after-log-out). |
-| Repeated starts | Before we added sound and the portal, all 20 starts with the new CPU setting passed all 29 checks. The shell kept the same process number from the first check until after the last capture. KCalc showed 42 every time. |
+| Repeated starts | We started one installed disk 20 times with UEFI, sound and the document portal. All 20 starts passed the 29 desktop checks and 3 service checks. In each run the shell kept the same process number and KCalc showed 42. |
 
 With the old QEMU CPU setting (`max`), 17 of 20 starts passed. In the other three the Plasma shell restarted when we used the launcher.
 In a separate test we saw a restart after signal 11. We also reproduced this signal in QEMU 8.2.2 with an AVX2 instruction that Qt uses to draw the last few
@@ -315,6 +315,8 @@ Linux and checked the sizes of three temporary file systems and the swap device.
 
 ### Second login after Log Out
 
-In the latest test, the second login opened the desktop and KCalc showed 42. All 27 checks of the process list still found
-two Plasma shells. The old shell had ended. Init, process 1, had yet to collect its exit status. The new shell kept running.
+With the name prompt, the second login opened the desktop and KCalc showed 42.
+All 29 checks of the process list still found two Plasma shells. The first shell had ended.
+Init, process 1, had yet to collect its exit status. The new shell kept running.
+The same thing happened with the graphical login under SeaBIOS and OVMF.
 Earlier, with the old CPU setting, one of three second logins also lost the panel before KCalc could start.
