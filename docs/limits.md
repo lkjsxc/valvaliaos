@@ -26,7 +26,8 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Echo test | One service exchanges a message with an [isolated test server](echo.html). Init refuses the other service. |
 | Linux programs | Unmodified jq 1.8.1, and `sort` and `wc` from BusyBox 1.36.1, [run from the console](tools.html) with a declared input. |
 | Graphical session | A [separate image](desktop.html) with borrowed packages starts a KDE Plasma desktop. A virtual keyboard opens its launcher and starts a calculator. |
-| Installed desktop | The [Plasma installer](installed.html) refuses a disk that is not empty and stops at a damaged ISO. With QEMU set to `Nehalem`, all [20 starts](installed.html#what-was-tested) of the disk passed. The earlier setting passed 17 of 20. |
+| Desktop sound and files | On the installed desktop, a PipeWire test tone reached both channels of the virtual sound card. The document portal shared a test file. [All four settings](installed.html#what-was-tested) passed. |
+| Installed desktop | The [Plasma installer](installed.html) refuses a disk that is not empty and stops at a damaged ISO. Before the sound and portal changes, with QEMU set to `Nehalem`, all [20 starts](installed.html#what-was-tested) of the disk passed. The earlier setting passed 17 of 20. |
 
 For a selection with other services or home files, the check boots two installations and
 reads back every declared file. The upgrade tests run only with the default services and home files. The prompt and boot settings may differ.

@@ -62,6 +62,8 @@ pub fn desktop() -> Desktop {
         seat: Seat::Elogind,
         user: "author",
         programs: vec![Program::Jq],
+        pipewire: false,
+        document_portal: false,
     }
 }
 ```
@@ -72,6 +74,7 @@ pub fn desktop() -> Desktop {
 | `seat` | The service that gives the session access to the screen and keyboard. Plasma needs `Seat::Elogind`, and Cage needs `Seat::Seatd`. |
 | `user` | The Linux account of the session. 1 to 31 lowercase letters, digits, dashes or underscores, beginning with a letter. System names such as `root` are refused. |
 | `programs` | `Program::Jq` adds jq. Use `Vec::new()` for none. |
+| `pipewire`, `document_portal` | Leave both off for this example. The [installed desktop](installed.html#choose-the-settings) has both on. |
 
 ## Start only a terminal
 

@@ -50,6 +50,8 @@ The desktop reads some fields of [your selection](declaration.html) in `src/sele
 pub fn select(mut defaults: System) -> System {
     defaults.hostname = "workstation";
     defaults.writer.user = "casey";
+    defaults.plasma.pipewire = true;
+    defaults.plasma.document_portal = true;
     defaults
 }
 ```
@@ -59,10 +61,14 @@ pub fn select(mut defaults: System) -> System {
 | `hostname` | Host name |
 | `writer.user` | The user who logs in. `writer.uid` must stay 1000. |
 | `network` | Address, gateway and name servers of `eth0`, or `None` |
+| `plasma.pipewire` | Play sound through PipeWire. WirePlumber chooses the device. |
+| `plasma.document_portal` | Let programs share selected files through the document portal. |
 | `boot` | [Kernel messages and restart after a panic](fields.html#boot) |
 
-The other fields have no effect here. That includes services, home files, files in `/etc`, more users and groups, the time zone, the
-locale and `tools`.
+Both switches are on by default. Use `false` to turn either one off. The portal uses FUSE and a copy of `fusermount3`
+that runs as root inside the guest. Turning the portal off removes that permission.
+
+The desktop ignores the console services and home files, files in `/etc`, other users and groups, the time zone, locale and `tools`.
 
 jq is installed by default. To leave it out, set `jq: false` in `src/graphical.vva`. We tested the installation only with jq.
 
@@ -76,10 +82,12 @@ The preview downloads nothing and writes no files. With the default selection, i
 
 ```text
 Plasma installation
-  host name  valvaliaos
-  user       author
-  desktop    KDE Plasma
-  programs   jq
+  host name        valvaliaos
+  user             author
+  desktop          KDE Plasma
+  programs         jq
+  PipeWire sound   on
+  document portal  on
 
 Network
   interface     eth0
@@ -99,8 +107,8 @@ Boot
   kernel options    console=ttyS0,115200 rdinit=/init quiet panic=1 scsi_mod.scan=sync
 
 Not part of this installation
-  The services, home files, files in /etc, other users, groups, time zone, locale,
-  programs and previous system of your selection
+  Console services, home files, files in /etc, other users, groups, time zone,
+  locale, programs and previous system of your selection
 ```
 
 ## Build the ISO
@@ -111,14 +119,14 @@ The output directory must be new.
 ./plasma --iso target/plasma-disk
 ```
 
-The first build downloads 579 packages, 735 MiB in total, and compares each one with its declared SHA-256 digest. Later builds
+The first build downloads 589 packages, 737 MiB in total, and compares each one with its declared SHA-256 digest. Later builds
 use the copies in `target/desktop`. At the end, the command prints the name of the ISO and its digest.
 
 ```text
 Wrote target/plasma-disk/plasma.iso
 ```
 
-The ISO has about 805 MiB. It contains the borrowed packages, which keep [their own licences](desktop.html#what-is-borrowed). Check them before
+The ISO takes about 810 MiB. It contains the borrowed packages, which keep [their own licences](desktop.html#what-is-borrowed). Check them before
 you share it.
 
 ## Install it
@@ -193,7 +201,7 @@ If nobody logs in for about a minute, the same login appears again. Anyone who c
   not ask for a password. In our tests, the desktop was back within 20 seconds.
 - To log out, open the launcher and choose **Session**, then **Log Out**. In our test, the login appeared again within 45 seconds.
   Stop QEMU and start it again before the next login. A second login in the same start is [not reliable yet](#second-login-after-log-out).
-- You will not hear any sound. The guest has a sound device, but QEMU discards its output.
+- Sound goes to the virtual sound card. What you hear depends on the audio output available to QEMU on your computer.
 
 The launcher has no entry to shut down yet. Press Ctrl+Alt+Q or close the QEMU window to stop the guest. QEMU does not ask
 for confirmation. The disk does not change, so the next start is the same as the first one.
@@ -229,8 +237,10 @@ logged in as `casey` and reached the desktop.
 | Desktop | The disk starts without the ISO. A virtual keyboard logs in as `author`, opens the launcher, starts KCalc and calculates 6 × 7. In a separate run, a mouse click on the 7 in KCalc entered a 7. |
 | Internet | In Konsole, `curl` reached a public page over HTTP and HTTPS. |
 | QEMU window | On a virtual display, Ctrl+Alt+Q stopped the guest at the desktop, and closing the window stopped it at the login. The disk file was unchanged after both. An enlarged window gave a desktop of 1024 × 768 pixels, which is the only larger size we tried. |
+| Sound | PipeWire played a test tone. A recording from QEMU’s virtual sound card had the expected tone in both channels. |
+| Document portal | The test shared a temporary file, read it through the portal, removed the share and checked that it was gone. |
 | Second login | [The old shell stayed in the process list](#second-login-after-log-out). |
-| Repeated starts | With the new CPU setting, all 20 starts passed all 29 checks. The shell kept the same process number from the first check until after the last capture. KCalc showed 42 every time. |
+| Repeated starts | Before we added sound and the portal, all 20 starts with the new CPU setting passed all 29 checks. The shell kept the same process number from the first check until after the last capture. KCalc showed 42 every time. |
 
 With the old QEMU CPU setting (`max`), 17 of 20 starts passed. In the other three the Plasma shell restarted when we used the launcher.
 In a separate test we saw a restart after signal 11. We also reproduced this signal in QEMU 8.2.2 with an AVX2 instruction that Qt uses to draw the last few
@@ -249,8 +259,8 @@ Install `target/plasma-test/plasma.iso` on another blank disk with the commands 
 desktop/check-installed target/installed-check "$disk"
 ```
 
-The document portal of the desktop does not work, because its file system cannot be mounted. Sandboxed programs use this portal
-to open files that you choose.
+The test adds three service checks to the 29 desktop checks. We tried all four combinations of the two switches.
+Some programs still print warnings about real-time priority and registration with the desktop portal. We have not tested a sandboxed application.
 
 The tests do not cover audible sound, input methods for other languages, real hardware, UEFI or a power loss.
 
