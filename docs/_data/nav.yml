@@ -21,6 +21,7 @@
     - { url: /desktop.html, name: Start a graphical session }
     - { url: /installed.html, name: Install KDE Plasma }
     - { url: /desktop-settings.html, name: Choose the desktop settings }
+    - { url: /work.html, name: Keep files in /work }
     - { url: /echo.html, name: Run the echo test }
 - title: Reference
   pages:
