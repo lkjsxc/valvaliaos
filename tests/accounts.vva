@@ -66,10 +66,13 @@ pub fn main() {
                             ("UTC+14:00", 50400), ("UTC-12:00", -43200)] {
         plan.timezone = zone;
         let data = plan.localtime();
-        assert_eq!(data.len(), 51 + zone.len());
-        assert!(&data[..4] == b"TZif" && data[39] == 1 && data[43] as usize == zone.len() + 1);
+        let size = if seconds == 0 { 54usize } else { 56usize };
+        assert!(&data[..5] == b"TZif2" && data[39] == 1 && data[43] as usize == size - 50);
         assert!(&data[44..48] == seconds.to_be_bytes().as_slice());
-        assert!(&data[50..data.len() - 1] == zone.as_bytes());
+        assert_eq!(&data[..size], &data[size..2 * size]);
+        if seconds == 0 { assert!(data.ends_with(b"\nUTC0\n")); }
+        if seconds == 32400 { assert!(data.ends_with(b"\n<+0900>-09:00\n")); }
+        if seconds == -900 { assert!(data.ends_with(b"\n<-0015>+00:15\n")); }
     }
     for zone in ["", "UTC+00:00", "UTC-00:00", "UTC+14:15", "UTC-12:15", "UTC-99:99", "UTC+02:03",
                  "UTC+00:60", "UTC-01:5x", "UTC+1:00", "UTC+02：00"] {

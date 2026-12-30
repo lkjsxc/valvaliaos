@@ -204,13 +204,23 @@ impl Records {
             let sign = if hours.starts_with('-') { -1i32 } else { 1i32 };
             sign * (hours[1..].parse::<i32>().unwrap() * 3600 + minutes.parse::<i32>().unwrap() * 60)
         };
-        let mut localtime = vec![0u8; 50];
-        localtime[..4].copy_from_slice(b"TZif");
-        localtime[39] = 1;
-        localtime[43] = (zone.len() + 1) as u8;
-        localtime[44..48].copy_from_slice(&seconds.to_be_bytes());
-        localtime.extend_from_slice(zone.as_bytes());
-        localtime.push(0);
+        let name = if seconds == 0 { "UTC".to_string() } else { format!("{}{}", &zone[3..6], &zone[7..]) };
+        let mut localtime = Vec::new();
+        for _ in 0usize..2 {
+            let mut header = vec![0u8; 44];
+            header[..5].copy_from_slice(b"TZif2");
+            header[39] = 1;
+            header[43] = (name.len() + 1) as u8;
+            localtime.extend_from_slice(&header);
+            localtime.extend_from_slice(&seconds.to_be_bytes());
+            localtime.extend_from_slice(&[0, 0]);
+            localtime.extend_from_slice(name.as_bytes());
+            localtime.push(0);
+        }
+        let suffix = if seconds == 0 { "UTC0".to_string() }
+                     else if zone.starts_with("UTC-") { format!("<{}>+{}", name, &zone[4..]) }
+                     else { format!("<{}>-{}", name, &zone[4..]) };
+        localtime.extend_from_slice(format!("\n{}\n", suffix).as_bytes());
         let echo = if let Some(line) = test {
             assert!(base.is_some());
             let mut fields = line.split_whitespace();

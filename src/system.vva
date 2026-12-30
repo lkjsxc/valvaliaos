@@ -251,16 +251,26 @@ impl System {
         body
     }
 
-    // TZif with one fixed local time type and no transitions.
+    // Both blocks in this TZif v2 file describe a single offset. With no
+    // transitions they are identical. The POSIX footer uses the opposite sign.
     pub fn localtime(&self) -> Vec<u8> {
-        let mut bytes = b"TZif".to_vec();
-        bytes.extend_from_slice(&[0u8; 32]);
-        bytes.extend_from_slice(&1u32.to_be_bytes());
-        bytes.extend_from_slice(&((self.timezone.len() + 1) as u32).to_be_bytes());
-        bytes.extend_from_slice(&offset(self.timezone).unwrap().to_be_bytes());
-        bytes.extend_from_slice(&[0u8, 0]);
-        bytes.extend_from_slice(self.timezone.as_bytes());
-        bytes.push(0u8);
+        let seconds = offset(self.timezone).unwrap();
+        let name = if seconds == 0 { "UTC".to_string() } else { self.timezone[3..].replace(":", "") };
+        let mut block = b"TZif2".to_vec();
+        block.extend_from_slice(&[0u8; 31]);
+        block.extend_from_slice(&1u32.to_be_bytes());
+        block.extend_from_slice(&((name.len() + 1) as u32).to_be_bytes());
+        block.extend_from_slice(&seconds.to_be_bytes());
+        block.extend_from_slice(&[0u8, 0]);
+        block.extend_from_slice(name.as_bytes());
+        block.push(0u8);
+        let mut bytes = block.clone();
+        bytes.extend_from_slice(&block);
+        if seconds == 0 { bytes.extend_from_slice(b"\nUTC0\n"); }
+        else {
+            let sign = if seconds > 0 { "-" } else { "+" };
+            bytes.extend_from_slice(format!("\n<{}>{}{}\n", name, sign, &self.timezone[4..]).as_bytes());
+        }
         bytes
     }
 
