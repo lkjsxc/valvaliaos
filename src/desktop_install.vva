@@ -3,6 +3,7 @@ mod system;
 mod profile;
 mod graphical;
 mod disk;
+mod efi;
 use graphical::BLOCK;
 use std::sha256::hex_digest;
 
@@ -34,7 +35,8 @@ fn install(world: &mut World, out: &mut Stdout) -> Result<(), &'static str> {
     let disk_size = number(&index, 8);
     let usr_size = number(&index, 12);
     let size = cd.seek(0, 2).map_err(|_| "image size")?;
-    if !layout.fits(disk_size, usr_size) || size % 2048 != 0 || size <= disk_size + usr_size ||
+    if !layout.fits(disk_size, usr_size) || disk_size <= 2048 + efi::PREFIX ||
+       size % 2048 != 0 || size <= disk_size + usr_size ||
        index.len() != 16 + 64 * (graphical::records(disk_size) + graphical::records(usr_size)) {
         return Err("image size");
     }
@@ -57,6 +59,8 @@ fn install(world: &mut World, out: &mut Stdout) -> Result<(), &'static str> {
     let mut devices = world.directory("/dev").map_err(|_| "disk write")?;
     let mut output = devices.create(layout.disk).map_err(|_| "disk write")?;
     let mut boot = [0u8; 512];
+    let mut partitions = layout.partitions();
+    efi::partition(&mut partitions[32..48], disk_size);
     let mut pos = 16usize;
     for (sector, bytes) in [(0usize, disk_size), (layout.usr, usr_size)] {
         let start = if sector == 0 { 1usize } else { sector };
@@ -73,7 +77,7 @@ fn install(world: &mut World, out: &mut Stdout) -> Result<(), &'static str> {
                 if sector == 0 {
                     boot.copy_from_slice(&block[..512]);
                     if boot[510] != 0x55 || boot[511] != 0xaa ||
-                       boot[446..510] != layout.partitions() { return Err("boot signature"); }
+                       boot[446..510] != partitions { return Err("boot signature"); }
                     skip = 512;
                 } else if &block[..4] != b"hsqs" { return Err("image data"); }
             }

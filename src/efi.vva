@@ -1,0 +1,145 @@
+// The EFI system partition begins just after the four BIOS sectors.
+// Its FAT chains refer to the very same kernel and archives as SeaBIOS.
+// The first 384 KiB hold a FAT16 header, two FATs, directories and the
+// EFI application. Its position and contents do not depend on host tools.
+pub const PREFIX: usize = 384 * 1024;
+const FAT: usize = 48 * 512;
+const TABLE: usize = 256 * 512;
+const ROOT: usize = FAT + 2 * TABLE;
+const DATA: usize = ROOT + 256 * 32;
+const CHUNK: usize = 32768;
+
+fn word(bytes: &mut [u8], pos: usize, value: usize) {
+    assert!(value <= 65535);
+    bytes[pos..pos + 2].copy_from_slice(&(value as u16).to_le_bytes());
+}
+
+fn long(bytes: &mut [u8], pos: usize, value: usize) {
+    bytes[pos..pos + 4].copy_from_slice(&(value as u32).to_le_bytes());
+}
+
+pub fn supported(kernel: &[u8]) -> bool {
+    if !kernel.starts_with(b"MZ") { return false; }
+    let pe = u32::from_le_bytes([kernel[60], kernel[61], kernel[62], kernel[63]]) as usize;
+    pe + 6 <= kernel.len() && &kernel[pe..pe + 6] == b"PE\0\0\x64\x86"
+}
+
+fn record(bytes: &mut [u8], pos: usize, name: &[u8], cluster: usize, size: usize) {
+    bytes[pos..pos + 11].copy_from_slice(name);
+    bytes[pos + 11] = if size == 0 { 0x10 } else { 0x20 };
+    for offset in [16usize, 18, 24] { word(bytes, pos + offset, 0x5c21); }
+    word(bytes, pos + 26, cluster);
+    long(bytes, pos + 28, size);
+}
+
+fn cluster(start: usize, unit: usize) -> usize {
+    assert!(start >= DATA && (start - DATA) % unit == 0);
+    2 + (start - DATA) / unit
+}
+
+fn chain(bytes: &mut [u8], unit: usize, start: usize, size: usize, tail: usize) {
+    let first = cluster(start, unit);
+    let end = first + (size + unit - 1) / unit;
+    assert!(size > 0 && end < 65527);
+    for current in first..end {
+        let offset = FAT + 2 * current;
+        assert!(bytes[offset] == 0 && bytes[offset + 1] == 0);
+        word(bytes, offset, if current + 1 == end { tail } else { current + 1 });
+    }
+}
+
+// Commands come from the same two declarations used by the BIOS. Each
+// slot gets a zero-terminated UTF-16 command for the Linux EFI stub.
+fn options(bytes: &mut [u8], command: &[u8], file: &[u8]) {
+    let mut offset = 0usize;
+    for source in [command, &b" initrd=\\"[..], file] {
+        for byte in source {
+            if *byte == 0 { break; }
+            assert!(*byte >= 32 && *byte < 127);
+            bytes[offset] = *byte;
+            offset += 2;
+        }
+    }
+    assert!(offset < bytes.len());
+}
+
+pub fn volume(app: &[u8], loader: &[u8], kernel: usize, split: usize, sizes: [usize; 3], cd: bool) -> Vec<u8> {
+    let body = kernel - split;
+    let mut length = PREFIX + CHUNK;
+    for size in [body, sizes[0], sizes[1], sizes[2]] { length += (size + CHUNK - 1) / CHUNK * CHUNK; }
+    let sectors = length / 512;
+    let mut unit = 512usize;
+    while (length - DATA) / unit >= 65520 { unit *= 2; }
+    assert!((length - DATA) / unit >= 4085 && split % unit == 0 && CHUNK % unit == 0);
+    let mut bytes = vec![0u8; PREFIX];
+    bytes[..11].copy_from_slice(b"\xeb\x3c\x90VALVALIA");
+    word(&mut bytes, 11, 512);
+    bytes[13] = (unit / 512) as u8;
+    word(&mut bytes, 14, FAT / 512);
+    bytes[16] = 2;
+    word(&mut bytes, 17, 256);
+    if sectors <= 65535 { word(&mut bytes, 19, sectors); }
+    else { long(&mut bytes, 32, sectors); }
+    bytes[21] = 0xf8;
+    word(&mut bytes, 22, TABLE / 512);
+    word(&mut bytes, 24, 63);
+    word(&mut bytes, 26, 255);
+    if !cd { long(&mut bytes, 28, 4); }
+    bytes[36] = 0x80;
+    bytes[38] = 0x29;
+    bytes[39..62].copy_from_slice(b"VVALNO NAME    FAT16   ");
+    bytes[62..64].copy_from_slice(b"\xcd\x18");
+    word(&mut bytes, 510, 0xaa55);
+    word(&mut bytes, FAT, 0xfff8);
+    word(&mut bytes, FAT + 2, 0xffff);
+
+    record(&mut bytes, ROOT, b"EFI        ", 2, 0);
+    record(&mut bytes, DATA, b".          ", 2, 0);
+    record(&mut bytes, DATA + 32, b"..         ", 0, 0);
+    record(&mut bytes, DATA + 64, b"BOOT       ", 3, 0);
+    record(&mut bytes, DATA + unit, b".          ", 3, 0);
+    record(&mut bytes, DATA + unit + 32, b"..         ", 2, 0);
+    record(&mut bytes, DATA + unit + 64, b"BOOTX64 EFI", 4, app.len());
+    chain(&mut bytes, unit, DATA, unit, 0xffff);
+    chain(&mut bytes, unit, DATA + unit, unit, 0xffff);
+    let start = DATA + 2 * unit;
+    chain(&mut bytes, unit, start, app.len(), 0xffff);
+    bytes[start..start + app.len()].copy_from_slice(app);
+    let tag = app.windows(8).position(|window| window == b"VVA EFI1").unwrap();
+    assert!(app[tag + 8..tag + 8 + 3072] == [0u8; 3072]);
+    let commands = start + tag + 8;
+    let current = &loader[1760..2048];
+    options(&mut bytes[commands..commands + 1024], current, b"FIRST.CPI");
+    if sizes[1] > 0 {
+        options(&mut bytes[commands + 1024..commands + 2048], current, b"UPGRADE.CPI");
+        let saved = if sizes[2] > 0 { &b"SAVED.CPI"[..] } else { &b"FIRST.CPI"[..] };
+        options(&mut bytes[commands + 2048..commands + 3072], &loader[128..416], saved);
+    }
+
+    // Follow the setup code with the protected-mode body, skipping
+    // the padding the BIOS needs for its first 32 KiB read.
+    record(&mut bytes, ROOT + 32, b"LINUX   EFI", cluster(PREFIX, unit), kernel);
+    chain(&mut bytes, unit, PREFIX, split, cluster(PREFIX + CHUNK, unit));
+    chain(&mut bytes, unit, PREFIX + CHUNK, body, 0xffff);
+    let mut at = PREFIX + CHUNK + (body + CHUNK - 1) / CHUNK * CHUNK;
+    let names = [b"FIRST   CPI", b"UPGRADE CPI", b"SAVED   CPI"];
+    for i in 0usize..3 {
+        if sizes[i] == 0 { continue; }
+        record(&mut bytes, ROOT + (i + 2) * 32, names[i], cluster(at, unit), sizes[i]);
+        chain(&mut bytes, unit, at, sizes[i], 0xffff);
+        at += (sizes[i] + CHUNK - 1) / CHUNK * CHUNK;
+    }
+    assert_eq!(at, length);
+    let mirror = bytes[FAT..FAT + TABLE].to_vec();
+    bytes[FAT + TABLE..ROOT].copy_from_slice(&mirror);
+    bytes
+}
+
+// The volume starts at LBA 4, immediately after the BIOS loader.
+pub fn partition(entry: &mut [u8], length: usize) {
+    assert_eq!(entry.len(), 16usize);
+    assert!(length > PREFIX + 2048 && length % 512 == 0);
+    entry[..8].copy_from_slice(&[0u8, 0, 5, 0, 0xef, 254, 255, 255]);
+    long(entry, 8, 4);
+    long(entry, 12, length / 512 - 4);
+}

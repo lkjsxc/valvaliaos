@@ -8,3 +8,4 @@
 /desktop/run-installed linguist-detectable=false
 /desktop/*.sh linguist-detectable=false
 /src/launch.s linguist-detectable=false
+/src/efi.s linguist-detectable=false

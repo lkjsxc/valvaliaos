@@ -1,5 +1,5 @@
 // Build the nested disk image, installer initramfs and no-emulation boot CD.
-// The same BIOS code loads each. Only the block geometry and payload differ.
+// Both BIOS and EFI load each system from the same kernel and archives.
 mod selection;
 mod previous;
 mod system;
@@ -8,6 +8,7 @@ mod pack;
 mod iso;
 
 mod boot;
+mod efi;
 use boot::boot_image;
 
 fn read(files: &mut ReadDirectory, name: &str) -> Vec<u8> {
@@ -27,19 +28,22 @@ pub fn main(mut files: ReadDirectory, mut out: Stdout) {
     let saved = previous::select(system::defaults()).command(&previous::install(system::media_defaults()).boot);
     assert!(saved.len() < 288 && loader[128..416] == [0u8; 288]);
     loader[128..128 + saved.len()].copy_from_slice(saved.as_bytes());
+    let app = read(&mut files, "efi");
     let kernel = read(&mut files, "kernel");
     let previous = read(&mut files, "previous");
     let upgrade = read(&mut files, "upgrade");
     let fallback = read(&mut files, "saved");
     let third = if fallback == previous { &b""[..] } else { fallback.as_slice() };
-    let disk = boot_image(&loader, &kernel, &previous, &upgrade, third, false);
-    assert!(disk.len() <= plan.disk.data * 512);
+    let mut disk = boot_image(&loader, &app, &kernel, &previous, &upgrade, third, false);
+    let length = disk.len();
+    assert!(length <= plan.disk.data * 512);
+    if efi::supported(&kernel) { efi::partition(&mut disk[446..462], length); }
     let notice = read(&mut files, "NOTICE");
     let installer = pack::installer(&read(&mut files, "installer"), &disk, &notice);
     loader[1760..2048].copy_from_slice(&[0u8; 288]);
     loader[128..416].copy_from_slice(&[0u8; 288]);
     let install = plan.boot.command();
     loader[1760..1760 + install.len()].copy_from_slice(install.as_bytes());
-    let boot = boot_image(&loader, &kernel, &installer, b"", b"", true);
-    iso::write(&mut out, &boot, &notice);
+    let boot = boot_image(&loader, &app, &kernel, &installer, b"", b"", true);
+    iso::write(&mut out, &boot, &notice, efi::supported(&kernel));
 }

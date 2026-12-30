@@ -32,6 +32,8 @@ out=$(realpath -e -- "$2")
 work=$(mktemp -d "$out/build.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 "$compiler" run src/desktop_selection.vva --engine interpreter --grant out > "$out/selection.vva"
+as --64 -o "$work/efi.o" src/efi.s
+ld -m i386pep --subsystem 10 --image-base 0x10000000 --no-insert-timestamp -s -e start -o "$work/efi" "$work/efi.o"
 as --32 -o "$work/bios.o" src/bios.s
 ld -m elf_i386 -Ttext 0x7c00 --oformat binary -o "$work/loader" "$work/bios.o"
 "$compiler" build src/desktop_install.vva -o "$work/installer"

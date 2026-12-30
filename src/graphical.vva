@@ -1,5 +1,5 @@
-// The desktop installer has its own media layout. Its two partitions
-// follow the boot region. Sector counts are for 512-byte sectors.
+// The desktop installer puts the EFI system partition inside the boot
+// region. The /usr and home partitions follow. Sectors are 512 bytes.
 pub struct Desktop {
     pub bootloader: &'static str,
     pub installer: &'static str,

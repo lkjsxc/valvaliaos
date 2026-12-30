@@ -3,6 +3,7 @@ mod system;
 mod profile;
 mod graphical;
 mod boot;
+mod efi;
 mod pack;
 mod iso;
 use std::sha256::hex_digest;
@@ -31,11 +32,15 @@ pub fn main(mut files: ReadDirectory, mut out: Stdout) {
     if trace.as_slice() == b"yes" { line.push_str(" valvalia.trace=1"); }
     else { assert!(trace.as_slice() == b"no"); }
     command(&mut loader, &line);
+    let app = read(&mut files, "efi");
     let kernel = read(&mut files, "kernel");
+    assert!(efi::supported(&kernel));
     let init = read(&mut files, "initramfs");
     assert!(kernel.len() + init.len() <= 124 * 1024 * 1024 && !init.is_empty());
-    let mut disk = boot::boot_image(&loader, &kernel, &init, b"", b"", false);
+    let mut disk = boot::boot_image(&loader, &app, &kernel, &init, b"", b"", false);
     disk[446..510].copy_from_slice(&desktop.partitions());
+    let length = disk.len();
+    efi::partition(&mut disk[478..494], length);
     // Store both lengths and one SHA-256 per chunk in the small installer.
     let mut index = b"VVADISK1".to_vec();
     index.extend_from_slice(&(disk.len() as u32).to_le_bytes());
@@ -75,8 +80,8 @@ pub fn main(mut files: ReadDirectory, mut out: Stdout) {
             let program = read(&mut files, "installer");
             let archive = pack::install_archive(&program, &index, &notice, true);
             let linux = read(&mut files, "installer-kernel");
-            let cd = boot::boot_image(&loader, &linux, &archive, b"", b"", true);
-            iso::prefix(&mut out, &cd, &notice, disk.len(), size);
+            let cd = boot::boot_image(&loader, &app, &linux, &archive, b"", b"", true);
+            iso::prefix(&mut out, &cd, &notice, disk.len(), size, efi::supported(&linux));
             out.write(&disk);
         } else { assert_eq!(size, expected); }
     }

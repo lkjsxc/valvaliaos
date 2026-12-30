@@ -1,6 +1,6 @@
 // Decode newc, the boot catalog, the disk payload and the installer
 // independently of the valvalia programs which assemble them.
-use crate::{plans::Selection, read, write, Rig};
+use crate::{esp, plans::Selection, read, write, Rig};
 use std::sha256::hex_digest;
 
 fn field(data: &[u8], index: usize) -> usize {
@@ -88,7 +88,8 @@ pub fn fits(rig: &mut Rig, name: &str, first: usize, second: usize, third: usize
     assert_eq!(kernel.read(&mut header).unwrap(), 512usize);
     let split = if header[497] == 0 { 2560usize } else { (header[497] as usize + 1) * 512 };
     let size = kernel.seek(0, 2).unwrap();
-    let used = 2048 + rounded(split) + rounded(size - split);
+    let overhead = if esp::stub(&header) { 384 * 1024usize } else { 0 };
+    let used = 2048 + overhead + rounded(split) + rounded(size - split);
     let space = (63488usize * 512).saturating_sub(used);
     if first <= space && second <= space && third <= space &&
        rounded(first) + rounded(second) + rounded(third) <= space {
@@ -103,21 +104,29 @@ pub fn fits(rig: &mut Rig, name: &str, first: usize, second: usize, third: usize
     false
 }
 
-fn payload(mut loader: Vec<u8>, kernel: &[u8], original: &[u8], upgrade: &[u8], saved: &[u8]) -> Vec<u8> {
+fn payload(mut loader: Vec<u8>, kernel: &[u8], original: &[u8], upgrade: &[u8], saved: &[u8],
+           prefix: &[u8]) -> Vec<u8> {
     let saved = if original == saved { &saved[..0] } else { saved };
     let split = if kernel[497] == 0 { 2560usize } else { (kernel[497] as usize + 1) * 512 };
     let chunks = (kernel.len() - split + 32767) / 32768;
     assert_eq!(loader.len(), 2048usize);
     loader[440..442].copy_from_slice(&64u16.to_le_bytes());
     let mut offset = 1024usize;
-    for value in [4usize, chunks, original.len(), upgrade.len(), saved.len()] {
+    for value in [4usize + prefix.len() / 512, chunks, original.len(), upgrade.len(), saved.len()] {
         loader[offset..offset + 4].copy_from_slice(&(value as u32).to_le_bytes());
         offset += 4;
     }
+    loader.extend_from_slice(prefix);
     for bytes in [&kernel[..split], &kernel[split..], original, upgrade, saved] {
         loader.extend_from_slice(bytes);
         let padding = (32768 - bytes.len() % 32768) % 32768;
         loader.extend_from_slice(&[0u8; 32768][..padding]);
+    }
+    if !prefix.is_empty() {
+        let sectors = (loader.len() / 512 - 4) as u32;
+        loader[446..454].copy_from_slice(&[0u8, 0, 5, 0, 0xef, 254, 255, 255]);
+        loader[454..458].copy_from_slice(&4u32.to_le_bytes());
+        loader[458..462].copy_from_slice(&sectors.to_le_bytes());
     }
     loader
 }
@@ -130,7 +139,23 @@ fn number(bytes: &[u8], pos: usize) -> usize {
     word(bytes, pos) + 65536 * word(bytes, pos + 2)
 }
 
-fn iso(plan: &Selection, data: &[u8], kernel: &[u8], program: &[u8], expected: &[u8], notice: &[u8]) {
+fn image(data: &[u8]) -> Vec<u8> {
+    let start = number(data, 19 * 2048 + 40) * 2048;
+    let mut pos = number(data, start + 1024) * 2048 + (number(data, start + 1028) + 1) * 32768;
+    for _ in 0usize..8 {
+        let record = &data[pos..];
+        assert!(record.starts_with(b"070701"));
+        let n = field(record, 11);
+        let length = field(record, 6);
+        let body = (pos + 110 + n + 3) / 4 * 4;
+        if &record[110..110 + n] == b"image\0" { return data[body..body + length].to_vec(); }
+        pos = (body + length + 3) / 4 * 4;
+    }
+    panic!("missing disk image")
+}
+
+fn iso(plan: &Selection, data: &[u8], kernel: &[u8], program: &[u8], expected: &[u8], notice: &[u8],
+       app: &[u8]) {
     let block = 2048usize;
     let primary = &data[16 * block..17 * block];
     let boot = &data[17 * block..18 * block];
@@ -166,10 +191,22 @@ fn iso(plan: &Selection, data: &[u8], kernel: &[u8], program: &[u8], expected: &
     let setup = number(data, start + 1024) * block;
     let chunks = number(data, start + 1028);
     let size = number(data, start + 1032);
-    assert!(setup == start + block && number(data, start + 1036) == 0 && number(data, start + 1040) == 0);
+    let prefix = if esp::stub(kernel) { 384 * 1024usize } else { 0 };
+    let begin = block + prefix;
+    assert!(setup == start + begin && number(data, start + 1036) == 0 && number(data, start + 1040) == 0);
     assert!(data[start + 128..start + 416] == [0u8; 288]);
     let archive = setup + (chunks + 1) * 32768;
-    assert!(&data[setup..archive] == &expected[2048..2048 + archive - setup]);
+    assert!(&data[setup..archive] == &expected[begin..begin + archive - setup]);
+    if prefix > 0 {
+        assert!(&data[catalog + 64..catalog + 68] == b"\x91\xef\x01\0");
+        assert!(&data[catalog + 96..catalog + 98] == b"\x88\0");
+        let sectors = (data.len() - start - block) / 512;
+        assert_eq!(word(data, catalog + 102), if sectors <= 65535 { sectors } else { 0 });
+        assert_eq!(number(data, catalog + 104) * block, start + block);
+        esp::verify(&data[start..], kernel, app, &data[archive..archive + size], b"", b"");
+    } else {
+        assert_eq!(data[catalog + 64], 0u8);
+    }
     assert!(kernel.len() <= archive - setup);
     let mut install = [0u8; 288];
     let options = plan.command.split(" hostname=").next().unwrap().as_bytes();
@@ -194,6 +231,10 @@ pub fn build(rig: &mut Rig, plan: &Selection, fallback: &Selection, original: &[
     rig.run(&assembler, &["--32", "-o", "bios.o", &plan.assembly], 0);
     rig.run(&linker, &["-m", "elf_i386", "-Ttext", "0x7c00", "--oformat", "binary",
             "-o", "inputs/loader", "bios.o"], 0);
+    rig.run(&assembler, &["--64", "-o", "efi.o", "src/efi.s"], 0);
+    rig.run(&linker, &["-m", "i386pep", "--subsystem", "10", "--image-base", "0x10000000",
+            "--no-insert-timestamp", "-s", "-e", "start", "-o", "inputs/efi", "efi.o"], 0);
+    let app = read(&mut input, "efi");
     rig.compiler(&["build", &plan.installer, "-o", "inputs/installer"]);
     rig.compiler(&["build", "src/media.vva", "--grant", "files=inputs",
                    "--grant", "out", "-o", "media"]);
@@ -203,9 +244,15 @@ pub fn build(rig: &mut Rig, plan: &Selection, fallback: &Selection, original: &[
     loader[1760..1760 + plan.command.len()].copy_from_slice(plan.command.as_bytes());
     assert!(loader[128..416] == [0u8; 288]);
     loader[128..128 + fallback.command.len()].copy_from_slice(fallback.command.as_bytes());
-    let expected = payload(loader, &kernel, original, upgrade, saved);
+    let disk = image(&result.output);
+    let prefix = if esp::stub(&kernel) {
+        esp::verify(&disk, &kernel, &app, original, upgrade, saved);
+        &disk[2048..2048 + 384 * 1024]
+    } else { &disk[2048..2048] };
+    let expected = payload(loader, &kernel, original, upgrade, saved, prefix);
+    assert!(expected == disk);
     let program = read(&mut input, "installer");
-    iso(plan, &result.output, &kernel, &program, &expected, &notice);
+    iso(plan, &result.output, &kernel, &program, &expected, &notice, &app);
     let root = rig.args[0].as_bytes();
     assert!(!result.output.windows(root.len()).any(|part| part == root));
     write(&mut rig.work, "installer.iso", &result.output);

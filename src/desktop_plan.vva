@@ -52,7 +52,7 @@ pub fn main(mut out: Stdout, mut status: ExitStatus) {
     let area = |from: usize, to: usize, use_: &str| format!("{} MiB from {} MiB, {}", (to - from) / 2048, from / 2048, use_);
     table(&mut out, &[
         ("target disk".to_string(), format!("{}, {} MiB, must be blank", desktop.disk, desktop.sectors / 2048)),
-        ("start area".to_string(), area(0, desktop.usr, "boot loader, kernel and init")),
+        ("start area".to_string(), area(0, desktop.usr, "BIOS and UEFI loaders, kernel and init")),
         ("partition 1".to_string(), area(desktop.usr, desktop.home, "programs, read-only")),
         ("partition 2".to_string(), area(desktop.home, desktop.sectors, "reserved for the home, not used yet"))]);
     let boot = system::installation().boot;

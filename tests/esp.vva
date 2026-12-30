@@ -1,0 +1,92 @@
+// Decode the FAT volume as a firmware reader would. Follow actual file
+// chains, independently of where the media builder put their contents.
+fn word(v: &[u8], pos: usize) -> usize {
+    u16::from_le_bytes([v[pos], v[pos + 1]]) as usize
+}
+
+fn number(v: &[u8], pos: usize) -> usize {
+    word(v, pos) + (word(v, pos + 2) << 16)
+}
+
+pub fn stub(header: &[u8]) -> bool {
+    if !header.starts_with(b"MZ") { return false; }
+    let pe = number(header, 60);
+    pe + 6 <= header.len() && &header[pe..pe + 6] == b"PE\0\0\x64\x86"
+}
+
+fn entry(directory: &[u8], name: &[u8]) -> (usize, usize) {
+    for row in directory.chunks(32) {
+        if row[0] == 0 { break; }
+        if &row[..11] == name {
+            let size = number(row, 28);
+            assert_eq!(row[11], if size == 0 { 0x10u8 } else { 0x20u8 });
+            assert_eq!(word(row, 20), 0usize);
+            return (word(row, 26), size);
+        }
+    }
+    panic!("missing EFI file")
+}
+
+fn read(volume: &[u8], directory: &[u8], name: &[u8]) -> Vec<u8> {
+    let (mut cluster, size) = entry(directory, name);
+    let unit = volume[13] as usize * 512;
+    let table = word(volume, 14) * 512;
+    let start = table + word(volume, 22) * 1024 + word(volume, 17) * 32;
+    let mut left = if size == 0 { unit } else { size };
+    assert!(left < volume.len());
+    let mut data = Vec::new();
+    while left > 0 {
+        assert!(cluster >= 2 && cluster < 0xfff0);
+        let pos = start + (cluster - 2) * unit;
+        let count = left.min(unit);
+        data.extend_from_slice(&volume[pos..pos + count]);
+        left -= count;
+        cluster = word(volume, table + 2 * cluster);
+    }
+    assert_eq!(cluster, 0xffffusize);
+    data
+}
+
+fn command(output: &mut [u8], line: &[u8], file: &[u8]) {
+    let n = line.iter().position(|byte| *byte == 0).unwrap();
+    let mut ascii = line[..n].to_vec();
+    ascii.extend_from_slice(b" initrd=\\");
+    ascii.extend_from_slice(file);
+    for (i, byte) in ascii.iter().enumerate() { output[2 * i] = *byte; }
+}
+
+pub fn verify(image: &[u8], kernel: &[u8], app: &[u8], first: &[u8], upgrade: &[u8], saved: &[u8]) {
+    let cd = upgrade.is_empty();
+    let v = &image[2048..];
+    let sectors = word(v, 19) + number(v, 32);
+    assert!(sectors * 512 == v.len() && word(v, 11) == 512 && word(v, 510) == 0xaa55);
+    assert_eq!(number(v, 28), if cd { 0usize } else { 4usize });
+    assert!(v[16] == 2 && &v[54..62] == b"FAT16   " && v[13] > 0);
+    let fat = word(v, 14) * 512;
+    let len = word(v, 22) * 512;
+    let root = fat + 2 * len;
+    let data = root + 32 * word(v, 17);
+    let clusters = (v.len() - data) / (512 * v[13] as usize);
+    assert!(clusters >= 4085 && clusters < 65525 && (clusters + 2) * 2 <= len);
+    assert!(v[fat..fat + len] == v[fat + len..root] && number(v, fat) == 0xfffffff8);
+    let directory = &v[root..data];
+    assert!(read(v, directory, b"LINUX   EFI").as_slice() == kernel);
+    assert!(read(v, directory, b"FIRST   CPI").as_slice() == first);
+    let efi = read(v, directory, b"EFI        ");
+    let boot = read(v, &efi, b"BOOT       ");
+    let loader = read(v, &boot, b"BOOTX64 EFI");
+    assert!(stub(&loader) && word(&loader, number(&loader, 60) + 24 + 68) == 10);
+    let mut expected = app.to_vec();
+    let start = expected.windows(8).position(|bytes| bytes == b"VVA EFI1").unwrap() + 8;
+    command(&mut expected[start..start + 1024], &image[1760..2048], b"FIRST.CPI");
+    if !cd {
+        assert!(read(v, directory, b"UPGRADE CPI").as_slice() == upgrade);
+        command(&mut expected[start + 1024..start + 2048], &image[1760..2048], b"UPGRADE.CPI");
+        let file = if first == saved { &b"FIRST.CPI"[..] } else {
+            assert!(read(v, directory, b"SAVED   CPI").as_slice() == saved);
+            &b"SAVED.CPI"[..]
+        };
+        command(&mut expected[start + 2048..start + 3072], &image[128..416], file);
+    }
+    assert!(loader == expected);
+}

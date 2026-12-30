@@ -1,4 +1,5 @@
 use crate::iso;
+use crate::efi;
 
 const CHUNK: usize = 32768;
 const INITRD: usize = 0x8000000;
@@ -11,7 +12,7 @@ fn append(bytes: &mut Vec<u8>, payload: &[u8]) {
     bytes.extend_from_slice(&[0u8; CHUNK][..padding]);
 }
 
-pub fn boot_image(loader: &[u8], kernel: &[u8], first: &[u8], second: &[u8], third: &[u8], cd: bool) -> Vec<u8> {
+pub fn boot_image(loader: &[u8], app: &[u8], kernel: &[u8], first: &[u8], second: &[u8], third: &[u8], cd: bool) -> Vec<u8> {
     assert_eq!(loader.len(), 2048usize);
     assert!(kernel.len() >= 1024 && &kernel[514..518] == b"HdrS");
     let version = u16::from_le_bytes([kernel[518], kernel[519]]);
@@ -29,7 +30,11 @@ pub fn boot_image(loader: &[u8], kernel: &[u8], first: &[u8], second: &[u8], thi
 
     let mut bytes = loader.to_vec();
     let blocks = if cd { 16u16 } else { 64u16 };
-    let start = if cd { iso::BOOT + 1 } else { 4usize };
+    if efi::supported(kernel) {
+        let sizes = [first.len(), second.len(), third.len()];
+        bytes.extend_from_slice(&efi::volume(app, loader, kernel.len(), split, sizes, cd));
+    }
+    let start = if cd { iso::BOOT + bytes.len() / 2048 } else { bytes.len() / 512 };
     bytes[440..442].copy_from_slice(&blocks.to_le_bytes());
     let mut pos = 1024usize;
     for value in [start, count, first.len(), second.len(), third.len()] {

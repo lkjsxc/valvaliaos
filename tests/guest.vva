@@ -29,6 +29,14 @@ fn read_until(world: &mut World, pipe: &mut File, out: &mut Stdout, deadline: us
 pub fn boot(rig: &mut Rig, disk: &str, iso: bool, steps: &[(String, &str)], end: &str, cut: bool) {
     let timeout = rig.args[4].parse::<usize>().unwrap();
     let program = rig.world.open_executable(&rig.args[7]).unwrap();
+    let slot = if iso { 1u8 } else {
+        // Read before starting the guest. An upgrade may change the selector.
+        let mut file = rig.work.open(disk).unwrap();
+        let mut sector = [0u8; 512];
+        assert_eq!(file.seek(512, 0).unwrap(), 512usize);
+        assert_eq!(file.read(&mut sector).unwrap(), 512usize);
+        sector[0]
+    };
     // A configured QEMU may be a launcher script with resources relative
     // to the checkout. Exec it in place so we keep its PID for both cuts.
     let work = rig.args[8].replace(",", ",,");
@@ -84,6 +92,14 @@ pub fn boot(rig: &mut Rig, disk: &str, iso: bool, steps: &[(String, &str)], end:
     // Kernel messages may appear between complete lines of the boot report.
     let mut offset = 0usize;
     let mut begin = None;
+    // OVMF runs our EFI application before the Linux stub. A successful
+    // handoff must name the expected slot. SeaBIOS writes no such line.
+    let efi = format!("valvalia: UEFI slot {}\n", slot);
+    if let Some(pos) = log.windows(efi.len()).position(|part| part == efi.as_bytes()) {
+        assert!(!log[..pos].windows(9).any(|part| part == b"valvalia:"));
+        begin = Some(pos);
+        offset = pos + efi.len();
+    }
     for line in prefix.lines() {
         let wanted = format!("{}\n", line);
         let index = log[offset..].windows(wanted.len()).position(|part| part == wanted.as_bytes());

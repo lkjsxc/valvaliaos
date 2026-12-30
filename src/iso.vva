@@ -49,12 +49,12 @@ fn primary(blocks: usize) -> [u8; BLOCK] {
     p
 }
 
-pub fn write(out: &mut Stdout, boot: &[u8], notice: &[u8]) {
-    prefix(out, boot, notice, 0, 0);
+pub fn write(out: &mut Stdout, boot: &[u8], notice: &[u8], efi: bool) {
+    prefix(out, boot, notice, 0, 0, efi);
 }
 
 // Extra extents follow the boot file, outside the installer initramfs.
-pub fn prefix(out: &mut Stdout, boot: &[u8], notice: &[u8], disk: usize, usr: usize) {
+pub fn prefix(out: &mut Stdout, boot: &[u8], notice: &[u8], disk: usize, usr: usize, efi: bool) {
     assert!(boot.len() % BLOCK == 0 && notice.len() <= BLOCK);
     assert!(disk % BLOCK == 0 && usr % BLOCK == 0);
     assert!((disk == 0) == (usr == 0));
@@ -77,6 +77,15 @@ pub fn prefix(out: &mut Stdout, boot: &[u8], notice: &[u8], disk: usize, usr: us
     catalog[32] = 0x88;
     catalog[38] = 4;
     catalog[40] = BOOT as u8;
+    if efi {
+        // Final El Torito section, platform EFI, one no-emulation entry.
+        // A zero sector count denotes the rest of the CD for large images.
+        catalog[64..68].copy_from_slice(&[0x91u8, 0xef, 1, 0]);
+        catalog[96] = 0x88;
+        let sectors = (boot.len() - BLOCK) / 512;
+        if sectors <= 65535 { catalog[102..104].copy_from_slice(&(sectors as u16).to_le_bytes()); }
+        catalog[104] = (BOOT + 1) as u8;
+    }
     out.write(&catalog);
 
     let mut little = [0u8; BLOCK];

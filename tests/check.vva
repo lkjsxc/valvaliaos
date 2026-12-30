@@ -5,6 +5,7 @@ mod recovery;
 mod verify_store;
 mod verify_history;
 mod archive;
+mod esp;
 mod plans;
 
 use std::sha256::hex_digest;
