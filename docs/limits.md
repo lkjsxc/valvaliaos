@@ -29,7 +29,8 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Graphical session | A [separate image](desktop.html) with borrowed packages starts a KDE Plasma desktop. A virtual keyboard opens its launcher and starts a calculator. |
 | Desktop sound and files | On the installed desktop, a PipeWire test tone reached both channels of the virtual sound card. The document portal shared a test file. [All four settings](installed.html#what-was-tested) passed. |
 | Desktop settings | We started one disk with the [current settings, the previous settings and the current ones again](desktop-settings.html#try-the-previous-settings). The disk stayed the same. |
-| Installed desktop | The [Plasma installer](installed.html) refuses a disk that is not empty and stops at a damaged ISO. With QEMU set to `Nehalem`, all [20 starts](installed.html#what-was-tested) with sound and the portal passed. The earlier CPU setting passed 17 of 20. |
+| [Installer choice](desktop-settings.html#choose-in-the-installer) | We built the default ISO, the example ISO and one with both choices twice on the same host. Each pair matched byte for byte. |
+| Installed desktop | The [Plasma installer](installed.html) checks only the chosen files on the ISO. It refuses a disk that is not empty. With QEMU set to `Nehalem`, all [20 starts](installed.html#what-was-tested) with sound and the portal passed. The earlier CPU setting passed 17 of 20. |
 
 For a selection with other services or home files, the check boots two installations and
 reads back every declared file. The upgrade tests run only with the default services and home files. The prompt and boot settings may differ.

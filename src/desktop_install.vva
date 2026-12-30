@@ -22,6 +22,51 @@ fn load(input: &mut File, block: &mut [u8]) -> bool {
     true
 }
 
+struct Image {
+    disk: usize,
+    usr: usize,
+    offset: usize,
+    digests: usize,
+}
+
+// An ordinary CD ends in one boot image and one program file. A choice CD
+// has two such pairs in order, with both indexes inside the installer.
+fn images(index: &[u8], size: usize, layout: &graphical::Desktop) -> Result<Vec<Image>, &'static str> {
+    let menu = index.len() >= 8 && &index[..8] == b"VVAMENU1";
+    let mut pos = if menu { 8usize } else { 0usize };
+    let count = if menu { 2usize } else { 1usize };
+    let mut total = 0usize;
+    let mut parts = Vec::new();
+    for _ in 0usize..count {
+        if pos + 16 > index.len() || &index[pos..pos + 8] != b"VVADISK1" { return Err("image size"); }
+        let disk = number(index, pos + 8);
+        let usr = number(index, pos + 12);
+        if !layout.fits(disk, usr) || disk <= 2048 + efi::PREFIX { return Err("image size"); }
+        pos += 16;
+        parts.push(Image { disk, usr, offset: total, digests: pos });
+        pos += 64 * (graphical::records(disk) + graphical::records(usr));
+        total += disk + usr;
+    }
+    if pos != index.len() || size % 2048 != 0 || size <= total { return Err("image size"); }
+    for part in &mut parts { part.offset += size - total; }
+    Ok(parts)
+}
+
+fn choose(world: &mut World, out: &mut Stdout, count: usize) -> Result<usize, &'static str> {
+    if count == 1 {
+        out.write(b"valvalia: type install for the empty 2 GiB virtual disk\n");
+        if disk::confirm(world, b"install\n") { return Ok(0); }
+    } else {
+        out.write(b"valvalia: choose settings for the empty 2 GiB virtual disk\n");
+        out.write(b"valvalia: type install for src/selection.vva or example for examples/desktop.vva\n");
+        let mut first = [0u8; 1];
+        if world.stdin().read(&mut first).unwrap() != 1 { return Err("confirmation"); }
+        if first[0] == b'i' && disk::confirm(world, b"nstall\n") { return Ok(0); }
+        if first[0] == b'e' && disk::confirm(world, b"xample\n") { return Ok(1); }
+    }
+    Err("confirmation")
+}
+
 fn install(world: &mut World, out: &mut Stdout) -> Result<(), &'static str> {
     let layout = graphical::desktop();
     layout.validate();
@@ -31,19 +76,12 @@ fn install(world: &mut World, out: &mut Stdout) -> Result<(), &'static str> {
     let mut root = world.directory("/").unwrap();
     let mut image = root.open("image").map_err(|_| "missing image")?;
     let index = image.read_to_end().map_err(|_| "missing image")?;
-    if index.len() < 16 || &index[..8] != b"VVADISK1" { return Err("image size"); }
-    let disk_size = number(&index, 8);
-    let usr_size = number(&index, 12);
     let size = cd.seek(0, 2).map_err(|_| "image size")?;
-    if !layout.fits(disk_size, usr_size) || disk_size <= 2048 + efi::PREFIX ||
-       size % 2048 != 0 || size <= disk_size + usr_size ||
-       index.len() != 16 + 64 * (graphical::records(disk_size) + graphical::records(usr_size)) {
-        return Err("image size");
-    }
-    disk::seek(&mut cd, (size - disk_size - usr_size) / 512);
-
-    out.write(b"valvalia: type install for the empty 2 GiB virtual disk\n");
-    if !disk::confirm(world, b"install\n") { return Err("confirmation"); }
+    let parts = images(&index, size, &layout)?;
+    let choice = choose(world, out, parts.len())?;
+    let disk_size = parts[choice].disk;
+    let usr_size = parts[choice].usr;
+    disk::seek(&mut cd, parts[choice].offset / 512);
     out.write(b"valvalia: checking that the disk is empty\n");
     disk::seek(&mut input, 0);
     let mut block = vec![0u8; BLOCK];
@@ -61,7 +99,7 @@ fn install(world: &mut World, out: &mut Stdout) -> Result<(), &'static str> {
     let mut boot = [0u8; 512];
     let mut partitions = layout.partitions();
     efi::partition(&mut partitions[32..48], disk_size);
-    let mut pos = 16usize;
+    let mut pos = parts[choice].digests;
     for (sector, bytes) in [(0usize, disk_size), (layout.usr, usr_size)] {
         let start = if sector == 0 { 1usize } else { sector };
         disk::seek(&mut input, start);

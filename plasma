@@ -6,33 +6,43 @@ if [[ $(sha256sum < "$compiler" | cut -d' ' -f1) != 35610f67629d45ddb4c287f54d87
     echo 'Unexpected valvalia compiler' >&2
     exit 1
 fi
-source_dir=src
+source_root=.
 example=
+mode=single
 work=
 cleanup() {
     if [[ -n $example ]]; then rm -rf -- "$example"; fi
     if [[ -n $work ]]; then rm -rf -- "$work"; fi
 }
 trap cleanup EXIT
-if [[ ${1:-} == --example ]]; then
-    shift
+if [[ ${1:-} == --example || ${1:-} == --choose ]]; then
     mkdir -p target
     example=$(mktemp -d target/example.XXXXXXXX)
-    cp src/*.vva "$example/"
-    cp examples/desktop.vva "$example/selection.vva"
-    cp -R examples/desktop "$example/"
-    source_dir=$example
+    # Keep paths in previous.vva relative to src. The example has its own
+    # module directory so its desktop/bashrc cannot replace a saved file.
+    cp -R src "$example/"
+    rm -f -- "$example/src/selection.vva"
+    mkdir "$example/src/selection"
+    cp examples/desktop.vva "$example/src/selection/mod.vva"
+    cp -R examples/desktop "$example/src/selection/"
+    if [[ $1 == --example ]]; then source_root=$example; else mode=choose; fi
+    shift
 fi
 preview() {
-    "$compiler" run "$source_dir/desktop_plan.vva" --engine interpreter --grant out --grant status
+    if [[ $mode == choose ]]; then echo 'Type install for src/selection.vva'; fi
+    "$compiler" run "$source_root/src/desktop_plan.vva" --engine interpreter --grant out --grant status || return $?
+    if [[ $mode == choose ]]; then
+        printf '\nType example for examples/desktop.vva\n'
+        "$compiler" run "$example/src/desktop_plan.vva" --engine interpreter --grant out --grant status
+    fi
 }
 if [[ $# == 1 && $1 == --plan ]]; then
     preview
     exit 0
 fi
 if [[ $# != 2 || ( $1 != --iso && $1 != --trace ) || -z $2 ]]; then
-    printf '%s\n' 'Usage: ./plasma [--example] --plan' '       ./plasma [--example] --iso NEW_DIRECTORY' \
-        '       ./plasma [--example] --trace NEW_DIRECTORY' >&2
+    printf '%s\n' 'Usage: ./plasma [--example | --choose] --plan' '       ./plasma [--example | --choose] --iso NEW_DIRECTORY' \
+        '       ./plasma [--example | --choose] --trace NEW_DIRECTORY' >&2
     exit 1
 fi
 if [[ $1 == --trace ]]; then
@@ -50,20 +60,34 @@ mkdir -p target
 mkdir -- "$2"
 out=$(realpath -e -- "$2")
 work=$(mktemp -d "$out/build.XXXXXXXX")
-"$compiler" run "$source_dir/desktop_selection.vva" --engine interpreter --grant out > "$out/selection.vva"
 as --64 -o "$work/efi.o" src/efi.s
 ld -m i386pep --subsystem 10 --image-base 0x10000000 --no-insert-timestamp -s -e start -o "$work/efi" "$work/efi.o"
 as --32 -o "$work/bios.o" src/bios.s
 ld -m elf_i386 -Ttext 0x7c00 --oformat binary -o "$work/loader" "$work/bios.o"
-"$compiler" build "$source_dir/desktop_install.vva" -o "$work/installer"
-"$compiler" build "$source_dir/desktop_media.vva" --grant files=. --grant out -o "$work/media"
+# The compiler records source paths in the installer. Keep the temporary
+# directory name out of the ISO so repeated builds give the same bytes.
+(cd -- "$source_root" && "$compiler" build src/desktop_install.vva -o "$work/installer")
 cp NOTICE "$work/"
 cp -- "$kernel" "$work/installer-kernel"
 if [[ $1 == --trace ]]; then printf yes; else printf no; fi > "$work/trace"
-VALVALIA_COMPILER="$compiler" desktop/build "$out/desktop" "$out/selection.vva"
-for file in kernel initramfs usr.squashfs; do
-    ln -- "$out/desktop/$file" "$work/$file"
-done
+prepare() {
+    local source=$1 dest=$2 staging=$3 kind=$4 file
+    "$compiler" run "$source/desktop_selection.vva" --engine interpreter --grant out > "$dest/selection.vva"
+    "$compiler" build "$source/desktop_media.vva" --grant files=. --grant out -o "$staging/media"
+    VALVALIA_COMPILER="$compiler" desktop/build "$dest/desktop" "$dest/selection.vva"
+    for file in kernel initramfs usr.squashfs; do
+        ln -- "$dest/desktop/$file" "$staging/$file"
+    done
+    printf %s "$kind" > "$staging/mode"
+}
+prepare "$source_root/src" "$out" "$work" "$mode"
+if [[ $mode == choose ]]; then
+    mkdir "$out/example" "$work/example"
+    ln -- "$work/"{loader,efi,trace} "$work/example/"
+    prepare "$example/src" "$out/example" "$work/example" disk
+    (cd -- "$work/example" && ./media > ../example-disk)
+    ln -- "$work/example/usr.squashfs" "$work/example-usr"
+fi
 (cd -- "$work" && ./media > image)
 ln -- "$work/image" "$out/plasma.iso"
 echo "Wrote $2/plasma.iso"

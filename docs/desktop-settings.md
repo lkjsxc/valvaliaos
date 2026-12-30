@@ -22,12 +22,28 @@ After [preparing the installer kernel](installed.html#prepare-the-installer-kern
 
 [Install the ISO](installed.html#install-it) as usual. The example leaves
 `src/selection.vva` alone. To change its settings, edit `examples/desktop.vva` before building.
-The previous settings still come from `src/previous.vva`.
+The previous settings still come from `src/previous.vva`. In that file,
+`include_str!("desktop/bashrc")` reads `src/desktop/bashrc`. The example
+reads its own file under `examples/desktop`.
 
 Press **Ctrl+Alt+T** to open Bash. The prompt shows the current directory.
 Type `ll` for a long listing, `la` to include hidden files or `..` to go up a directory.
 Tab completion ignores case. The [three home files](https://github.com/lkjsxc/valvaliaos/tree/main/examples/desktop)
 also set `EDITOR` to `vi` and skip consecutive duplicates in the history.
+
+### Choose in the installer
+
+To put both choices on one ISO, use `--choose`. Start with a new output directory.
+
+```sh
+./plasma --choose --plan
+./plasma --choose --iso target/plasma-disk
+```
+
+The preview shows both choices in order. [Start the installer](installed.html#install-it).
+Type `install` for `src/selection.vva` or `example` for `examples/desktop.vva` and press Enter.
+The installer copies only the choice you make. Either choice keeps `src/previous.vva`
+as its previous settings.
 
 ## Change the desktop
 

@@ -1,4 +1,4 @@
-// Choose this selection with ./plasma --example.
+// Use ./plasma --example, or type example when installing an ISO built with --choose.
 // Press Ctrl+Space to switch between the US keyboard and Japanese.
 use crate::system::{System, Installation, Font, InputMethod, Login, Shell};
 use crate::profile::Seed;

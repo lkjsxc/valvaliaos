@@ -8,13 +8,16 @@ n=0
 finish() {
     local code=$?
     rm -rf -- "$work"
-    if (( code == 0 && n == 6 )); then result=complete; else result="failed exit=$code"; fi
-    echo "$n/6 example checks, $n results $result"
+    if (( code == 0 && n == 12 )); then result=complete; else result="failed exit=$code"; fi
+    echo "$n/12 example checks, $n results $result"
 }
 trap finish EXIT
 cp -R src examples plasma "$work/"
 example() {
     (cd -- "$work" && ./plasma --example "$@")
+}
+choose() {
+    (cd -- "$work" && ./plasma --choose "$@")
 }
 before() {
     (cd -- "$work" && sha256sum src/*.vva examples/desktop.vva examples/desktop/*)
@@ -35,15 +38,36 @@ for file in bashrc aliases inputrc; do
     grep -Eq "^[ ]+\\.$file +absent$" "$work/chosen"
 done
 (( n+=1 ))
+choose --plan > "$work/both"
+{
+    echo 'Type install for src/selection.vva'
+    cat "$work/default"
+    echo
+    echo 'Type example for examples/desktop.vva'
+    cat "$work/chosen"
+} | cmp - "$work/both"
+(( n+=1 ))
 mkdir "$work/occupied"
 for mode in --iso --trace; do
     if example "$mode" occupied > "$work/refused" 2>&1; then exit 1; fi
     grep -Fq 'already exists' "$work/refused"
+    if choose "$mode" occupied > "$work/refused" 2>&1; then exit 1; fi
+    grep -Fq 'already exists' "$work/refused"
 done
 [[ -z $(ls -A "$work/occupied") ]]
 (( n+=1 ))
+if choose --example --plan > "$work/refused" 2>&1; then exit 1; fi
+grep -Fq Usage "$work/refused"
+if example --choose --plan > "$work/refused" 2>&1; then exit 1; fi
+grep -Fq Usage "$work/refused"
+(( n+=1 ))
 before | cmp - "$work/before"
 "$work/plasma" --plan | cmp - "$work/default"
+[[ -z $(ls -A "$work/target") ]]
+(( n+=1 ))
+printf 'invalid\n' > "$work/src/selection.vva"
+if choose --plan > "$work/refused" 2>&1; then exit 1; fi
+example --plan | cmp - "$work/chosen"
 [[ -z $(ls -A "$work/target") ]]
 (( n+=1 ))
 cp "$work/examples/desktop.vva" "$work/src/selection.vva"
@@ -53,4 +77,32 @@ cp -R "$work/examples/desktop" "$work/src/"
 printf 'invalid\n' > "$work/examples/desktop.vva"
 if example --plan > "$work/refused" 2>&1; then exit 1; fi
 [[ -s $work/refused && -z $(ls -A "$work/target") ]]
+(( n+=1 ))
+if choose --plan > "$work/refused" 2>&1; then exit 1; fi
+"$work/plasma" --plan | cmp - "$work/chosen"
+[[ -z $(ls -A "$work/target") ]]
+(( n+=1 ))
+# Both files use the name desktop/bashrc, relative to different declarations.
+cp examples/desktop.vva "$work/examples/desktop.vva"
+cp src/selection.vva "$work/src/selection.vva"
+printf 'export EDITOR=ed\n' > "$work/src/desktop/bashrc"
+cat > "$work/src/previous.vva" <<'SAVED'
+use crate::system::{System, Installation};
+use crate::profile::Seed;
+pub fn select(mut defaults: System) -> System {
+    defaults.plasma.dotfiles = vec![Seed { name: ".saved", text: include_str!("desktop/bashrc") }];
+    defaults
+}
+pub fn install(defaults: Installation) -> Installation { defaults }
+SAVED
+choose --plan > "$work/restored"
+size=$(wc -c < "$work/src/desktop/bashrc")
+[[ $(grep -Ec "^  \\.saved +restore $size bytes$" "$work/restored") == 2 ]]
+size=$(wc -c < "$work/examples/desktop/bashrc")
+grep -Eq "^  \\.bashrc +$size bytes$" "$work/restored"
+(( n+=1 ))
+rm "$work/src/desktop/bashrc"
+if example --plan > "$work/refused" 2>&1; then exit 1; fi
+grep -Fq E_INCLUDE_MISSING "$work/refused"
+[[ -z $(ls -A "$work/target") ]]
 (( n+=1 ))

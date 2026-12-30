@@ -25,7 +25,7 @@ Use a **new virtual disk only**. Keep physical drives and existing disk images a
 - The packages for the [graphical session](desktop.html#what-you-need), and GNU binutils
 - `qemu-system-x86_64` with SeaBIOS or [OVMF](setup.html#use-uefi), a display window and 3 GiB of free memory for the guest
 - An internet connection for the first build
-- About 8 GiB of free disk space, including the source and build of the installer kernel
+- About 8 GiB of free disk space including the installer kernel build, or 10 GiB with `--choose`
 
 ## Prepare the installer kernel
 
@@ -45,6 +45,7 @@ with the one from Alpine Linux.
 ## Choose the settings
 
 To start with Bash shortcuts and Japanese input, [use the example](desktop-settings.html#use-the-example).
+To choose between your settings and the example when you install, [build one ISO with both](desktop-settings.html#choose-in-the-installer).
 
 The desktop reads some fields of [your selection](declaration.html) in `src/selection.vva`. This example sets the host name and the name of the user.
 
@@ -145,8 +146,8 @@ use the copies in `target/desktop`. At the end, the command prints the name of t
 Wrote target/plasma-disk/plasma.iso
 ```
 
-The ISO takes about 810 MiB. It contains the borrowed packages, which keep [their own licences](desktop.html#what-is-borrowed). Check them before
-you share it.
+The ISO takes about 810 MiB for one choice or 1.6 GiB with `--choose`. The packages keep
+[their own licences](desktop.html#what-is-borrowed). Check them before you share the ISO.
 
 ## Install it
 
@@ -164,10 +165,16 @@ disk=$(mktemp target/plasma.XXXXXXXX) && truncate -s 2G "$disk"
     -device scsi-cd,bus=scsi.0,scsi-id=1,drive=cd,bootindex=1
 ```
 
-Wait for this line, then type `install` and press Enter.
+With the regular ISO or `--example`, wait for this line, then type `install` and press Enter.
 
 ```text
 valvalia: type install for the empty 2 GiB virtual disk
+```
+
+With `--choose`, wait for the prompt below. Type `install` for your settings or `example` for the example and press Enter.
+
+```text
+valvalia: type install for src/selection.vva or example for examples/desktop.vva
 ```
 
 The installer reads the whole disk first and refuses it if any byte is not zero. Then it copies the system, compares every block with
@@ -242,7 +249,7 @@ If you close QEMU directly, it stops immediately and can interrupt a write.
 | No prompt from the installer | Check that the kernel was built with `examples/desktop.config`. |
 | `valvalia: refused disk size` | Create the disk with `truncate -s 2G`, as shown above. |
 | `valvalia: refused disk not empty` | Create a new disk. The installer did not change this one. |
-| `valvalia: refused confirmation` | Start the installer again and type exactly `install`. |
+| `valvalia: refused confirmation` | Start the installer again and type `install`, or `example` if the prompt offers it. |
 | `Close open files in /work` | Close any program using the work disk. In each terminal there, type `cd`, then try `poweroff` again. |
 | The panel disappears | Wait a minute for the Plasma shell to restart. If the panel does not come back, stop QEMU and start it again. |
 | The screen turns black while you use the desktop | This is normal for a short time when you lock the screen or log out. If it stays black, stop QEMU and start it again. |
@@ -255,12 +262,13 @@ downloaded packages. Delete them too if you no longer need them.
 
 ## What was tested
 
-The tests use QEMU 8.2.2 and the default selection. We also installed the example from [Choose the settings](#choose-the-settings) once,
-logged in as `casey` and reached the desktop.
+We use QEMU 8.2.2 with the default selection unless a test says otherwise.
+With the [custom user](#choose-the-settings), we logged in as `casey` and reached the desktop.
 
 | Subject | Test |
 |---|---|
-| Installer | It refuses a disk of the wrong size, a disk that is not empty and a wrong answer. It stops at a damaged ISO before the disk can start. |
+| Installer | It refuses a disk of the wrong size, a disk that is not empty and a wrong answer. If a file it copies is damaged, it stops before writing the boot sector. |
+| [Installer choice](desktop-settings.html#choose-in-the-installer) | We installed both choices with UEFI and SeaBIOS. Each disk matched the one made from its own ISO. We also started the example with its previous settings. |
 | Installed disk | After the installation, every byte of the disk is compared with the ISO or with zero. |
 | Without jq | We checked that the installed files left out jq and its two libraries. The desktop started with both UEFI and SeaBIOS. |
 | [Work disk](work.html#if-the-disk-fills-up) | When the user ran out of space, a write stopped partway through. The previous settings left the disk detached. We freed space, wrote another file and read both saved files after a restart. |
