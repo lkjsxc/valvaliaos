@@ -92,7 +92,7 @@ The disk has 65,536 sectors of 512 bytes, which is 32 MiB.
 | Sectors | Contents |
 |---|---|
 | 0 to 3 | Boot loader. Sector 1 selects the system to start. |
-| From 4 | Linux kernel, then the initramfs archives |
+| From 4 | EFI system partition with the kernel and initramfs archives. With a BIOS-only kernel, the kernel and archives start here without a partition. |
 | 63488 to 63498 | Records of the storage test in the current system, with their snapshot and replay entry |
 | 63504 to 63535 | Saved home edits of the current system |
 | 63552 to 63562 | Records of the previous system |
@@ -104,9 +104,10 @@ It writes the boot sector last. The builder writes the kernel options from your
 [selection](declaration.html#what-you-can-declare) into the boot loaders of the ISO and the disk.
 The declared [network](network.html) adds an address option to the disk only. Linux applies it before init starts.
 
-The [loader](https://github.com/lkjsxc/valvaliaos/blob/main/src/bios.s) is x86 assembly
-for BIOS. The other parts, including the
-[ISO writer](https://github.com/lkjsxc/valvaliaos/blob/main/src/iso.vva), are valvalia.
+The [BIOS](https://github.com/lkjsxc/valvaliaos/blob/main/src/bios.s) and
+[UEFI](https://github.com/lkjsxc/valvaliaos/blob/main/src/efi.s) loaders are x86 assembly.
+Both read the same kernel and archives. The [FAT16 file system](https://github.com/lkjsxc/valvaliaos/blob/main/src/efi.vva)
+and [ISO](https://github.com/lkjsxc/valvaliaos/blob/main/src/iso.vva) are built in valvalia.
 
 ## What init does at each start
 

@@ -23,7 +23,7 @@ Use a **new virtual disk only**. Never connect a physical drive or a disk image 
 
 - The [source and compiler](setup.html#get-the-source-and-compiler), with `VALVALIA_COMPILER` set
 - The packages for the [graphical session](desktop.html#what-you-need), and GNU binutils
-- `qemu-system-x86_64` with SeaBIOS and a display window, and 3 GiB of free memory for the guest
+- `qemu-system-x86_64` with SeaBIOS or [OVMF](setup.html#use-uefi), a display window and 3 GiB of free memory for the guest
 - An internet connection for the first build
 - About 8 GiB of free disk space, including the source and build of the installer kernel
 
@@ -97,7 +97,7 @@ Network
 
 Disk
   target disk  sda, 2048 MiB, must be blank
-  start area   128 MiB from 0 MiB, boot loader, kernel and init
+  start area   128 MiB from 0 MiB, BIOS and UEFI loaders, kernel and init
   partition 1  1536 MiB from 128 MiB, programs, read-only
   partition 2  384 MiB from 1664 MiB, reserved for the home, not used yet
 
@@ -262,7 +262,8 @@ desktop/check-installed target/installed-check "$disk"
 The test adds three service checks to the 29 desktop checks. We tried all four combinations of the two switches.
 Some programs still print warnings about real-time priority and registration with the desktop portal. We have not tested a sandboxed application.
 
-The tests do not cover audible sound, input methods for other languages, real hardware, UEFI or a power loss.
+With OVMF we booted the ISO, installed Plasma and started the disk. The same disk then started with SeaBIOS.
+The tests do not cover audible sound, input methods for other languages, real hardware or a power loss.
 
 ### Second login after Log Out
 

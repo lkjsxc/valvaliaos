@@ -18,7 +18,8 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Safe installation | The installer refuses a disk with a single nonzero byte. |
 | Service restart | Init replaces a stopped service once while the other one keeps running. Without a declared restart, a service that ends too early makes the start fail. |
 | Start order | Init starts the services in the declared order, with either one first. |
-| Upgrades | Version 1 recovers after [two interrupted upgrades](upgrades.html). It refuses a damaged replay record. |
+| Boot | QEMU starts the console and Plasma installers and their disks under both SeaBIOS and [OVMF](setup.html#use-uefi). |
+| Upgrades | Version 1 recovers after [two interrupted upgrades](upgrades.html). It refuses a damaged replay record. The extra [14 stops](upgrades.html#stop-before-each-write) all recovered with both SeaBIOS and OVMF. |
 | Home | Edits, restored defaults and the reset of a damaged home are checked after restarts. |
 | Previous system | A disk with a changed selection starts the previous system and [returns to the current one](rollback.html). Each keeps its own home. |
 | Saved builds | Old builds are removed without harming the others, and a [restored ISO](storage.html) is identical to the original. Damaged or missing data stops the cleanup. |
@@ -36,14 +37,12 @@ The host compares the whole disk with an independent expectation after each boot
 
 ## Where the tests stop
 
-- **Real hardware and UEFI.** Only BIOS boot in QEMU has been tested.
+- **Real hardware and Secure Boot.** Both firmware tests run in QEMU with Secure Boot off.
 - **Power loss.** The tests stop the QEMU process. They do not cut power or leave a
   sector half written.
 - **Interrupted home changes.** One interrupted change can make all saved edits unreadable.
 - **A system that does not reach its console.** You choose the previous system in the console, so a
   current system that stops earlier cannot be left that way.
-- **Failure at the start of an upgrade.** A stop before version 2 resets the version
-  selector is untested.
 - **Isolation of services.** Init decides about requests on its own pipes. The services run as separate Linux
   users, but the test does not show that Linux would stop a hostile program.
 - **Time zone and locale in programs.** The test compares the generated files. Whether a program follows them

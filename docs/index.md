@@ -60,12 +60,11 @@ To try the console system without building it, use the [ready-made ISO](release.
 - [Console commands](commands.html) lists all commands, editor commands and limits.
 - {: #read-the-declaration}[From description to disk](design.html) explains the declaration, the build, the
   disk layout and the start of the system.
-- {: #follow-the-two-interrupted-upgrades}[Interrupted upgrades](upgrades.html) follows two upgrades that are stopped halfway
-  and recovered.
+- {: #follow-the-two-interrupted-upgrades}[Interrupted upgrades](upgrades.html) follows recovery after QEMU stops during an upgrade.
 
 ## What is not covered
 
-ValvaliaOS is a test system. It has not been run on real hardware, with UEFI or
+ValvaliaOS is a test system. It has not been run on real hardware or
 through a power loss. It keeps one previous system and has no package system for other
 projects. The installed desktop is separate from the console system and keeps no files yet.
 [What is not proven](limits.html) lists what the tests show and where they stop.

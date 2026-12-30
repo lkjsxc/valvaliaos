@@ -6,7 +6,7 @@ description: Build the ISO, install it on a virtual disk and start the system
 # Install ValvaliaOS in QEMU
 
 Use a **disposable virtual disk only**. This installer writes a raw disk
-layout for QEMU with SeaBIOS. Keep physical drives and existing disk
+layout for QEMU with SeaBIOS or [OVMF](setup.html#use-uefi). Keep physical drives and existing disk
 images disconnected.
 
 This guide installs the console system. There is also a [ready-made ISO](release.html) with the default selection.
@@ -91,5 +91,5 @@ Press **Ctrl+A**, then **X** to stop the VM.
 
 The disk holds a boot loader, the kernel, version 1 and version 2 of the current system, the
 [previous system](rollback.html) and your saved files. [From description to disk](design.html#the-disk) shows the declaration and
-the position of each part. The test covers BIOS boot in QEMU only. See
+the position of each part. The tests cover BIOS and UEFI in QEMU. See
 [what is not proven](limits.html).

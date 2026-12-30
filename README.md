@@ -6,7 +6,7 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 7,843 lines of valvalia, 270 of x86 assembly, 796 of Bash and
+The source contains 8,283 lines of valvalia, 472 of x86 assembly, 798 of Bash and
 310 of shell script for the guest. The assembly and scripts are left out of GitHub's
 language chart, because the chart does not yet recognize valvalia.
 
@@ -109,8 +109,9 @@ executable each stop the build before any archive is written.
 The [media builder](src/media.vva) packs the Linux kernel and all
 archives into a disk image. It puts that image and the
 [installer](src/install.vva) in a new initramfs and writes an
-[ISO 9660 CD](src/iso.vva). The CD and disk share a small
-[BIOS loader](src/bios.s) written in x86 assembly.
+[ISO 9660 CD](src/iso.vva). The CD and disk use the same [BIOS loader](src/bios.s).
+With an x86-64 EFI kernel they also have a [UEFI loader](src/efi.s).
+Both loaders use the same kernel, archives and boot settings.
 
 The [valvalia test](tests/check.vva) independently checks the store,
 archives, ISO directory, boot catalog and disk contents. It boots the CD
@@ -162,15 +163,15 @@ version 1 before touching the records.
 - On a separate copy, version 1 refuses a damaged replay record and leaves
   the entire disk unchanged.
 
-The host compares the complete disk image after each boot. This covers
-two specific interruption points and a single new write. It does not
-test torn sectors, host power loss, concurrent writers or a failure
-before version 2 resets the selector.
+The host compares the complete disk image after each boot.
+`./check --power` also stops QEMU just before each of 14 disk writes
+during the upgrade. All 14 copies recovered under both SeaBIOS and OVMF.
+Host power loss, torn sectors and concurrent writers remain untested.
 
 ## Reproduce the test
 
 Use x86-64 Linux with Git, Bash, gzip, GNU binutils, GNU coreutils
-and `qemu-system-x86_64` with SeaBIOS and software emulation.
+and `qemu-system-x86_64` with SeaBIOS or [OVMF](https://lkjsxc.github.io/valvaliaos/setup.html#use-uefi) and software emulation.
 Supply a readable x86-64 Linux bzImage with initramfs, serial console,
 VirtIO PCI, VirtIO SCSI and SCSI disk support built in. The test uses QEMU 8.2.2 and Linux
 6.8.0-151-generic. See the [setup guide](https://lkjsxc.github.io/valvaliaos/setup.html).
@@ -206,5 +207,5 @@ override alone still runs the full default test.
 
 - Recipes for external packages
 - Return to more than one previous system, and arbitrary data migrations
-- UEFI or real hardware
+- Secure Boot or real hardware
 - A desktop and the console in one installation. [KDE Plasma](https://lkjsxc.github.io/valvaliaos/installed.html), borrowed from Alpine Linux, installs on its own virtual disk and keeps no files yet.

@@ -64,8 +64,27 @@ virtual machine. Version 2 pauses halfway and shows `v2 converted 2/4`. Stop QEM
 interrupt the upgrade, or type `y` and press Enter to finish it. The next start returns
 to version 1.
 
+## Stop before each write
+
+With the default services and home files, run the longer check.
+
+```sh
+./check --power
+```
+
+The host takes a fresh copy for each of the 14 writes in the upgrade. It asks QEMU
+to pause just before that write, confirms the pause, then kills QEMU.
+It compares the entire disk before and after recovery and reads the saved to-do list.
+
+The first stop leaves version 2 selected. The next boot retries the upgrade and
+version 1 later reads `1a1Z`. At the other 13 stops the next boot returns to
+version 1 and reads `1a0Z`. With SeaBIOS and again with [OVMF](setup.html#use-uefi) we saw
+
+```text
+Power check complete, 14/14 interrupted writes, 14/14 recoveries, 29/29 additional disk boots
+```
+
 ## What this does not show
 
-The two interruptions stop the QEMU process. They cover a single writer and one
-replay record. Host power loss, torn sectors and a failure before version 2
-resets the selector remain untested.
+These tests cover a single writer and one replay record. They do not cover a
+power cut on the host or a sector written only in part.
