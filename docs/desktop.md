@@ -122,9 +122,8 @@ desktop/check-plasma target/plasma
 desktop/check-wayland target/cage
 ```
 
-The Plasma image passed this test in three starts in a row. An earlier build of the image failed in one of two starts:
-the Plasma shell, which draws the panel and the launcher, crashed around the time the launcher opened and then restarted.
-We do not know the cause, so it may happen again.
+The start script uses QEMU’s `Nehalem` CPU to avoid a drawing problem that can restart the Plasma shell.
+We tested this setting once here and [20 times on the installed desktop](installed.html#what-was-tested).
 
 We also ran `desktop/run` once with each session on a virtual display. With Plasma, the panel was visible after 114
 seconds. The Meta key opened the launcher, KCalc showed 42, and Ctrl+Alt+Q closed the window. With Cage, the window

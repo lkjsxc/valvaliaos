@@ -15,7 +15,7 @@ ValvaliaOS console or a [previous system](rollback.html).
 **The installed desktop keeps no files yet.** The system uses the disk read-only. Everything you save or change in the desktop is
 lost when it stops.
 
-The Plasma shell crashed and restarted in 3 of our 20 starts. See [what was tested](#what-was-tested).
+For a second login, restart QEMU first. See [what happened after Log Out](#second-login-after-log-out).
 
 Use a **new virtual disk only**. Never connect a physical drive or a disk image that holds data.
 
@@ -208,7 +208,7 @@ for confirmation. The disk does not change, so the next start is the same as the
 | `valvalia: refused disk size` | Create the disk with `truncate -s 2G`, as shown above. |
 | `valvalia: refused disk not empty` | Create a new disk. The installer did not change this one. |
 | `valvalia: refused confirmation` | Start the installer again and type exactly `install`. |
-| The panel disappears | Wait a minute. The Plasma shell, which draws the panel, may have crashed. In our tests it restarted by itself. Then open the launcher again. If the panel does not come back, stop QEMU and start it again. |
+| The panel disappears | Wait a minute for the Plasma shell to restart. If the panel does not come back, stop QEMU and start it again. |
 | The screen turns black while you use the desktop | This is normal for a short time when you lock the screen or log out. If it stays black, stop QEMU and start it again. |
 | A line that begins with `valvalia: failed` | Create a new disk. If the line says that the image is damaged, also build the ISO again. |
 
@@ -229,12 +229,15 @@ logged in as `casey` and reached the desktop.
 | Desktop | The disk starts without the ISO. A virtual keyboard logs in as `author`, opens the launcher, starts KCalc and calculates 6 × 7. In a separate run, a mouse click on the 7 in KCalc entered a 7. |
 | Internet | In Konsole, `curl` reached a public page over HTTP and HTTPS. |
 | QEMU window | On a virtual display, Ctrl+Alt+Q stopped the guest at the desktop, and closing the window stopped it at the login. The disk file was unchanged after both. An enlarged window gave a desktop of 1024 × 768 pixels, which is the only larger size we tried. |
-| Second login | Not reliable. After Log Out, without a restart of QEMU, the desktop appeared again in three of three trials. KCalc then calculated 6 × 7 in two of them. [None of the three trials passed all the checks](#second-login-after-log-out). |
-| Repeated starts | We started the installed disk 20 times. KCalc showed 42 in all 20 starts. Only 17 passed all 29 checks. In the other 3, the Plasma shell crashed and restarted during the launcher test. We do not know the cause. |
+| Second login | [The old shell stayed in the process list](#second-login-after-log-out). |
+| Repeated starts | With the new CPU setting, all 20 starts passed all 29 checks. The shell kept the same process number from the first check until after the last capture. KCalc showed 42 every time. |
 
-In one of the 17 starts that passed, the test sent `kcalc`. The launcher showed `kcalcc` and still found KCalc.
+With the old QEMU CPU setting (`max`), 17 of 20 starts passed. In the other three the Plasma shell restarted when we used the launcher.
+In a separate test we saw a restart after signal 11. We also reproduced this signal in QEMU 8.2.2 with an AVX2 instruction that Qt uses to draw the last few
+pixels of a row. The start scripts now use `Nehalem`, so Qt avoids that instruction. We cannot tell whether all three restarts had the same cause.
 
-To run the desktop test yourself, build a test ISO in another new directory. It records more about the session on the serial port.
+To repeat the test, build a test ISO in a new directory. It records session details and signals 4, 6, 7, 8 and 11 on the serial port.
+A program can catch a signal and keep running. The test treats any of these signals as a failure.
 
 ```sh
 ./plasma --trace target/plasma-test
@@ -253,10 +256,6 @@ The tests do not cover audible sound, input methods for other languages, real ha
 
 ### Second login after Log Out
 
-In one trial, the Plasma shell crashed and restarted during the launcher test. KCalc did not open, and the last capture before the test
-stopped was completely black. We do not know the cause.
-
-In both trials where KCalc opened, the process list still showed two Plasma shells.
-One trial used the launcher. The other one started Konsole with Alt+F2 and KCalc from there. In that trial we also looked for
-programs from the first session. KCalc, which was open at Log Out, had ended, and so had the window manager. The old Plasma shell had
-ended too, but stayed in the process list as a zombie. We did not check every program.
+In the latest test, the second login opened the desktop and KCalc showed 42. All 27 checks of the process list still found
+two Plasma shells. The old shell had ended. Init, process 1, had yet to collect its exit status. The new shell kept running.
+Earlier, with the old CPU setting, one of three second logins also lost the panel before KCalc could start.

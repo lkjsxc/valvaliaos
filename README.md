@@ -6,8 +6,8 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 7,799 lines of valvalia, 270 of x86 assembly, 686 of Bash and
-213 of shell script for the guest. The assembly and scripts are left out of GitHub's
+The source contains 7,799 lines of valvalia, 270 of x86 assembly, 696 of Bash and
+244 of shell script for the guest. The assembly and scripts are left out of GitHub's
 language chart, because the chart does not yet recognize valvalia.
 
 [The declaration](src/system.vva) names two packages, two users and the
