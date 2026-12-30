@@ -3,6 +3,16 @@
 // same contents. Both copies of the padded kernel use one slice.
 const BOOT: usize = 24 * 2048;
 
+// Store the EFI volume header separately. Both firmware paths still
+// share the kernel slice, including the BIOS padding.
+fn setup(data: &[u8], size: usize) -> Option<()> {
+    if size == 2048 { return Some(()); }
+    if size != 2048 + 384 * 1024 || data.get(2048 + 54..2048 + 62)? != b"FAT16   " {
+        return None;
+    }
+    Some(())
+}
+
 fn little(data: &[u8], offset: usize) -> Option<usize> {
     let bytes = data.get(offset..offset + 4)?;
     Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize)
@@ -34,10 +44,12 @@ impl Cuts {
     }
 
     fn disk(&mut self, data: &[u8], offset: usize) -> Option<()> {
-        if little(data, 1024)? != 4 { return None; }
-        let mut pos = 2048 + (little(data, 1028)? + 1) * 32768;
+        let start = little(data, 1024)? * 512;
+        setup(data, start)?;
+        let mut pos = start + (little(data, 1028)? + 1) * 32768;
         if pos > data.len() { return None; }
         self.mark(offset + 2048)?;
+        self.mark(offset + start)?;
         self.mark(offset + pos)?;
         for i in 0usize..3 {
             let size = little(data, 1032 + i * 4)?;
@@ -83,10 +95,12 @@ impl Cuts {
 pub fn split(iso: &[u8]) -> Option<Vec<usize>> {
     let mut cuts = Cuts { ends: vec![0usize] };
     let start = little(iso, BOOT + 1024)? * 2048;
-    if start != BOOT + 2048 { return None; }
+    if start < BOOT { return None; }
+    setup(&iso[BOOT..], start - BOOT)?;
     let pos = start + (little(iso, BOOT + 1028)? + 1) * 32768;
     let size = little(iso, BOOT + 1032)?;
     let archive = iso.get(pos..pos + size)?;
+    cuts.mark(BOOT + 2048)?;
     cuts.mark(start)?;
     cuts.mark(pos)?;
     cuts.archive(archive, pos, true)?;
