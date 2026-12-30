@@ -9,3 +9,5 @@
 /desktop/*.sh linguist-detectable=false
 /src/launch.s linguist-detectable=false
 /src/efi.s linguist-detectable=false
+/examples/desktop/bashrc linguist-detectable=false
+/examples/desktop/aliases linguist-detectable=false

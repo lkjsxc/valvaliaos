@@ -44,6 +44,8 @@ with the one from Alpine Linux.
 
 ## Choose the settings
 
+To start with Bash shortcuts and Japanese input, [use the example](desktop-settings.html#use-the-example).
+
 The desktop reads some fields of [your selection](declaration.html) in `src/selection.vva`. This example sets the host name and the name of the user.
 
 ```rust

@@ -9,6 +9,26 @@ The [Plasma installer](installed.html) puts two sets of settings on the same dis
 Both use the same kernel, boot options and installed packages. The desktop reads
 the settings at startup. All changes you make in the running guest disappear when it stops.
 
+## Use the example
+
+The [desktop example](https://github.com/lkjsxc/valvaliaos/blob/main/examples/desktop.vva)
+starts Plasma automatically with Noto Sans, Hack and Japanese input.
+After [preparing the installer kernel](installed.html#prepare-the-installer-kernel), run these commands.
+
+```sh
+./plasma --example --plan
+./plasma --example --iso target/plasma-disk
+```
+
+[Install the ISO](installed.html#install-it) as usual. The example leaves
+`src/selection.vva` alone. To change its settings, edit `examples/desktop.vva` before building.
+The previous settings still come from `src/previous.vva`.
+
+Press **Ctrl+Alt+T** to open Bash. The prompt shows the current directory.
+Type `ll` for a long listing, `la` to include hidden files or `..` to go up a directory.
+Tab completion ignores case. The [three home files](https://github.com/lkjsxc/valvaliaos/tree/main/examples/desktop)
+also set `EDITOR` to `vi` and skip consecutive duplicates in the history.
+
 ## Change the desktop
 
 In `src/selection.vva`, replace the imports and `select` with this example. Keep `install`.

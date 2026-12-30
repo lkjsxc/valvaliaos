@@ -6,7 +6,7 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 8,671 lines of valvalia, 472 of x86 assembly, 941 of Bash and
+The source contains 8,691 lines of valvalia, 472 of x86 assembly, 1,024 of Bash and
 421 of shell script for the guest. The assembly and scripts are left out of GitHub's
 language chart, because the chart does not yet recognize valvalia.
 
@@ -21,6 +21,9 @@ to try the console system in QEMU, or [build your own](https://lkjsxc.github.io/
 Use a disposable 32 MiB virtual disk. The
 [guide](https://lkjsxc.github.io/valvaliaos/) also covers the console, every
 setting, the design and [what is not proven](https://lkjsxc.github.io/valvaliaos/limits.html).
+
+For KDE Plasma, [preview the desktop example](https://lkjsxc.github.io/valvaliaos/desktop-settings.html#use-the-example)
+with `./plasma --example --plan`. It includes Bash shortcuts and Japanese input.
 
 ## Declare a system
 
