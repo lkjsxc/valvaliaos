@@ -11,6 +11,10 @@ fn row(out: &mut Stdout, sign: &str, index: usize, text: &str) {
 }
 
 pub fn compare(out: &mut Stdout, home: &Home, name: &str, text: &str) {
+    if home.is_live(name) {
+        out.write(format!("{} comes from files.vva. Type show {} to print it.\n", name, name).as_bytes());
+        return;
+    }
     let seed = match home.original(name) {
         Some(seed) => seed,
         None => {
@@ -83,7 +87,7 @@ pub fn declare(out: &mut Stdout, home: &mut Home) {
     }
     for i in 0usize..home.names().len() {
         let name = home.names()[i].clone();
-        if shipped.iter().any(|seed| seed.name == name.as_str()) { continue; }
+        if home.is_live(&name) || shipped.iter().any(|seed| seed.name == name.as_str()) { continue; }
         let data = String::from_utf8(home.read(&name).unwrap().unwrap()).unwrap();
         extra.push(format!("            Seed {{ name: \"{}\", text: \"{}\" }},\n", name, quote(&data)));
     }

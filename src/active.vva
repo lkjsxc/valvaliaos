@@ -1,6 +1,7 @@
 // Local file readers run as the declared accounts. The existing /launch
 // checks effective UID, GID and supplementary groups before execve.
 use crate::evaluate;
+use crate::profile;
 use crate::generation::{Part, USERS, SERVICES, PROGRAMS, FILES};
 use crate::system::System;
 use crate::volume::{self, Volume};
@@ -98,11 +99,17 @@ pub struct Changes {
     pub stopped: usize,
 }
 
+pub fn destination(system: &System, name: &str) -> String {
+    if let Some(file) = name.strip_prefix("home/") {
+        format!("{}/{}", profile::path(system.writer.user), file)
+    } else { format!("etc/{}", name) }
+}
+
 impl Changes {
-    fn file(&mut self, dir: &mut Directory, name: &str, text: &str) -> Result<(), &'static str> {
+    fn file(&mut self, dir: &mut Directory, path: String, text: &str) -> Result<(), &'static str> {
         let pending = format!("next.{}", self.files.len());
         let mut file = dir.create_new(&pending).map_err(|_| STAGE)?;
-        self.files.push((format!("data/{}", pending), format!("etc/{}", name)));
+        self.files.push((format!("data/{}", pending), path));
         file.write_all(text.as_bytes()).map_err(|_| STAGE)
     }
 
@@ -110,13 +117,15 @@ impl Changes {
                current: &[Part], next: &[Part], running: &[Reader]) -> Result<(), &'static str> {
         let mut dir = world.directory("/data").map_err(|_| STAGE)?;
         if current[USERS].rows != next[USERS].rows {
-            self.file(&mut dir, "passwd", &passwd(system, &next[USERS]))?;
+            self.file(&mut dir, "etc/passwd".to_string(), &passwd(system, &next[USERS]))?;
         }
         for (name, body) in &next[FILES].rows {
-            if current[FILES].get(name) != Some(body.as_str()) { self.file(&mut dir, name, body)?; }
+            if current[FILES].get(name) != Some(body.as_str()) {
+                self.file(&mut dir, destination(system, name), body)?;
+            }
         }
         for (name, _) in &current[FILES].rows {
-            if next[FILES].get(name).is_none() { self.remove.push(format!("etc/{}", name)); }
+            if next[FILES].get(name).is_none() { self.remove.push(destination(system, name)); }
         }
         for (name, _) in &next[PROGRAMS].rows {
             if current[PROGRAMS].get(name).is_none() {

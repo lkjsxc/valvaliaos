@@ -1,100 +1,78 @@
 ---
 title: Time to apply a change
-description: Five changes on running ValvaliaOS and NixOS consoles in QEMU
+description: Change a user, two services, a program and files in a running virtual machine
 ---
 
 # Time to apply a change
 
-Start the clock just after saving an edit. Stop when the change takes
-effect. We compared `apply` on a [live ValvaliaOS disk](apply.html)
-with `nixos-rebuild switch` on NixOS 26.11.
+We saved a definition and timed the command that made it take effect.
+The tables give the middle time of three runs per system on the same host,
+devmain. Each run used a new copy of an installed disk. Percentages give the share of the NixOS time used for the same change.
+[Try the changes](apply.html) on a live ValvaliaOS console.
 
-## Time per change on devmain
+## One edit at a time
 
-Each figure is the middle time from three runs on fresh copies of the
-installed disks. The percentages show how much of the NixOS time each
-ValvaliaOS change took. Both ValvaliaOS columns use the same three NixOS runs.
+| Change | ValvaliaOS, pair | ValvaliaOS, variable | NixOS |
+| --- | ---: | ---: | ---: |
+| No edits | 2.53 ms (0.00174%) | 1.94 ms (0.00133%) | 146 s |
+| Add a service account | 20.6 ms (0.0101%) | 823 ms (0.405%) | 203 s |
+| Change the account of a running service | 17.9 ms (0.0112%) | 165 ms (0.103%) | 159 s |
+| Enable cached jq | 14.5 ms (0.00777%) | 177 ms (0.0946%) | 187 s |
+| Change one file in /etc | 10.2 ms (0.00760%) | 190 ms (0.141%) | 135 s |
+| Undo the file change | 6.68 ms (0.0119%) | 10.6 ms (0.0187%) | 56.3 s |
 
-| Change | ValvaliaOS example | ValvaliaOS with a variable | NixOS |
-|---|---:|---:|---:|
-| No edits | 1.93 ms (0.00132%) | 2.22 ms (0.00152%) | 146 s |
-| Add a service account | 35.8 ms (0.0176%) | 19.6 s (9.63%) | 203 s |
-| Change the account of a running service | 32.1 ms (0.0202%) | 16.5 s (10.3%) | 159 s |
-| Enable cached jq | 388 ms (0.208%) | 17.2 s (9.18%) | 187 s |
-| Change one file in /etc | 12.1 ms (0.00895%) | 17.5 s (13.0%) | 135 s |
-| Undo the file change | 7.36 ms (0.0131%) | 8.82 ms (0.0157%) | 56.3 s |
-
-Across the three runs of the ValvaliaOS example, adding a user took
-16.2 ms to 104 ms. Enabling jq took 211 ms to 513 ms.
-
-The [console example](apply.html#start-a-file-reader) uses a list of
-literal pairs. The console reads that form directly when it can reproduce
-the entire definition exactly. In the next column the same function puts
-the pair in a local variable. That calls the regular valvalia compiler.
-We skipped preview in both cases. Here is the user definition with a variable.
+A pair written out in full uses the short form shown in the guide. For the
+other ValvaliaOS column, we put each pair in a local variable. That asks
+the compiler to run a function. For example, the user definition becomes
 
 ```rust
 pub fn users() -> Vec<(&'static str, u32)> { let row: (&'static str, u32) = ("helper", 1200); vec![row] }
 ```
 
-In the first run, the console sent every changed definition to the
-compiler. It took 16.5 s to add a user, 15.2 s to switch the service account,
-14.5 s to enable jq, 14.1 s to edit the file and 6.43 ms to restore it.
-[Time by step](time-steps.html) shows three runs before and after the
-change and which part of the command took longest.
-[See the individual times and both clocks](https://github.com/lkjsxc/valvaliaos/blob/main/docs/assets/change-times.csv).
+We added `helper` with UID 1200, switched the running service from UID
+1001 to 1200, enabled jq, changed `/etc/mode.conf` and restored it. We
+checked the account, running process, program output and file, then
+started each disk again and checked the restored state.
 
-## Preview and reuse
+## A home file and a second service
 
-In one separate run with the user definition above, `apply --preview`
-took 22.7 s. It checked the change and left the account list alone.
-The following `apply` took 17.0 ms. After rollback and a restart, the
-console reused the saved result and applied the same edit in 11.9 ms.
-Both uses kept the reader running. The table above starts with fresh
-edits and includes the time to evaluate them.
+| Change | ValvaliaOS | NixOS |
+| --- | ---: | ---: |
+| No edits | 2.23 ms (0.00234%) | 95.3 s |
+| Change the home file | 22.0 ms (0.0218%) | 101 s |
+| Start a second service | 14.4 ms (0.0107%) | 134 s |
+| Stop the second service | 6.71 ms (0.00716%) | 93.7 s |
+| Apply five edits together | 21.7 ms (0.0138%) | 157 s |
+| Remove jq | 6.94 ms (0.00433%) | 160 s |
+| Restore jq | 43.9 ms (0.0887%) | 49.5 s |
 
-## What changed
+First we changed `/home/author/.style` from `auto` to `dark`. On NixOS,
+an activation script in the configuration wrote the file. Then we started
+and stopped a second service. One command applied the user, service,
+program and file changes above together with a change to `light`. Finally
+we disabled jq, restored the previous settings and checked them on restart.
 
-Both guests started with one reader running as `guest` and `mode=one`
-in `/etc/mode.conf`. Each step kept the earlier changes. The checks ran
-after each timed command.
+## How we measured
 
-1. Apply the same description to warm up.
-2. Add `helper`. Check UID 1200 and group `users`.
-3. Run the service as `helper`. Check for a new process using UID 1200.
-4. Enable `jq`. Give it JSON and check the result.
-5. Write `mode=two` to `/etc/mode.conf` and read it back.
-6. Use `--rollback` with each command. Check for `mode=one`, then restart
-   and check the file, user, service and program again.
+Both guests used QEMU 8.2.2 with software emulation, one Nehalem CPU,
+4096 MiB of memory and a 12 GiB raw disk on virtio SCSI with writeback caching.
+Both ran offline with the packages already present. ValvaliaOS used jq
+1.8.1 and NixOS 26.11.3996.02a9f7a576ed used jq 1.8.2. On ValvaliaOS
+the host clock started when we sent the command and stopped at its first
+result line. On NixOS we timed the interval between guest messages
+just before and after the switch. We excluded typing, preview, boot
+and the checks that followed.
 
-## What the clock includes
+We ran `apply` on ValvaliaOS and `nixos-rebuild switch` on NixOS 26.11.
+To restore the previous settings we added `--rollback` to each command.
+We used the same three NixOS results for both ValvaliaOS columns in the
+first table. The second table uses a separate set of three runs.
+See the [measurements for each run](https://github.com/lkjsxc/valvaliaos/blob/main/docs/assets/live-changes.csv), which
+also include the time measured by each guest.
 
-The host timed the command over the serial console. For ValvaliaOS it
-started on sending `apply` and stopped on the first result line. NixOS
-printed markers just before and after the switch. The time printed by
-`apply` itself leaves out console traffic. The table leaves out typing,
-installation, downloads, startup and the checks after each change.
-
-QEMU 8.2.2 used software emulation, one Nehalem CPU, 4 GiB of RAM and a
-12 GiB raw disk on virtio SCSI with writeback caching for each guest.
-Neither had a network connection. The packages were already on disk.
-ValvaliaOS used jq 1.8.1 and NixOS 26.11.3996.02a9f7a576ed used jq 1.8.2.
-
-In an earlier NixOS run, remote cache lookups failed and the program
-change stopped because some jq files were missing. We kept that incomplete
-run separate. We cached all five outputs of the same package on a copy
-of the original disk and disabled remote lookups for the comparison.
-
-## What each system does
-
-ValvaliaOS checks four small definitions. It reuses results from a preview
-or either of the last two saved versions when the source matches. A user
-change also checks which accounts the services need. The console saves
-changed definitions and their results, then replaces only the files and
-readers affected by the change.
-
-The ValvaliaOS reader answers requests for files. The NixOS service runs
-`sleep infinity` under systemd. Both tests switch the account of an active
-process. NixOS builds and activates a complete system configuration.
-The console handles fewer settings and uses a small part of its disk.
-The [test limits](limits.html) leave desktop changes and hardware unmeasured.
+These settings do less work on ValvaliaOS. The console manages service
+accounts, file readers and a few cached programs. NixOS maintains a
+general system. This comparison covers the listed effects on the
+console. It does not predict desktop, network or hardware times.
+[Where the time went](live-costs.html) shows the earlier measurements
+and the cost of checking programs at startup.

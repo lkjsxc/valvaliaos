@@ -49,7 +49,8 @@ To stop the virtual machine in QEMU, press Ctrl+A, then X.
 On a [live disk](apply.html), `apply --preview` checks edits in your home.
 Use `apply` to put them into effect and `apply --rollback` to return to the
 previous settings. Use `services` to find a reader and `query NAME FILE`
-to ask it for a file declared in `files.vva`. See the
+to ask it for a declared file in `/etc`. For a [home file](apply.html#add-a-file-to-your-home),
+use `show NAME`. Edit `files.vva` to change it. See the
 [four definitions and their limits](fields.html#live-console-definitions).
 
 `SYSTEM` is `current` or `previous`. [Return to the previous system](rollback.html)
@@ -142,7 +143,8 @@ defaults. It asks first and goes ahead only if you type `yes`. The command exist
 
 | Item | Limit |
 |---|---|
-| Files in the home | 32, including the four settings |
+| Files in the home | 32, including the four settings, definitions and live files |
+| Home files from `files.vva` | 16 KiB in total, saved with the live settings |
 | All saved edits together | 16 KiB |
 | File name | 1 to 63 letters, digits, dots, dashes or underscores |
 | File contents | Printable ASCII, tabs and line feeds |

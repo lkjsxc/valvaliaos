@@ -6,6 +6,7 @@
     - { url: /release.html, name: Try the ready-made ISO }
     - { url: /setup.html, name: Set up and run the check }
     - { url: /install.html, name: Install in QEMU }
+    - { url: /console-iso.html, name: Install the live console from a CD }
 - title: Guides
   pages:
     - { url: /declaration.html, name: Declare a system }
@@ -33,6 +34,8 @@
   pages:
     - { url: /design.html, name: From description to disk }
     - { url: /timing.html, name: Time to apply a change }
+    - { url: /live-costs.html, name: Time spent checking changes }
+    - { url: /first-times.html, name: The first timing comparison }
     - { url: /time-steps.html, name: Time by step }
     - { url: /upgrades.html, name: Interrupted upgrades }
 - title: Status

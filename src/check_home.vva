@@ -59,6 +59,21 @@ pub fn main(mut root: Directory, mut temps: TemporaryFiles) {
     }
     assert!(files.save("sample", b"\x00").is_err());
     files.save("new", b"first edit\n").unwrap();
+    let saved = files.saved();
+    assert!(files.check_live(&["new".to_string()]).is_err());
+    assert!(files.check_live(&["sample".to_string()]).is_err());
+    let next = vec![".style".to_string()];
+    files.check_live(&next).unwrap();
+    files.installed(next);
+    assert!(files.is_live(".style") && files.contains(".style"));
+    assert!(files.save(".style", b"replacement").is_err());
+    assert!(files.remove(".style").is_err());
+    files.check_live(&[".style".to_string()]).unwrap();
+    files.installed(vec![".style".to_string()]);
+    assert_eq!(files.names().len(), 3usize);
+    files.installed(Vec::new());
+    assert!(!files.contains(".style"));
+    assert_eq!(files.saved(), saved);
     files.save("sample", b"override\n").unwrap();
     assert!(files.is_declared("sample") && files.is_edited("sample"));
     files.remove("sample").unwrap();
@@ -77,6 +92,7 @@ pub fn main(mut root: Directory, mut temps: TemporaryFiles) {
         files.save(&format!("f{}", i), b"").unwrap();
     }
     assert!(files.save("extra", b"x").is_err());
+    assert!(files.check_live(&[".style".to_string()]).is_err());
     assert_eq!(files.names().len(), 32usize);
     let mut restored = reopen(&mut root, &mut image, "second");
     assert_eq!(restored.names().len(), 32usize);

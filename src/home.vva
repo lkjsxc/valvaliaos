@@ -20,6 +20,7 @@ pub struct Home {
     names: Vec<String>,
     seeds: Vec<Seed>,
     edits: Vec<Document>,
+    live: Vec<String>,
     damaged: bool,
 }
 
@@ -78,7 +79,8 @@ impl Home {
         let damaged = decoded.is_err();
         let edits = decoded.unwrap_or(Vec::new());
         let mut home = Home {
-            directory, output, start, damaged, names: Vec::new(), seeds: Vec::new(), edits: Vec::new(),
+            directory, output, start, damaged, names: Vec::new(), seeds: Vec::new(),
+            edits: Vec::new(), live: Vec::new(),
         };
         for seed in seeds {
             if !valid(seed.name) || !text(seed.text.as_bytes()) || home.contains(seed.name) {
@@ -127,6 +129,34 @@ impl Home {
         self.edits.iter().any(|edit| edit.name.as_str() == name)
     }
 
+    // These files live in the settings journal. Never copy their bytes
+    // into the record that contains the user's own edits.
+    pub fn is_live(&self, name: &str) -> bool {
+        self.live.iter().any(|entry| entry.as_str() == name)
+    }
+
+    pub fn check_live(&self, next: &[String]) -> Result<(), String> {
+        for name in next {
+            if self.contains(name) && !self.is_live(name) {
+                return Err(format!("Your home already contains {}. Choose a different name.", name));
+            }
+        }
+        if self.names.len() - self.live.len() + next.len() > LIMIT {
+            return Err("Use at most 32 files in your home, including the live definitions.".to_string());
+        }
+        Ok(())
+    }
+
+    // The caller has checked the names and installed the files. Only
+    // update the list used by the editor and by program input lookups.
+    pub fn installed(&mut self, next: Vec<String>) {
+        if self.live == next { return; }
+        for file in &self.live { self.names.retain(|name| name != file); }
+        for file in &next { self.names.push(file.clone()); }
+        self.names.sort();
+        self.live = next;
+    }
+
     pub fn contains(&self, name: &str) -> bool {
         for entry in &self.names {
             if entry.as_str() == name { return true; }
@@ -155,6 +185,7 @@ impl Home {
 
     pub fn save(&mut self, name: &str, body: &[u8]) -> Result<(), &'static str> {
         if self.damaged { return Err("invalid home"); }
+        if self.is_live(name) { return Err("change files.vva"); }
         if !valid(name) { return Err("invalid name"); }
         if !text(body) { return Err("invalid text"); }
         if !self.contains(name) && self.names.len() == LIMIT { return Err("home full"); }
@@ -164,6 +195,7 @@ impl Home {
 
     pub fn remove(&mut self, name: &str) -> Result<(), &'static str> {
         if self.damaged { return Err("invalid home"); }
+        if self.is_live(name) { return Err("change files.vva"); }
         if !valid(name) || !self.contains(name) { return Err("invalid name"); }
         if !self.is_edited(name) { return Ok(()); }
         self.replace(name, None)?;

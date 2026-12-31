@@ -5,12 +5,42 @@ use crate::{profile, volume, system};
 use crate::generation::{self, Part, History, USERS, SERVICES, PROGRAMS, FILES};
 use crate::home::Home;
 
+// Keep the driver itself independent of library source. A small function
+// using just the language can then run without loading that source.
+// Both routes use the same compiler and the same record format.
 const DRIVER: &str = "mod selected;
+fn word(out: &mut Stdout, v: u32) {
+    out.write(&[v as u8, (v >> 8) as u8, (v >> 16) as u8, (v >> 24) as u8]);
+}
 fn put(out: &mut Stdout, text: &str) {
-    out.write(&(text.len() as u32).to_le_bytes());
+    word(out, text.len() as u32);
     out.write(text.as_bytes());
 }
+fn number(out: &mut Stdout, mut value: u32) {
+    let mut digits = [0u8; 10];
+    let mut i = 10usize;
+    loop {
+        i -= 1;
+        digits[i] = 48 + (value % 10) as u8;
+        value /= 10;
+        if value == 0 { break; }
+    }
+    word(out, (10 - i) as u32);
+    out.write(&digits[i..]);
+}
 pub fn main(mut out: Stdout) {
+";
+
+const LOOP: &str = "    let mut i = 0usize;
+    while i < rows.len() {
+        let (key, value) = rows[i];
+        put(&mut out, key);
+";
+
+const END: &str = "(&mut out, value);
+        i += 1;
+    }
+}
 ";
 
 fn evaluate(world: &mut World, index: usize, source: Vec<u8>) -> Result<Part, String> {
@@ -25,28 +55,45 @@ fn evaluate(world: &mut World, index: usize, source: Vec<u8>) -> Result<Part, St
         return Part::parse(source, &output).map_err(|s| s.to_string());
     }
     let ty = if index == USERS { "u32" } else { "&'static str" };
-    let value = if index == USERS { "&value.to_string()" } else { "value" };
-    let driver = format!("{}    let rows: Vec<(&'static str, {})> = selected::{}();\n    for (key, value) in rows {{ put(&mut out, key); put(&mut out, {}); }}\n}}\n", DRIVER, ty, section, value);
+    let write = if index == USERS { "number" } else { "put" };
+    let driver = format!("{}    let rows: Vec<(&'static str, {})> = selected::{}();\n{}        {}{}", DRIVER, ty, section, LOOP, write, END);
     let problem = "The compiler could not be started.".to_string();
     for (name, data) in [("selected.vva", source.as_slice()), ("evaluate.vva", driver.as_bytes())] {
         let mut file = dir.create(name).map_err(|_| problem.clone())?;
         file.write_all(data).map_err(|_| problem.clone())?;
     }
+    let mut output = match invoke(world, true)? {
+        Some(file) => file,
+        None => invoke(world, false)?.ok_or(problem)?,
+    };
+    if output.seek(0, 2).unwrap() > volume::RECORD_BYTES {
+        return Err("The result exceeds 64 KiB.".to_string());
+    }
+    output.rewind().unwrap();
+    Part::parse(source, &output.read_to_end().unwrap()).map_err(|s| s.to_string())
+}
+
+// Discard the entire first output on failure. The second attempt gets a
+// fresh output stream and the ordinary library and reports its own errors.
+fn invoke(world: &mut World, core: bool) -> Result<Option<File>, String> {
+    let problem = "The compiler could not be started.".to_string();
     let compiler = world.open_executable("/data/valvalia").map_err(|_| problem.clone())?;
     let input = world.temporary_file().unwrap();
-    let mut output = world.temporary_file().unwrap();
+    let output = world.temporary_file().unwrap();
     let mut errors = world.temporary_file().unwrap();
     let sink = world.temporary_file().unwrap();
     // Keep all source lookups inside this definition and its fixed driver.
     // A module cannot silently acquire a dependency on an unrelated file.
-    let args = vec![b"run".to_vec(), b"evaluate.vva".to_vec(), b"--source-dir".to_vec(),
+    let mut args = vec![b"run".to_vec(), b"evaluate.vva".to_vec(), b"--source-dir".to_vec(),
                     b"/data/definition".to_vec(), b"--engine".to_vec(),
                     b"interpreter".to_vec(), b"--grant".to_vec(), b"out".to_vec()];
+    if core { args.push(b"--no-library".to_vec()); }
     let mut process = world.process();
     let mut child = process.spawn_file(&compiler, &args, &input, &output, &errors, &sink)
         .map_err(|_| problem.clone())?;
     let code = child.wait().map_err(|_| problem)?;
     if code != 0 {
+        if core { return Ok(None); }
         let mut reason = format!("The compiler exited with status {}.\n", code);
         let mut bytes = [0u8; 2048];
         errors.rewind().unwrap();
@@ -56,11 +103,7 @@ fn evaluate(world: &mut World, index: usize, source: Vec<u8>) -> Result<Part, St
         }
         return Err(reason);
     }
-    if output.seek(0, 2).unwrap() > volume::RECORD_BYTES {
-        return Err("The result exceeds 64 KiB.".to_string());
-    }
-    output.rewind().unwrap();
-    Part::parse(source, &output.read_to_end().unwrap()).map_err(|s| s.to_string())
+    Ok(Some(output))
 }
 
 pub struct Plan {
@@ -99,11 +142,30 @@ pub fn select(world: &mut World, home: &mut Home, history: &History, checked: Op
     }
     for (name, input) in &plan.next[PROGRAMS].rows {
         if history.current[PROGRAMS].get(name) != Some(input.as_str()) &&
-           package(name).is_some() && profile::valid(input) && !home.contains(input) {
+           package(name).is_some() && profile::valid(input) && !home.contains(input) &&
+           plan.next[FILES].get(&format!("home/{}", input)).is_none() {
             return Err(format!("programs.vva: Save {} in your home before adding {}.", input, name));
         }
     }
     Ok(plan)
+}
+
+// Local edits are independent of a preview. Check names and available
+// places again even if we have already evaluated these definitions.
+pub fn home_files(home: &Option<&mut Home>, parts: &[Part]) -> Result<Vec<String>, String> {
+    let mut names = Vec::new();
+    for (path, _) in &parts[FILES].rows {
+        if let Some(name) = path.strip_prefix("home/") { names.push(name.to_string()); }
+    }
+    if let Some(files) = home {
+        files.check_live(&names)?;
+        for (program, input) in &parts[PROGRAMS].rows {
+            if files.is_live(input) && !names.contains(input) {
+                return Err(format!("{} still needs {}. Change programs.vva as well.", program, input));
+            }
+        }
+    } else if !names.is_empty() { return Err("Your home is not available.".to_string()); }
+    Ok(names)
 }
 
 pub fn account(system: &system::System, users: &Part, name: &str) -> Option<(u32, u32)> {
@@ -177,18 +239,31 @@ fn validate(system: &system::System, disk: &volume::Volume, parts: &[Part], i: u
     }
     if i == FILES {
         let original = system.configuration();
+        let defaults = system.home.files();
         let mut total = 0usize;
+        let mut count = system.etc.len();
+        let mut home_bytes = 0usize;
         for file in &system.etc { total += file.text.len(); }
         for (name, body) in &part.rows {
+            if !profile::text(body.as_bytes()) { return Err(format!("Use plain text for {}.", name)); }
+            if let Some(file) = name.strip_prefix("home/") {
+                if !profile::valid(file) || generation::NAMES.contains(&file) ||
+                   defaults.iter().any(|seed| seed.name == file) {
+                    return Err(format!("Choose an unused home file name instead of {}.", name));
+                }
+                home_bytes += body.len();
+                continue;
+            }
             if !profile::valid(name) || name == "localtime" || original.iter().any(|(base, _)| *base == name.as_str()) {
                 return Err(format!("Choose an unused file name in /etc instead of {}.", name));
             }
-            if !profile::text(body.as_bytes()) { return Err(format!("Use plain text for {}.", name)); }
             total += body.len();
+            count += 1;
         }
-        if total > 16384 || part.rows.len() + system.etc.len() > profile::LIMIT {
+        if total > 16384 || count > profile::LIMIT {
             return Err("Use at most 32 declared files and 16 KiB in /etc.".to_string());
         }
+        if home_bytes > 16384 { return Err("Use at most 16 KiB for live home files.".to_string()); }
     }
     Ok(())
 }

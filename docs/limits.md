@@ -21,6 +21,7 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Boot | QEMU starts the console and Plasma installers and their disks under both SeaBIOS and [OVMF](setup.html#use-uefi). |
 | Upgrades | Version 1 refuses a damaged replay record. Under both SeaBIOS and OVMF, [all 14 disks stopped once and all 45 stopped twice](upgrades.html#stop-before-each-write) recovered. |
 | Home | Edits, restored defaults and the reset of a damaged home are checked after restarts. |
+| [Live console ISO](console-iso.html) | The installer checks all 128 MiB. We tried an empty disk, a smaller disk, a change to the last byte and a second installation on a used disk. |
 | [Live changes](apply.html) | With the default selection, `./check --live` checks a preview, a reader, a file change, rollback and a restart. It refuses to remove an account that the reader needs. |
 | Previous system | A disk with a changed selection starts the previous system and [returns to the current one](rollback.html). Each keeps its own home. |
 | Saved builds | Old builds are removed without harming the others, and a [restored ISO](storage.html) is identical to the original. Damaged or missing data stops the cleanup. |
@@ -53,8 +54,9 @@ test only checks that the command is available.
   All six retries worked. An earlier test missed a write in its log.
   We recovered that disk separately and repeated the test with the full log.
 - **[Live changes](apply.html).** The current console on a disk made with
-  `./check --live` can add service accounts, file readers, cached programs
-  and text files directly in `/etc`. The definitions share the
+  `./check --live` or the [live installer](console-iso.html) can add service
+  accounts, file readers, cached programs and text files in `/etc` or
+  your home. The definitions share the
   [home limits](commands.html) with your other edits. Only the current and
   immediately preceding settings are kept. The previous system selected
   at boot skips these settings.

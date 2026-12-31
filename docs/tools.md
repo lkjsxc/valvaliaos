@@ -9,6 +9,8 @@ A selection can add three Linux programs by name. ValvaliaOS already declares wh
 digest, so you only choose the home file that it receives.
 
 To enable a program in a running console, [cache it before making a live disk](apply.html#make-a-live-disk).
+A live console checks cached programs when it starts and keeps a copy
+in memory. [See what this costs](live-costs.html#enabling-a-program).
 You can then edit `programs.vva` and type `apply`.
 
 | Program | What it does | Source |

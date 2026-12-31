@@ -2,11 +2,12 @@ mod selection;
 mod system;
 mod profile;
 mod disk;
+mod volume;
 
 fn install(world: &mut World, out: &mut Stdout) -> Result<(), &'static str> {
     let layout = system::installation().disk;
     let mut input = disk::open(world, &layout);
-    if input.seek(0, 2).unwrap() != layout.sectors * 512 { return Err("disk size"); }
+    let target = input.seek(0, 2).unwrap();
     let mut root = world.directory("/").unwrap();
     // The checked initramfs already fixes this file's type. Open it directly
     // because PID 1 has no procfs for reopening a descriptor by name.
@@ -15,7 +16,16 @@ fn install(world: &mut World, out: &mut Stdout) -> Result<(), &'static str> {
         Err(_) => return Err("missing image"),
     };
     let size = image.seek(0, 2).unwrap();
-    if size < 2048 || size > layout.data * 512 || size % 512 != 0 { return Err("image size"); }
+    let live = size > layout.sectors * 512;
+    let capacity = if live { 128usize * 1024 * 1024 } else { layout.sectors * 512 };
+    if target != capacity { return Err("disk size"); }
+    if size < 2048 || size > capacity || size % 512 != 0 { return Err("image size"); }
+    if live {
+        if volume::identify(&mut image, size).is_none() ||
+                !disk::sector(&mut image, layout.data).starts_with(disk::MARKER) {
+            return Err("prepared disk");
+        }
+    } else if size > layout.data * 512 { return Err("image size"); }
     let boot = disk::sector(&mut image, 0);
     if boot[510] != 0x55 || boot[511] != 0xaa { return Err("boot signature"); }
 
@@ -24,14 +34,13 @@ fn install(world: &mut World, out: &mut Stdout) -> Result<(), &'static str> {
     if !disk::confirm(world, b"install\n") { return Err("confirmation"); }
     disk::seek(&mut input, 0);
     let mut block = [0u8; 32768];
-    for _ in 0usize..layout.sectors / 64 {
+    if capacity % block.len() != 0 { return Err("disk alignment"); }
+    for _ in 0usize..capacity / block.len() {
         disk::read(&mut input, &mut block);
         if block != [0u8; 32768] { return Err("disk not empty"); }
     }
-    if layout.sectors % 64 != 0 { return Err("disk alignment"); }
-
-    // Publish the boot sector last. Only the declared data marker is
-    // written beyond the kernel and the packed archives.
+    // Publish the boot sector last. The prepared disk already contains
+    // the installed data marker, followed by local tools and records.
     let mut devices = world.directory("/dev").unwrap();
     let mut output = devices.create(layout.device).unwrap();
     disk::seek(&mut output, 1);
@@ -42,8 +51,10 @@ fn install(world: &mut World, out: &mut Stdout) -> Result<(), &'static str> {
         output.write_all(&block[..n]).unwrap();
         left -= n;
     }
-    disk::seek(&mut output, layout.data);
-    output.write_all(disk::MARKER).unwrap();
+    if !live {
+        disk::seek(&mut output, layout.data);
+        output.write_all(disk::MARKER).unwrap();
+    }
     output.sync().unwrap();
     disk::seek(&mut output, 0);
     output.write_all(&boot).unwrap();

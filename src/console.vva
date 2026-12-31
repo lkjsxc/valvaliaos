@@ -127,7 +127,8 @@ fn files(out: &mut Stdout, home: &mut Home) {
     if home.names().is_empty() { out.write(b"No files.\n"); }
     for i in 0usize..home.names().len() {
         let name = home.names()[i].clone();
-        let kind = if !home.is_declared(&name) { "yours" }
+        let kind = if home.is_live(&name) { "live" }
+            else if !home.is_declared(&name) { "yours" }
             else if home.is_edited(&name) { "changed" } else { "default" };
         let count = lines::count(read(home, &name).lines().count());
         rows.push((name, count, kind.to_string()));
@@ -207,6 +208,7 @@ fn status(out: &mut Stdout, home: &Home, reached: bool, saved: bool) {
         if home.is_declared(name) && home.is_edited(name) { changed += 1; }
     }
     let (used, limit) = home.saved();
+    let live = home.names().iter().filter(|name| home.is_live(name)).count();
     out.write(format!("ValvaliaOS version 1, home of {}\n", plan.writer.user).as_bytes());
     let system = if saved { "previous" } else { "current" };
     out.write(format!("  system       {}, host {}\n", system, plan.hostname).as_bytes());
@@ -218,6 +220,7 @@ fn status(out: &mut Stdout, home: &Home, reached: bool, saved: bool) {
                           home.edits() - changed).as_bytes());
         out.write(format!("  saved edits  {} of {} bytes\n", used, limit).as_bytes());
     }
+    if live > 0 { out.write(format!("  live files   {} from files.vva\n", live).as_bytes()); }
     out.write(format!("  services     {} and {} passed their checks\n",
                       plan.reader.executable, plan.writer.executable).as_bytes());
     match &plan.network {
@@ -557,7 +560,8 @@ fn prompt(template: &str, state: &Option<Home>) -> String {
 pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static str>, reached: bool, saved: bool) -> Option<u8> {
     let mut input = world.stdin();
     let plan = system::system();
-    let mut session = live::open(world, out, &plan, saved);
+    let mut result = result;
+    let mut session = live::open(world, out, &plan, saved, result.as_mut().ok());
     let mut settings = Settings { reached, saved, prompt: "valvaliaos>".to_string(), aliases: Vec::new() };
     let mut damaged = false;
     let mut state = match result {
@@ -674,6 +678,10 @@ pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static st
         let name = words[1];
         if !valid(out, name) || (cmd == "copy" && !valid(out, words[2])) { continue; }
         if cmd != "edit" && cmd != "add" && !present(out, home, name) { continue; }
+        if cmd != "copy" && home.is_live(name) {
+            out.write(format!("Change {} in files.vva and run apply.\n", name).as_bytes());
+            continue;
+        }
         let refresh = match cmd {
             "edit" => match lines::edit(&mut input, out, home, name) {
                 Some(saved) => saved,

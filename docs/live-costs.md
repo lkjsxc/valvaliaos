@@ -1,0 +1,57 @@
+---
+title: Time spent checking changes
+description: See how using the compiler and checking programs at startup affected the results
+---
+
+# Time spent checking changes
+
+Return to the [current comparison](timing.html) or see the
+[earlier console](first-times.html) and its [time by step](time-steps.html).
+
+## Running a function
+
+Our first version loaded the valvalia library each time it evaluated
+a changed definition. Loading and checking that code took much of the
+time even when the function used none of it. Now we first try running
+the function without that library. If the attempt fails, the compiler
+tries again with the full library and a new output file. A function
+that needs the library or contains a mistake can still take much longer.
+
+| Change | Always load the library | Try without it first |
+| --- | ---: | ---: |
+| Add a service account | 19.6 s | 1.03 s |
+| Change the account of a running service | 16.5 s | 276 ms |
+| Enable cached jq | 17.2 s | 591 ms |
+| Change one file in /etc | 17.5 s | 206 ms |
+
+These are medians of three runs on devmain using a local variable in
+each definition. Only the way we run the changed function differed
+between those builds. The three times for adding a user without the
+library ranged from 765 ms to 1.33 s. In both versions an unchanged definition can reuse
+the result saved at preview, in the current state or in the previous one.
+
+## Enabling a program
+
+We also tried keeping the checked bytes of jq in memory from startup.
+Previously the guest read and checked the bytes when we enabled it.
+In these tests the disk held jq and no BusyBox commands.
+
+| Step | Check on demand | Check at startup |
+| --- | ---: | ---: |
+| Enable jq | 246 ms | 11.1 ms |
+| Start QEMU and reach the prompt | 19.3 s | 20.7 s |
+| Check jq at startup | – | 221 ms |
+
+We measured time to the prompt from the launch of QEMU on a disk that
+had a running service configured and jq still disabled. That time
+includes emulation and host scheduling. We also measured the check
+inside the guest. Each column uses the middle result of three starts.
+
+The guest now keeps 2,255,816 bytes for jq, plus space for bookkeeping.
+Adding BusyBox takes more memory. Its two commands share one copy.
+On each restart the guest checks the programs again.
+A damaged copy of jq failed to start both when selected after boot
+and when already enabled at boot.
+
+These two experiments used separate builds so that only one change
+varied in each comparison. See [the individual times](https://github.com/lkjsxc/valvaliaos/blob/main/docs/assets/live-costs.csv).

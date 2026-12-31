@@ -7,7 +7,8 @@ description: Add a user, change a running service, enable a program, edit a file
 
 On a live console disk, edit a definition in your home and type `apply`.
 The new settings take effect in the running guest and survive a restart.
-The [ISO](install.html) and [Plasma](installed.html) have separate installation steps.
+You can also [install this console from a CD](console-iso.html).
+The [small console](install.html) and [Plasma](installed.html) have separate installation steps.
 
 ## Make a live disk
 
@@ -98,6 +99,31 @@ The same process reads `mode=two`, then `mode=one`. Rollback keeps your edits.
 `show files.vva` still shows `mode=two`. A new `apply` uses those edits again.
 Removing a definition file removes its entries on the next successful `apply`.
 
-Each successful command reports elapsed time and how many definitions it
+## Add a file to your home
+
+Continue from the rollback above. Keep the current contents of
+`/etc/mode.conf` and add `.style` to your home. Use `home/` before the
+name in `files.vva`. Choose a name that you haven't used for another file.
+
+```text
+edit files.vva
+.change 1 pub fn files() -> Vec<(&'static str, &'static str)> { vec![("mode.conf", "mode=one\n"), ("home/.style", "style=auto\n")] }
+.save
+apply --preview
+apply
+show .style
+query reader mode.conf
+apply --rollback
+show .style
+apply
+show .style
+```
+
+The first `show` prints `style=auto`. The reader still sees `mode=one`.
+Rollback removes `.style` and `apply` brings it back. To change the file,
+edit `files.vva` again. An existing file with the same name stops the
+change, even if you created it after the preview.
+
+Each successful `apply` command reports elapsed time and how many definitions it
 evaluated or reused. See [how long a change takes](timing.html) and
 [how to switch the whole system at boot](rollback.html).

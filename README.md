@@ -6,7 +6,7 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 10,341 lines of valvalia, 473 of x86 assembly, 1,508 of Bash and
+The source contains 10,620 lines of valvalia, 473 of x86 assembly, 1,508 of Bash and
 599 of shell script for the guest. The assembly and scripts are left out of GitHub's
 language chart, because the chart does not yet recognize valvalia.
 
@@ -63,9 +63,11 @@ files that they share only once. `./check --space` shows their size and
 ## Apply a change while the guest is running
 
 Build a [live console disk](https://lkjsxc.github.io/valvaliaos/apply.html)
-with `./check --live target/live.raw`. Edit a valvalia function in your home
+with `./check --live target/live.raw` or
+[install it from a CD](https://lkjsxc.github.io/valvaliaos/console-iso.html).
+Edit a valvalia function in your home
 to add a user, change a reader service, enable a cached program or put a file
-in `/etc`. Check the plan with `apply --preview`. Use `apply` to make the
+in `/etc` or your home. Check the plan with `apply --preview`. Use `apply` to make the
 change or `apply --rollback` to undo it. Each command reports its
 [elapsed time](https://lkjsxc.github.io/valvaliaos/timing.html).
 

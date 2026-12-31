@@ -530,7 +530,7 @@ fn rollback(rig: &mut Rig, mut image: Vec<u8>, plan: &Selection, saved: &Selecti
 
 pub fn verify(rig: &mut Rig, payload: Vec<u8>, plan: &Selection, saved: &Selection) {
     let save = rig.args.len() == 11 && rig.args[9] == "--iso";
-    let live = rig.args.len() == 11 && rig.args[9] == "--live";
+    let live = rig.args.len() == 11 && (rig.args[9] == "--live" || rig.args[9] == "--live-iso");
     let iso = if save { read(&mut rig.work, "installer.iso") } else { Vec::new() };
     let image = install(rig, payload);
     if live { write(&mut rig.work, "installed.raw", &image); }

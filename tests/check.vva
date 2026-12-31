@@ -155,8 +155,9 @@ pub fn main(mut world: World) {
     for arg in world.args() { args.push(string(arg)); }
     let mut out = world.stdout();
     let power = args.len() == 10 && args[9] == "--power";
-    if args.len() != 9 && !power && (args.len() != 11 || (args[9] != "--iso" && args[9] != "--live")) {
-        out.write(b"Usage: ./check [--iso NEW_FILE | --live NEW_FILE | --power]\n");
+    if args.len() != 9 && !power && (args.len() != 11 ||
+            (args[9] != "--iso" && args[9] != "--live" && args[9] != "--live-iso")) {
+        out.write(b"Usage: ./check [--iso NEW_FILE | --live NEW_FILE | --live-iso NEW_FILE | --power]\n");
         world.set_exit_status(1);
         return;
     }

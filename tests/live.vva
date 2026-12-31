@@ -1,6 +1,6 @@
 // The requested output is always the untouched installation. Exercise the
 // online changes on a private copy before giving the user that installation.
-use crate::{guest, plans, read, write, Rig};
+use crate::{archive, guest, plans, read, write, Rig};
 
 const DISK: &str = "test-live.raw";
 const HELP: &str = "Edit users.vva, services.vva, programs.vva or files.vva in your home.\n";
@@ -63,9 +63,45 @@ fn online(rig: &mut Rig, plan: &plans::Selection, jq: bool) {
     if jq { rig.out.write(b"Checked jq before and after the restart.\n"); }
 }
 
+fn optical(rig: &mut Rig, plan: &plans::Selection, mut prepared: Vec<u8>) -> Vec<u8> {
+    let size = 128usize * 1024 * 1024;
+    assert!(prepared.len() <= size);
+    let data = archive::live(rig, plan, &prepared);
+    write(&mut rig.work, "installer.iso", &data);
+    let mut blank = Vec::new();
+    blank.resize(32usize * 1024 * 1024, 0u8);
+    write(&mut rig.work, DISK, &blank);
+    guest::boot(rig, DISK, true, &[], "valvalia: refused disk size\n", false);
+    assert!(read(&mut rig.work, DISK) == blank);
+    blank.resize(size, 0u8);
+    let prompt = "valvalia: type install for the empty virtual disk\n";
+    let consent = [(prompt.to_string(), "install\n")];
+    blank[size - 1] = b'X';
+    write(&mut rig.work, DISK, &blank);
+    guest::boot(rig, DISK, true, &consent, "valvalia: refused disk not empty\n", false);
+    assert!(read(&mut rig.work, DISK) == blank);
+    blank[size - 1] = 0;
+    write(&mut rig.work, DISK, &blank);
+    guest::boot(rig, DISK, true, &[(prompt.to_string(), "no\n")],
+                "valvalia: refused confirmation\n", false);
+    assert!(read(&mut rig.work, DISK) == blank);
+    guest::boot(rig, DISK, true, &consent, "valvalia: installed v1 and v2\n", false);
+    prepared.resize(size, 0u8);
+    assert!(read(&mut rig.work, DISK) == prepared);
+    rig.work.remove("installer.iso").unwrap();
+    rig.out.write(b"Checked disk size, the last byte, cancellation and all 134217728 installed bytes.\n");
+    data
+}
+
 pub fn save(rig: &mut Rig, plan: &plans::Selection, jq: bool) -> bool {
-    let bytes = read(&mut rig.work, "prepared.raw");
-    write(&mut rig.work, DISK, &bytes);
+    let prepared = read(&mut rig.work, "prepared.raw");
+    let install = rig.args[9] == "--live-iso";
+    let bytes = if install {
+        optical(rig, plan, prepared)
+    } else {
+        write(&mut rig.work, DISK, &prepared);
+        prepared
+    };
     if plan.standard {
         online(rig, plan, jq);
     } else {
@@ -84,6 +120,10 @@ pub fn save(rig: &mut Rig, plan: &plans::Selection, jq: bool) -> bool {
         rig.out.write(format!("Could not finish {}.\n", path).as_bytes());
         return false;
     }
-    rig.out.write(format!("Saved {}. Start it as a writable console disk.\n", path).as_bytes());
+    if install {
+        rig.out.write(format!("Saved {}. Boot it with an empty 128 MiB virtual disk.\n", path).as_bytes());
+    } else {
+        rig.out.write(format!("Saved {}. Start it as a writable console disk.\n", path).as_bytes());
+    }
     true
 }

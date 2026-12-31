@@ -115,7 +115,15 @@ On a [live disk](apply.html), the console compares each edited function
 with its saved source. It can reuse a result from a preview, the current
 settings or the previous settings. When an account changes, it checks
 whether the readers can still run. It replaces the files and restarts
-the readers affected by the edit. See [the timings](timing.html).
+the readers affected by the edit. It checks the names of live home
+files again after a preview so a new file in your home can stop a
+conflicting change.
+
+For [simple definitions](apply.html), the console can read the pairs
+directly. Otherwise it first runs the compiler without the language
+library. If that fails it tries again with the library. At startup it
+checks cached programs and keeps the verified bytes in memory.
+See [the timings](timing.html) and [the cost at startup](live-costs.html).
 
 The [settings area](https://github.com/lkjsxc/valvaliaos/blob/main/src/volume.vva)
 starts at sector 65536. Each of the [four definitions](fields.html#live-console-definitions)

@@ -65,6 +65,7 @@ pub struct Volume {
     pub input: File,
     pub output: File,
     index: [u8; 512],
+    tools: Vec<(usize, Vec<u8>)>,
 }
 
 pub fn identify(file: &mut File, size: usize) -> Option<[u8; 512]> {
@@ -88,31 +89,65 @@ impl Volume {
         let index = identify(&mut input, size)?;
         let mut devices = world.directory("/dev").unwrap();
         let output = devices.create("sda").unwrap();
-        Some(Volume { input, output, index })
+        Some(Volume { input, output, index, tools: Vec::new() })
     }
 
     pub fn length(&self, member: usize) -> usize {
         number(&self.index[32 + 36 * member..])
     }
 
-    pub fn unpack(&mut self, member: usize, folder: &mut Directory, name: &str) -> Result<(), &'static str> {
+    fn checked(&mut self, member: usize) -> Result<Vec<u8>, &'static str> {
         let length = self.length(member);
         if length == 0 { return Err("This program is missing from the disk."); }
         let mut sector = PACKAGES;
         for i in 0usize..member { sector += sectors(self.length(i)); }
-        disk::seek(&mut self.input, sector);
+        let error = "The program could not be read from the disk.";
+        let offset = sector * 512;
+        if self.input.seek(offset as i64, 0).map_err(|_| error)? != offset { return Err(error); }
         let mut bytes = Vec::new();
         bytes.resize(length, 0u8);
-        disk::read(&mut self.input, &mut bytes);
+        let mut done = 0usize;
+        while done < bytes.len() {
+            let n = self.input.read(&mut bytes[done..]).map_err(|_| error)?;
+            if n == 0 { return Err(error); }
+            done += n;
+        }
         let at = 36 + 36 * member;
         if digest(&bytes).as_slice() != &self.index[at..at + 32] {
             return Err("The program on disk failed its checksum.");
         }
-        let mut file = folder.create_new(name).map_err(|_| "The program file already exists.")?;
-        if file.write_all(&bytes).is_err() || file.set_executable().is_err() {
-            let _ = folder.remove(name);
-            return Err("The program could not be installed.");
-        }
-        Ok(())
+        Ok(bytes)
     }
+
+    // Keep the verified bytes themselves, never just a flag about a disk
+    // range that might later change. Both BusyBox commands share one copy.
+    // An unreadable tool must not prevent using unrelated settings.
+    pub fn prepare_tools(&mut self) -> usize {
+        let mut total = 0usize;
+        for member in [JQ, BUSYBOX] {
+            if self.length(member) == 0 { continue; }
+            if let Ok(bytes) = self.checked(member) {
+                total += bytes.len();
+                self.tools.push((member, bytes));
+            }
+        }
+        total
+    }
+
+    pub fn unpack(&mut self, member: usize, folder: &mut Directory, name: &str) -> Result<(), &'static str> {
+        for (id, bytes) in &self.tools {
+            if *id == member { return install(folder, name, bytes); }
+        }
+        let bytes = self.checked(member)?;
+        install(folder, name, &bytes)
+    }
+}
+
+fn install(folder: &mut Directory, name: &str, bytes: &[u8]) -> Result<(), &'static str> {
+    let mut file = folder.create_new(name).map_err(|_| "The program file already exists.")?;
+    if file.write_all(bytes).is_err() || file.set_executable().is_err() {
+        let _ = folder.remove(name);
+        return Err("The program could not be installed.");
+    }
+    Ok(())
 }

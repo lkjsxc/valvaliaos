@@ -215,6 +215,25 @@ fn iso(plan: &Selection, data: &[u8], kernel: &[u8], program: &[u8], expected: &
     verify(plan, &data[archive..archive + size], program, notice, b"", b"", b"", &[], Some(expected));
 }
 
+pub fn live(rig: &mut Rig, plan: &Selection, disk: &[u8]) -> Vec<u8> {
+    let mut input = rig.work.open_directory("inputs").unwrap();
+    write(&mut input, "live.raw", disk);
+    let data = rig.run("./media", &[], 0).output;
+    assert!(image(&data).as_slice() == disk);
+    iso(plan, &data, &read(&mut input, "kernel"), &read(&mut input, "installer"),
+        disk, &read(&mut input, "NOTICE"), &read(&mut input, "efi"));
+    input.remove("live.raw").unwrap();
+    let mut first = rig.work.open_directory("first-inputs").unwrap();
+    write(&mut first, "live.raw", disk);
+    rig.compiler(&["build", "src/media.vva", "--grant", "files=first-inputs",
+                   "--grant", "out", "-o", "first-media"]);
+    assert!(data == rig.run("./first-media", &[], 0).output);
+    first.remove("live.raw").unwrap();
+    rig.out.write(format!("Verified the prepared disk and both ISO builds {}.\n",
+                          hex_digest(&data)).as_bytes());
+    data
+}
+
 pub fn build(rig: &mut Rig, plan: &Selection, fallback: &Selection, original: &[u8], upgrade: &[u8], saved: &[u8]) -> Vec<u8> {
     rig.work.create_directory("inputs").unwrap();
     let mut input = rig.work.open_directory("inputs").unwrap();

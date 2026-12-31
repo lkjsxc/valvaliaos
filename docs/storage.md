@@ -102,8 +102,9 @@ replaces a file. You can then [install it](install.html#install-on-a-fresh-disk)
 |---|---|---|
 | Builds in `target/store` | Depends on the number that you keep | Automatic |
 | Working files of the check | Up to several disk images during a run | Automatic, when the check ends |
-| ISO files from `--iso` and `--restore` | One full ISO each | By you |
+| ISO files from `--iso`, `--live-iso` and `--restore` | One full ISO each | By you |
 | Console disk from the standard ISO | 32 MiB | By you |
+| Disk from the [live console ISO](console-iso.html) | 128 MiB | By you |
 | [Live console disk](apply.html) from `--live` | 32 MiB plus settings, the compiler, a file reader and any cached programs | By you |
 | The compiler in `target/valvalia` and downloaded programs | Fixed | By you |
 

@@ -92,6 +92,7 @@ editor on purpose and starts another. Status 137 records that stop.
 |---|---|
 | `./check --iso FILE` | Writes the tested ISO to a new file and [keeps the build](storage.html) |
 | `./check --live FILE` | Writes a [console disk for live changes](apply.html) to a new file |
+| `./check --live-iso FILE` | Writes a [live console installer](console-iso.html) to a new ISO file |
 | `./check --power` | Also [stops QEMU during the upgrade and again during recovery](upgrades.html#stop-before-each-write) |
 | `./check --fetch` | Downloads the [declared programs](tools.html) and checks their digests |
 | `./check --fetch jq` | Caches jq for the next live disk. Use `sort` or `wc` for BusyBox. |

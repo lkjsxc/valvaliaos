@@ -10,7 +10,8 @@ layout for QEMU with SeaBIOS or [OVMF](setup.html#use-uefi). Keep physical drive
 images disconnected.
 
 This guide installs the console system. There is also a [ready-made ISO](release.html) with the default selection.
-To apply edits while the console runs, [make a live disk](apply.html).
+To apply edits while the console runs, [make a live disk](apply.html)
+or [install it from a CD](console-iso.html) on a 128 MiB disk.
 For a desktop, see [Install KDE Plasma](installed.html).
 
 ## Build the ISO

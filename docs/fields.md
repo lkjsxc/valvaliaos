@@ -24,8 +24,14 @@ must be unique. Use `apply --preview` to check all pending edits together.
 |---|---|---|
 | `users.vva` | Account and UID | Use a free UID from 1 to 65533. The account needs the `users` group. Live accounts and [additional installed accounts](#users-and-groups) share 14 places. |
 | `services.vva` | Reader and account | Up to 32 readers. A reader needs an installed or live account. A change to its UID restarts it. |
-| `programs.vva` | Program and input | Choose a cached `jq`, `sort` or `wc` that the installation has left out. Save its input in your home first. |
-| `files.vva` | File name and text | Choose a free name in `/etc` other than `localtime`. The installed and live extra files share 32 entries and 16 KiB. |
+| `programs.vva` | Program and input | Choose a cached `jq`, `sort` or `wc` that the installation has left out. Save its input in your home or include it in `files.vva`. |
+| `files.vva` | File name and text | Use a new name in `/etc` other than `localtime`, or `home/NAME` for a new file in your home. |
+
+In `/etc` the installed and live extra files share 32 places and 16 KiB.
+[Live home files](apply.html#add-a-file-to-your-home) have their own 16 KiB
+in the settings area and count towards the [32 names](commands.html#limits)
+in your home. Use a plain file name without subdirectories. A home file
+cannot replace an installed file, your own edits or a definition.
 
 Use `u32` for a UID and `&'static str` for every other value.
 Remove a file and run `apply` to drop its entries. To remove an account
