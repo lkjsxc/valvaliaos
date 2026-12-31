@@ -277,6 +277,7 @@ With the [custom user](#choose-the-settings), we logged in as `casey` and reache
 | QEMU window | On a virtual display, Ctrl+Alt+Q stopped the guest at the desktop, and closing the window stopped it at the login. The disk file was unchanged after both. An enlarged window gave a desktop of 1024 × 768 pixels, which is the only larger size we tried. |
 | Sound | After the desktop settles, the test plays six short tones through PipeWire. In a separate three-minute test, we shared a file during playback. QEMU recorded all 1,080 tones at the expected times on both channels. |
 | Document portal | The test shared a temporary file, read it through the portal, removed the share and checked that it was gone. |
+| [Japanese input](desktop-settings.html#change-the-desktop) | We converted **にほん** to **日本** in Konsole and the launcher. In Konsole we also entered **か**, switched back to the US keyboard and typed **hello**. |
 | Second login | [The old shell stayed in the process list](#second-login-after-log-out). |
 | Repeated starts | We started one installed disk 20 times with UEFI, sound and the document portal. All 20 starts passed the 29 desktop checks and 3 service checks. In each run the shell kept the same process number and KCalc showed 42. |
 
@@ -284,7 +285,8 @@ With the old QEMU CPU setting (`max`), 17 of 20 starts passed. In the other thre
 In a separate test we saw a restart after signal 11. We also reproduced this signal in QEMU 8.2.2 with an AVX2 instruction that Qt uses to draw the last few
 pixels of a row. The start scripts now use `Nehalem`, so Qt avoids that instruction. We cannot tell whether all three restarts had the same cause.
 
-To repeat the test, build a test ISO in a new directory. It records session details and signals 4, 6, 7, 8 and 11 on the serial port.
+To repeat the test, build a test ISO in a new directory. To try the example, add `--example` before `--trace`.
+The test records session details and signals 4, 6, 7, 8 and 11 on the serial port.
 A program can catch a signal and keep running. The test treats any of these signals as a failure.
 
 ```sh
@@ -299,6 +301,10 @@ desktop/check-installed target/installed-check "$disk"
 
 The test adds three service checks to the 29 desktop checks. We tried all four combinations of the two switches.
 Some programs still print warnings about real-time priority and registration with the desktop portal. We have not tested a sandboxed application.
+
+The test also checks the input method at startup. For the example,
+`desktop/check-input target/installed-check/serial.log anthy` checks that Fcitx reported a Wayland
+connection and loaded Anthy. Use `keyboard` for the default settings.
 
 With OVMF we booted the ISO, installed Plasma and started the disk. The same disk then started with SeaBIOS.
 The tests do not cover audible sound, real hardware or a power loss.
@@ -320,7 +326,7 @@ When the selected settings enable SSH, add `--ssh-public FILE.pub` after any wor
 and before the output directory. The check reads the server settings and checks for a running server.
 
 We tried the name prompt, the graphical login and automatic login.
-We checked Bash home files, fonts and Japanese input in a terminal.
+We checked Bash home files and fonts in a terminal.
 We also checked the clock against a local test server, read the firewall rules back from
 Linux and checked the sizes of three temporary file systems and the swap device.
 

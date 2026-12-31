@@ -31,9 +31,9 @@ impl Machine {
         match group {
             "bash" => self.shell == "/bin/bash",
             "greetd" => matches!(self.login, Login::Greeter),
+            // Keep a Japanese font for Anthy even when both chosen fonts lack those glyphs.
             "ipa" => self.anthy || self.font == "IPAGothic" || self.fixed_font == "IPAGothic",
             "japanese" => self.anthy,
-            "json-c" => self.anthy || matches!(self.login, Login::Greeter),
             "clock" => !self.time_servers.is_empty(),
             "firewall" => self.firewall.is_some(),
             "sshd" => self.ssh_server,

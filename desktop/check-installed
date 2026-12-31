@@ -20,6 +20,7 @@ mkdir -p -- "$1"
 here=$(dirname -- "$0")
 "$here/check-plasma" "$1" --installed "$2" "${choice[@]}"
 "$here/check-services" "$1"
+"$here/check-input" "$1/serial.log"
 if [[ $ssh == yes ]]; then
     grep -q '^valvalia: SSH host key SHA256:' "$1/serial.log"
     grep -F 'session SSH server running' "$1/serial.log"

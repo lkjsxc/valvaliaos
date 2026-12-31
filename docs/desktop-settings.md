@@ -67,8 +67,10 @@ pub fn select(mut defaults: System) -> System {
 }
 ```
 
-Press **Ctrl+Space** in a text field to switch between the US keyboard and Japanese input.
-In Japanese mode, type **k**, **a**, then **Enter** to enter **か**.
+KWin starts Fcitx when you select Japanese input. In Konsole, press **Ctrl+Space**.
+Type **ka** and press **Enter** to enter **か**.
+For **日本**, type **nihonn** to see **にほん**, then press **Space** and **Enter**.
+Press **Ctrl+Space** again to return to the US keyboard.
 
 ## Try the previous settings
 

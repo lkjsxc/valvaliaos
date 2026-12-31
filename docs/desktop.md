@@ -95,8 +95,9 @@ desktop/run target/cage
 
 ## What is borrowed
 
-[`desktop/packages.tsv`](https://github.com/lkjsxc/valvaliaos/blob/main/desktop/packages.tsv)
-lists every package with its version, SHA-256 digest, licence and source address. The build
+[`desktop/packages.tsv`](https://github.com/lkjsxc/valvaliaos/blob/main/desktop/packages.tsv) and
+[`desktop/installed.tsv`](https://github.com/lkjsxc/valvaliaos/blob/main/desktop/installed.tsv)
+list the packages for the desktop and the installer, with versions, SHA-256 digests, licences and source addresses. The build
 stops if a download does not match its digest. It does not run the installation scripts of
 the packages.
 
@@ -108,6 +109,7 @@ the packages.
 | musl C library, elogind, its libraries and busctl | Alpine Linux v3.24 |
 | Cage, foot and seatd | Alpine Linux v3.23 |
 | Graphics libraries and fonts | Alpine Linux v3.23 |
+| Japanese input on the installed desktop | Fcitx 5.1.23 from Alpine Linux v3.25, Anthy and the other packages from v3.23 |
 
 The packages keep their own licences, including several versions of the GPL. Check them before you
 share an image.

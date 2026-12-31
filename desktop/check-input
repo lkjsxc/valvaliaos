@@ -1,0 +1,25 @@
+#!/bin/bash
+# Check one traced login. An optional second argument names the expected selection.
+set -euo pipefail
+(( $# == 1 || $# == 2 ))
+case ${2-either} in keyboard|anthy|either) ;; *) exit 2 ;; esac
+awk -v want="${2-either}" '
+    { sub(/\r$/, "") }
+    /^session input / {
+        ++reports
+        if ($0 == "session input keyboard") mode = "keyboard"
+        if ($0 == "session input group Default") mode = "anthy"
+    }
+    /] Loaded addon anthy$/ { ++anthy }
+    /] Loaded addon waylandim$/ { ++wayland }
+    /] Using Wayland native input method protocol: / {
+        ++checks
+        if ($0 ~ /] Using Wayland native input method protocol: 1$/) ++native
+    }
+    END {
+        if (reports != 1 || !mode || (want != "either" && mode != want)) exit 1
+        expected = (mode == "anthy")
+        if (anthy != expected || wayland != expected || checks != expected || native != expected) exit 1
+        print "Input method", mode
+    }
+' "${1:?serial log}" || { echo 'Check the input method and Wayland startup in the session log.' >&2; exit 1; }

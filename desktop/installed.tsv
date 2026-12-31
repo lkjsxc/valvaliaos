@@ -2,11 +2,12 @@ installed	curl	8.23.0-r0	3fa0d88bff24906e311fdc0ea6e8e6400c2181ecef17eb4f51ee191
 japanese	anthy	9100h-r4	e19b6fed88e5b0e055c72aa3a3f4bc01cc448125ef73d8c4cc18dc9cab4abbd6	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/anthy-9100h-r4.apk
 bash	bash	5.3.3-r1	c52a2b6997567830d573160c2c0cad665473320f08862133aaf4c1e96864fc48	GPL-3.0-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/bash-5.3.3-r1.apk
 japanese	enchant2-libs	2.8.14-r0	94ae90e30137786c4117bb581dfc745616db6f547a95824554351e3e20d6c7f7	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/enchant2-libs-2.8.14-r0.apk
-japanese	fcitx5	5.1.16-r0	ac377ac50488b923962e19433ff7a414545de49f36cdc55297e997127c27188a	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/fcitx5-5.1.16-r0.apk
+japanese	fcitx5	5.1.23-r0	cadad823fe4acbd78518283a7003faaccfbd4923665d42963109bfada2155f10	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.25/community/x86_64/fcitx5-5.1.23-r0.apk
 japanese	fcitx5-anthy	5.1.8-r0	67fde3193001936ec7ff29dfa75cbf471b7fb0ec326f4a526121f5700a22fce3	GPL-3.0-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/fcitx5-anthy-5.1.8-r0.apk
 japanese	fcitx5-qt	5.1.11-r4	512837eec8a7150882b724311379051bdb26409102290ea831db544fa7cfe06b	LGPL-2.1-or-later AND BSD-3-Clause	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/fcitx5-qt-5.1.11-r4.apk
 ipa	font-ipa	00303-r0	74fc666acfe645f9c2464be2ef99717d38e2821ec254310a03708c5b43168591	IPA	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/font-ipa-00303-r0.apk
-json-c	json-c	0.18-r1	b82b644f1a77d9d2699a8e17eccf779184e8db9075dd09f59a060731306c9a81	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/json-c-0.18-r1.apk
+greetd	json-c	0.18-r1	b82b644f1a77d9d2699a8e17eccf779184e8db9075dd09f59a060731306c9a81	MIT	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/json-c-0.18-r1.apk
+japanese	librsvg	2.61.2-r0	2bcc4d2d3e7f964cde0c560cb7982173e5d8093a3d1d589c492cc31559154d1d	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/librsvg-2.61.2-r0.apk
 japanese	xcb-imdkit	1.0.9-r0	4b51ef82cada7e0ba62b0e6648ca16a1be3d6eda2cb1f2eeb780c7e30d4decf0	LGPL-2.1-only	https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/xcb-imdkit-1.0.9-r0.apk
 clock	chrony	4.8-r2	70a961a16d128196fbb61e653747cf0363a3b5e9f3fcd5aa2decfc4c29da9dc8	GPL-2.0-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/chrony-4.8-r2.apk
 firewall	libmnl	1.0.5-r2	48474dde0d30a3c2e6de3f1e17b4b2eeb3f165f4655c2a4db394cdc500e90d44	LGPL-2.1-or-later	https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libmnl-1.0.5-r2.apk

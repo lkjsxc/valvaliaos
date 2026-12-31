@@ -9,14 +9,19 @@ n=0
 finish() {
     local code=$?
     rm -rf -- "$work"
-    if (( code == 0 && n == 50 )); then result=complete; else result="failed exit=$code"; fi
-    echo "$n/50 settings checks, $n results $result"
+    if (( code == 0 && n == 58 )); then result=complete; else result="failed exit=$code"; fi
+    echo "$n/58 settings checks, $n results $result"
 }
 trap finish EXIT
 cp src/{desktop_plan,desktop_selection,system,profile,graphical}.vva "$work"
 mkdir "$work/guest"
 cp desktop/{import.vva,system.vva,packages.tsv,installed.tsv} src/store.vva "$work/guest"
 mkdir "$work/guest/"{inputs,store}
+japanese=(anthy enchant2-libs fcitx5 fcitx5-anthy fcitx5-qt font-ipa librsvg xcb-imdkit)
+greeter=(greetd greetd-gtkgreet gtk-layer-shell json-c)
+expect_packages() {
+    printf '%s\n' "$@" | LC_ALL=C sort | cmp - "$work/list"
+}
 select_user() {
     cat <<'PREFIX'
 use crate::system::{System, Installation, Shell, Font, Login, InputMethod, Firewall, TimeServer, MountPoint, Tmpfs, Network, Address};
@@ -41,6 +46,7 @@ SETTINGS
             ;;
         saved) echo '    defaults.plasma.dotfiles = vec![Seed { name: ".bashrc", text: "export EDITOR=\"ed\"\n" }];' ;;
         font) echo '    defaults.plasma.font = Font::IpaGothic;' ;;
+        japanese) echo '    defaults.plasma.input = InputMethod::Anthy;' ;;
         work) echo '    defaults.plasma.work_disk = true;' ;;
         ssh|dhcp|outside)
             echo '    defaults.plasma.ssh_port = Some(2222);'
@@ -85,6 +91,7 @@ SETTINGS
 }
 for spec in 'all saved' 'none all' 'font none' 'path none' 'duplicate none' 'none reserved' \
             'invalid none' 'none ports' 'greeter none' 'none greeter' 'conflict none' 'none conflict' \
+            'japanese none' 'none japanese' 'japanese greeter' 'greeter japanese' \
             'work none' 'none work' 'overlap none' 'none overlap' \
             'ssh none' 'none ssh' 'dhcp none' 'blocked none' 'none blocked' 'outside none' 'none outside' \
             'none none true' 'none none false'; do
@@ -138,7 +145,11 @@ for spec in 'all saved' 'none all' 'font none' 'path none' 'duplicate none' 'non
             ! grep -q 'EDITOR' "$work/$engine" || exit 1
             "$compiler" run "$work/desktop_selection.vva" --engine "$engine" --grant out > "$work/guest/selection.vva"
             (cd "$work/guest"; "$compiler" build import.vva -o import; ./import list installed) > "$work/packages"
-            awk -F '\t' '$1 ~ /^(bash|font-ipa|fcitx5-anthy|chrony|nftables|greetd|greetd-gtkgreet|gtk-layer-shell|json-c|openssh-keygen|openssh-server|openssh-server-common)-[0-9]/ {print $1}' "$work/packages" | sort > "$work/list"
+            # Compare all optional packages, including libraries needed by a saved selection.
+            awk -F '\t' '
+                NR == FNR { if ($1 != "installed") name[$2 "-" $3 ".apk"] = $2; next }
+                $1 in name { print name[$1] }
+            ' desktop/installed.tsv "$work/packages" | LC_ALL=C sort > "$work/list"
             case $spec in
                 'none none '*)
                     grep -q 'settings are the same' "$work/$engine"
@@ -155,15 +166,23 @@ for spec in 'all saved' 'none all' 'font none' 'path none' 'duplicate none' 'non
                         [[ $values == $'vec![],\nvec![],' ]]
                         cmp "$work/$engine.without-jq" "$work/packages"
                     fi ;;
-                'font none') [[ $(wc -l < "$work/list") == 1 ]]; grep -q '^font-ipa-' "$work/list" ;;
+                'font none') expect_packages font-ipa ;;
+                'japanese '*|*' japanese')
+                    grep -Eq 'input method +Japanese, Fcitx 5 and Anthy$' "$work/$engine"
+                    grep -Eq 'input method +keyboard$' "$work/$engine"
+                    values=$(awk '/anthy:/ {print $2}' "$work/guest/selection.vva")
+                    if [[ $current == japanese ]]; then [[ $values == $'true,\nfalse,' ]]
+                    else [[ $values == $'false,\ntrue,' ]]; fi
+                    if [[ $current == greeter || $previous == greeter ]]; then
+                        expect_packages "${japanese[@]}" "${greeter[@]}"
+                    else
+                        expect_packages "${japanese[@]}"
+                    fi ;;
                 'ssh none'|'none ssh'|'dhcp none')
                     grep -Eq 'SSH server +127\.0\.0\.1:2222 to guest port 22' "$work/$engine"
                     grep -Eq 'SSH server +off$' "$work/$engine"
                     grep -q '^Changes with --previous' "$work/$engine"
-                    [[ $(wc -l < "$work/list") == 3 ]]
-                    for package in openssh-keygen openssh-server openssh-server-common; do
-                        grep -Eq "^$package-[0-9]" "$work/list"
-                    done
+                    expect_packages openssh-keygen openssh-server openssh-server-common
                     values=$(awk '/ssh_server:/ {print $2}' "$work/guest/selection.vva")
                     if [[ $previous == ssh ]]; then [[ $values == $'false,\ntrue,' ]]
                     else [[ $values == $'true,\nfalse,' ]]; fi ;;
@@ -179,10 +198,7 @@ for spec in 'all saved' 'none all' 'font none' 'path none' 'duplicate none' 'non
                     grep -Eq 'login +graphical login with greetd' "$work/$engine"
                     grep -Eq 'login +type the name' "$work/$engine"
                     grep -q '^Changes with --previous' "$work/$engine"
-                    [[ $(wc -l < "$work/list") == 4 ]]
-                    for package in greetd greetd-gtkgreet gtk-layer-shell json-c; do
-                        grep -Eq "^$package-[0-9]" "$work/list"
-                    done ;;
+                    expect_packages "${greeter[@]}" ;;
                 *)
                     grep -q 'Japanese, Fcitx 5 and Anthy' "$work/$engine"
                     grep -Eq 'user shell +/bin/bash' "$work/$engine"
@@ -194,7 +210,7 @@ for spec in 'all saved' 'none all' 'font none' 'path none' 'duplicate none' 'non
                     grep -Eq 'tmpfs mounts +/work up to 256 MiB$' "$work/$engine"
                     grep -Eq 'firewall +on, allow TCP 8080, 8443, UDP 5050$' "$work/$engine"
                     grep -Eq 'time servers +10\.0\.2\.2:51233$' "$work/$engine"
-                    [[ $(wc -l < "$work/list") == 6 ]] ;;
+                    expect_packages "${japanese[@]}" bash chrony libmnl libnftnl nftables ;;
             esac
         fi
         if [[ $engine == native ]]; then cmp "$work/interpreter" "$work/native"; fi

@@ -50,6 +50,9 @@ The host compares the whole disk with an independent expectation after each boot
   The test now prepares the tones first and waits for the desktop to settle.
   Our longest test lasted [three minutes](installed.html#what-was-tested).
   We checked the recording from the virtual sound card. We did not try speakers.
+- **[Japanese input](desktop-settings.html#change-the-desktop).** We tried Anthy in Konsole
+  and the Plasma launcher with a US keyboard. Fcitx 5.1.16 warned about Wayland before
+  it was ready. With 5.1.23 the startup check passed.
 - **Desktop files.** We filled the [work disk](work.html#if-the-disk-fills-up) in QEMU,
   freed space and read the old and new files after a restart. We did not test power loss
   or repair. Both settings use the same user ID when they mount this disk.
