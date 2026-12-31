@@ -87,7 +87,7 @@ pub fn media_defaults() -> Installation {
 }
 ```
 
-The disk has 65,536 sectors of 512 bytes, which is 32 MiB.
+The base system uses 65,536 sectors of 512 bytes, which is 32 MiB.
 
 | Sectors | Contents |
 |---|---|
@@ -108,6 +108,35 @@ The [BIOS](https://github.com/lkjsxc/valvaliaos/blob/main/src/bios.s) and
 [UEFI](https://github.com/lkjsxc/valvaliaos/blob/main/src/efi.s) loaders are x86 assembly.
 Both read the same kernel and archives. The [FAT16 file system](https://github.com/lkjsxc/valvaliaos/blob/main/src/efi.vva)
 and [ISO](https://github.com/lkjsxc/valvaliaos/blob/main/src/iso.vva) are built in valvalia.
+
+## Applying a live edit
+
+On a [live disk](apply.html), the console compares each edited function
+with its saved source. It can reuse a result from a preview, the current
+settings or the previous settings. When an account changes, it checks
+whether the readers can still run. It replaces the files and restarts
+the readers affected by the edit. See [the timings](timing.html).
+
+The [settings area](https://github.com/lkjsxc/valvaliaos/blob/main/src/volume.vva)
+starts at sector 65536. Each of the [four definitions](fields.html#live-console-definitions)
+has three 64 KiB slots. Two can hold the current and previous versions.
+The third lets the console write new source and results without overwriting
+either version. The compiler, reader and cached programs follow the slots.
+
+The console writes changed slots and syncs them before it
+[records the revision](https://github.com/lkjsxc/valvaliaos/blob/main/src/generation.vva).
+It alternates between two records at sectors 65544 and 65552. Each lists
+the slots for both versions. Rollback writes only a new record. At startup,
+the console checks the records and the slots named by the latest valid
+record. If a named slot fails its check, live settings stay off.
+
+In [six interrupted writes](limits.html#where-the-tests-stop), some new
+slots reached disk before the stop. The old record still selected the
+old slots. We also damaged each record separately, then both together.
+The console used the remaining valid record or kept live settings off
+when both were damaged. Damage to a slot for either saved version kept
+live settings off. A damaged copy of jq failed its check on both tries
+to enable it. The running reader continued to work.
 
 ## What init does at each start
 

@@ -103,12 +103,17 @@ replaces a file. You can then [install it](install.html#install-on-a-fresh-disk)
 | Builds in `target/store` | Depends on the number that you keep | Automatic |
 | Working files of the check | Up to several disk images during a run | Automatic, when the check ends |
 | ISO files from `--iso` and `--restore` | One full ISO each | By you |
-| Virtual disks | 32 MiB each | By you |
+| Console disk from the standard ISO | 32 MiB | By you |
+| [Live console disk](apply.html) from `--live` | 32 MiB plus settings, the compiler, a file reader and any cached programs | By you |
 | The compiler in `target/valvalia` and downloaded programs | Fixed | By you |
 
 An installed disk does not grow. It holds the current system, one
 [previous system](rollback.html) and up to 16 KiB of saved edits for each. If both systems are
 identical, the ISO and the disk hold their files only once.
+The live disk also has room for the current and previous
+[live settings](design.html#applying-a-live-edit). Keep a copy of the disk
+to save these settings and your edits. `./check --restore` recreates a
+stored ISO and leaves your virtual disks alone.
 
 ## Limits
 

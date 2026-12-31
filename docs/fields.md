@@ -13,6 +13,24 @@ shows how to change, preview and install a selection.
 Set `plasma` to choose the [desktop settings](desktop-settings.html#fields).
 Only the [Plasma installer](installed.html) uses that field.
 
+## Live console definitions
+
+On a [live disk](apply.html), put these files in your home. Each defines
+one public function with the same name as the file, without `.vva`. It
+takes no arguments and returns a vector of pairs. Names in each list
+must be unique. Use `apply --preview` to check all pending edits together.
+
+| File | Pair | Rules |
+|---|---|---|
+| `users.vva` | Account and UID | Use a free UID from 1 to 65533. The account needs the `users` group. Live accounts and [additional installed accounts](#users-and-groups) share 14 places. |
+| `services.vva` | Reader and account | Up to 32 readers. A reader needs an installed or live account. A change to its UID restarts it. |
+| `programs.vva` | Program and input | Choose a cached `jq`, `sort` or `wc` that the installation has left out. Save its input in your home first. |
+| `files.vva` | File name and text | Choose a free name in `/etc` other than `localtime`. The installed and live extra files share 32 entries and 16 KiB. |
+
+Use `u32` for a UID and `&'static str` for every other value.
+Remove a file and run `apply` to drop its entries. To remove an account
+in use, change or remove its readers in the same update.
+
 ## Host
 
 Set these in `select`, for example `defaults.hostname = "workstation";`.
@@ -120,7 +138,7 @@ refuses other values. The field `previous` is a storage version. It is not the
 |---|---|
 | `bootloader` | `bios.s` |
 | `installer` | `install.vva` |
-| `disk` | `sda` with 65,536 sectors of 512 bytes. Data starts at sector 63488 and the home at 63504. |
+| `disk` | The base system uses the first 65,536 sectors of 512 bytes on `sda`. Data starts at sector 63488 and the home at 63504. A live disk stores tools and settings after this area. |
 | `previous` | `Storage::V1` |
 | `upgrade` | `Storage::V2(Some(Replay::V1))` |
 

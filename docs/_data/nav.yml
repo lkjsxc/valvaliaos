@@ -9,6 +9,7 @@
 - title: Guides
   pages:
     - { url: /declaration.html, name: Declare a system }
+    - { url: /apply.html, name: Apply a change in the console }
     - { url: /host.html, name: Host name and /etc files }
     - { url: /accounts.html, name: 'Users, time zone and locale' }
     - { url: /services.html, name: Service order and restart }
@@ -31,6 +32,8 @@
 - title: How it works
   pages:
     - { url: /design.html, name: From description to disk }
+    - { url: /timing.html, name: Time to apply a change }
+    - { url: /time-steps.html, name: Time by step }
     - { url: /upgrades.html, name: Interrupted upgrades }
 - title: Status
   pages:

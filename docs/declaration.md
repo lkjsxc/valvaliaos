@@ -10,6 +10,10 @@ users and groups, the time zone and locale, the services with their file
 access, the author's home files, the kernel options and the disk layout. The builder, installer and init all compile the same
 description. ValvaliaOS runs in QEMU only for now.
 
+To change a running console, see [Apply a change](apply.html). Its
+[four definitions](fields.html#live-console-definitions) extend the
+installed selection.
+
 - [System defaults](https://github.com/lkjsxc/valvaliaos/blob/main/src/system.vva)
   hold the shipped services and installation.
 - [Home defaults](https://github.com/lkjsxc/valvaliaos/blob/main/src/profile.vva)

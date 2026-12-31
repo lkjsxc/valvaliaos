@@ -1,0 +1,199 @@
+// Online changes for an installed console disk. The home holds the
+// editable modules. The journal holds the last two accepted generations,
+// independent of later edits or of a failed evaluation.
+use crate::{active, evaluate, generation, volume, system};
+use crate::generation::{Part, History, USERS, SERVICES, PROGRAMS, FILES};
+use crate::home::Home;
+
+pub struct Session {
+    disk: volume::Volume,
+    history: History,
+    checked: Option<Vec<Part>>,
+    running: Vec<active::Reader>,
+    blocked: bool,
+}
+
+fn load(world: &mut World, system: &system::System, mut disk: volume::Volume) -> Result<Session, String> {
+    let history = History::read(&mut disk.input).map_err(|s| s.to_string())?;
+    evaluate::check(system, &disk, &history.current, None)?;
+    evaluate::check(system, &disk, &history.previous, None)?;
+    let mut data = world.directory("/data").unwrap();
+    let mut usr = world.directory("/usr").unwrap();
+    data.create_directory("definition").map_err(|_| "Could not prepare the definition directory.".to_string())?;
+    disk.unpack(volume::COMPILER, &mut data, "valvalia").map_err(|s| s.to_string())?;
+    disk.unpack(volume::READER, &mut usr, "valvalia-reader").map_err(|s| s.to_string())?;
+    let mut running = Vec::new();
+    let changes = active::prepare(world, &mut disk, system, &generation::blank(), &history.current, &running)
+        .map_err(|s| s.to_string())?;
+    changes.finish(world, system, &history.current, &mut running)
+        .map_err(|_| "Could not install the saved settings.".to_string())?;
+    Ok(Session { disk, history, checked: None, running, blocked: false })
+}
+
+pub fn open(world: &mut World, out: &mut Stdout, system: &system::System, previous: bool) -> Option<Session> {
+    if previous { return None; }
+    let disk = volume::Volume::open(world)?;
+    match load(world, system, disk) {
+        Ok(session) => {
+            out.write(format!("Live settings, revision {}. Type apply --help for details.\n", session.history.revision).as_bytes());
+            Some(session)
+        }
+        Err(reason) => {
+            out.write(format!("Could not start live settings. {}\n", reason).as_bytes());
+            None
+        }
+    }
+}
+
+const HELP: &[u8] = b"Edit users.vva, services.vva, programs.vva or files.vva in your home.
+  apply --preview   Check the edits and show the changes
+  apply             Use the new settings now and on the next start
+  apply --rollback  Restore the previous settings and keep your edits
+  query NAME FILE   Ask a reader to show a declared file in /etc
+Removing a definition file removes its entries on the next apply.
+";
+
+fn preview(out: &mut Stdout, current: &[Part], next: &[Part]) {
+    for (i, kind) in ["user", "reader", "program", "file"].iter().enumerate() {
+        for (name, _) in &current[i].rows {
+            if next[i].get(name).is_none() {
+                out.write(format!("Remove {} {}\n", kind, name).as_bytes());
+            }
+        }
+        for (name, value) in &next[i].rows {
+            let old = current[i].get(name);
+            if old == Some(value.as_str()) { continue; }
+            let action = if old.is_some() { "Change" } else { "Add" };
+            let detail = match i {
+                USERS => format!("UID {}", value),
+                SERVICES => format!("run as {}", value),
+                PROGRAMS => format!("read {}", value),
+                _ => format!("{} bytes in /etc/{}", value.len(), name),
+            };
+            out.write(format!("{} {} {}, {}\n", action, kind, name, detail).as_bytes());
+        }
+    }
+}
+
+struct ResultCounts {
+    evaluated: usize,
+    reused: usize,
+    changed: bool,
+    files: usize,
+    start: usize,
+    stop: usize,
+}
+
+const RESTART: &str = "Restart the guest to check which settings were saved.";
+
+impl Session {
+    pub fn programs(&self) -> &[(String, String)] { &self.history.current[PROGRAMS].rows }
+
+    pub fn configure(&self, system: &system::System, files: &mut Vec<(String, String)>) {
+        for (name, text) in files.iter_mut() {
+            if *name == "passwd" { *text = active::passwd(system, &self.history.current[USERS]); }
+        }
+        for (name, text) in &self.history.current[FILES].rows {
+            files.push((name.clone(), text.clone()));
+        }
+    }
+
+    pub fn services(&self, out: &mut Stdout) {
+        for reader in &self.running {
+            out.write(format!("{} reads /etc as {}, UID {}, GID {}, PID {}\n",
+                      reader.name, reader.user, reader.uid, reader.gid, reader.pid).as_bytes());
+        }
+    }
+
+    pub fn query(&mut self, out: &mut Stdout, name: &str, file: &str) {
+        if self.blocked { out.write(format!("{}\n", RESTART).as_bytes()); return; }
+        if self.history.current[FILES].get(file).is_none() {
+            out.write(b"Choose a file declared in files.vva.\n");
+            return;
+        }
+        for reader in &mut self.running {
+            if reader.name == name {
+                match reader.read(file) {
+                    Ok(bytes) => {
+                        out.write(format!("{} (PID {}) read /etc/{}\n", name, reader.pid, file).as_bytes());
+                        out.write(&bytes);
+                        if !bytes.ends_with(b"\n") { out.write(b"\n"); }
+                    }
+                    Err(reason) => out.write(format!("{}\n", reason).as_bytes()),
+                }
+                return;
+            }
+        }
+        out.write(b"No such file reader. Type services for the list.\n");
+    }
+
+    fn rollback(&self) -> Result<evaluate::Plan, String> {
+        if self.history.revision == 0 { return Err("There are no previous live settings.".to_string()); }
+        let mut next = Vec::new();
+        for item in &self.history.previous { next.push(item.copy()); }
+        Ok(evaluate::Plan { next, evaluated: 0, reused: 4 })
+    }
+
+    fn change(&mut self, world: &mut World, out: &mut Stdout, system: &system::System,
+              plan: evaluate::Plan, action: &str) -> Result<ResultCounts, String> {
+        let mut counts = ResultCounts { evaluated: plan.evaluated, reused: plan.reused,
+            changed: self.history.changed(&plan.next), files: 0, start: 0, stop: 0 };
+        if !counts.changed { return Ok(counts); }
+        // A successful preview already checked the relationships between
+        // these results. Check any later edits and their dependants again.
+        let before = self.checked.as_deref().unwrap_or(&self.history.current);
+        evaluate::check(system, &self.disk, &plan.next, Some(before))?;
+        if action == "--preview" {
+            preview(out, &self.history.current, &plan.next);
+            self.checked = Some(plan.next);
+            return Ok(counts);
+        }
+        // The next commit can make old slots available for reuse. No
+        // checked plan may keep references to them across a switch.
+        self.checked = None;
+        let changes = active::prepare(world, &mut self.disk, system, &self.history.current, &plan.next, &self.running)
+            .map_err(|s| s.to_string())?;
+        let (files, start, stop) = changes.counts();
+        counts.files = files;
+        counts.start = start;
+        counts.stop = stop;
+        if self.history.save(&mut self.disk.output, plan.next).is_err() {
+            changes.discard(world);
+            self.blocked = true;
+            return Err(format!("Could not save the new settings. {}", RESTART));
+        }
+        if changes.finish(world, system, &self.history.current, &mut self.running).is_err() {
+            self.blocked = true;
+            return Err(format!("The new settings were saved but could not all be applied. {}", RESTART));
+        }
+        Ok(counts)
+    }
+
+    pub fn apply(&mut self, world: &mut World, out: &mut Stdout, system: &system::System,
+                 home: &mut Option<Home>, action: &str) {
+        if action == "--help" { out.write(HELP); return; }
+        let mut clock = world.clock();
+        let start = clock.nanoseconds().unwrap();
+        let plan = if self.blocked { Err(RESTART.to_string()) }
+            else if action == "--rollback" { self.rollback() }
+            else if let Some(files) = home.as_mut() {
+                evaluate::select(world, files, &self.history, self.checked.as_deref())
+            } else { Err("Your home is not available.".to_string()) };
+        let result = match plan {
+            Ok(selected) => self.change(world, out, system, selected, action),
+            Err(reason) => Err(reason),
+        };
+        let elapsed = clock.nanoseconds().unwrap() - start;
+        match result {
+            Ok(counts) => {
+                let verb = if !counts.changed { "No changes" } else if action == "--preview" { "Preview only" }
+                           else if action == "--rollback" { "Restored" } else { "Applied" };
+                out.write(format!("{}, revision {}, {}.{:03} ms\n", verb, self.history.revision,
+                    elapsed / 1000000, elapsed / 1000 % 1000).as_bytes());
+                out.write(format!("Definitions evaluated {}, reused {}. Files changed {}, readers started {}, stopped {}.\n",
+                    counts.evaluated, counts.reused, counts.files, counts.start, counts.stop).as_bytes());
+            }
+            Err(reason) => out.write(format!("Apply failed. {}\n", reason).as_bytes()),
+        }
+    }
+}

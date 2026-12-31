@@ -1,0 +1,13 @@
+// Let the host cache one built-in program for later use on a live disk.
+// The same Tool declarations supply the names and hashes for ISO builds.
+mod profile;
+mod system;
+mod selection;
+use system::Tool;
+
+pub fn main(mut out: Stdout) {
+    for tool in [Tool::Jq(""), Tool::Sort(""), Tool::Wc("")] {
+        let program = tool.program();
+        out.write(format!("{} {} {}\n", program.name, program.path, program.sha256).as_bytes());
+    }
+}

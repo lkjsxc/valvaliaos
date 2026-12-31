@@ -9,7 +9,8 @@ fn recipe(rig: &mut Rig, name: &str) -> String {
     let dst = format!("scratch/{}/program", name);
     let mut fields = vec![COMPILER.to_string(), name.to_string(), "build".to_string(), src];
     let sources = if name == "init" {
-        vec!["init", "system", "selection", "recovery", "disk", "profile", "home", "lines", "changes", "console", "program", "transfer"]
+        vec!["init", "system", "selection", "recovery", "disk", "profile", "home", "lines", "changes", "console",
+             "program", "transfer", "volume", "generation", "literals", "evaluate", "active", "live"]
     } else {
         for arg in ["--grant", "input", "--grant", "output"] { fields.push(arg.to_string()); }
         vec![name, "client"]

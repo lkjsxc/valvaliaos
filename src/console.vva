@@ -12,6 +12,8 @@ const HELP: &[u8] = b"Commands
   declare           Print your home as valvalia code
   status            Show the system and the state of your home
   services          List the declared services and their access
+  apply --help      Show how to apply settings on a live disk
+  query NAME FILE   Ask a running reader for a file in /etc
   etc [NAME]        List the files in /etc or print one
   network           Show the network settings
   lookup HOST       Find the IPv4 address of a host
@@ -32,7 +34,7 @@ To stop the virtual machine in QEMU, press Ctrl+A, then X.
 
 use crate::home::Home;
 use crate::profile::{self, Alias, Problem};
-use crate::{changes, lines, program, system, transfer};
+use crate::{changes, lines, program, system, transfer, live};
 use crate::transfer::Failure;
 
 struct Settings {
@@ -133,12 +135,14 @@ fn files(out: &mut Stdout, home: &mut Home) {
     table(out, &rows);
 }
 
-fn configuration(world: &mut World, out: &mut Stdout, words: &[&str]) {
-    let files = system::system().configuration();
+fn configuration(world: &mut World, out: &mut Stdout, words: &[&str], plan: &system::System, session: Option<&live::Session>) {
+    let mut files = Vec::new();
+    for (name, text) in plan.configuration() { files.push((name.to_string(), text)); }
+    if let Some(active) = session { active.configure(plan, &mut files); }
     if words.len() == 1 {
         let mut rows = Vec::new();
         for (name, text) in &files {
-            let kind = if ["hostname", "hosts", "resolv.conf", "passwd", "group", "timezone", "locale.conf", "os-release"].contains(name) {
+            let kind = if ["hostname", "hosts", "resolv.conf", "passwd", "group", "timezone", "locale.conf", "os-release"].contains(&name.as_str()) {
                 "generated"
             } else { "declared" };
             rows.push((name.to_string(), lines::count(text.lines().count()), kind.to_string()));
@@ -339,6 +343,11 @@ fn present(out: &mut Stdout, home: &Home, name: &str) -> bool {
 fn arguments(out: &mut Stdout, words: &[&str]) -> bool {
     let n = words.len();
     let suffix = match words[0] {
+        "apply" => {
+            if n == 1 || (n == 2 && ["--help", "--preview", "--rollback"].contains(&words[1])) { return true; }
+            " [--preview | --rollback | --help]"
+        }
+        "query" => { if n == 3 { return true; } " NAME FILE" }
         "fetch" => { if n == 3 { return true; } " URL NAME" }
         "lookup" => { if n == 2 { return true; } " HOST" }
         "etc" => { if n <= 2 { return true; } " [NAME]" }
@@ -547,6 +556,8 @@ fn prompt(template: &str, state: &Option<Home>) -> String {
 // Only the caller may commit a new boot slot.
 pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static str>, reached: bool, saved: bool) -> Option<u8> {
     let mut input = world.stdin();
+    let plan = system::system();
+    let mut session = live::open(world, out, &plan, saved);
     let mut settings = Settings { reached, saved, prompt: "valvaliaos>".to_string(), aliases: Vec::new() };
     let mut damaged = false;
     let mut state = match result {
@@ -607,9 +618,24 @@ pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static st
         match cmd {
             "lookup" => { lookup(world, out, words[1]); continue; }
             "network" => { network(out, reached); continue; }
-            "programs" => { program::list(out); continue; }
-            "run" => { program::run(world, out, words[1], state.as_mut()); continue; }
-            "etc" => { configuration(world, out, &words); continue; }
+            "apply" | "query" => {
+                if let Some(active) = session.as_mut() {
+                    if cmd == "apply" {
+                        let action = if words.len() == 2 { words[1] } else { "" };
+                        active.apply(world, out, &plan, &mut state, action);
+                    } else { active.query(out, words[1], words[2]); }
+                } else {
+                    out.write(b"Use the current system on a disk built with ./check --live.\n");
+                }
+                continue;
+            }
+            "programs" | "run" => {
+                let added = match session.as_ref() { Some(active) => active.programs(), None => &[] };
+                if cmd == "programs" { program::list(out, added); }
+                else { program::run(world, out, words[1], state.as_mut(), added); }
+                continue;
+            }
+            "etc" => { configuration(world, out, &words, &plan, session.as_ref()); continue; }
             "boot" => {
                 if (words[1] == "previous") == saved {
                     out.write(format!("The {} system is already in use.\n", words[1]).as_bytes());
@@ -623,7 +649,11 @@ pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static st
                 continue;
             }
             "help" => { out.write(HELP); continue; }
-            "services" => { services(out); continue; }
+            "services" => {
+                services(out);
+                if let Some(active) = session.as_ref() { active.services(out); }
+                continue;
+            }
             "history" => { previous(out, &history, &command, recorded); continue; }
             _ => {}
         }

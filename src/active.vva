@@ -1,0 +1,174 @@
+// Local file readers run as the declared accounts. The existing /launch
+// checks effective UID, GID and supplementary groups before execve.
+use crate::evaluate;
+use crate::generation::{Part, USERS, SERVICES, PROGRAMS, FILES};
+use crate::system::System;
+use crate::volume::{self, Volume};
+
+const START: &str = "The file reader could not start under its selected account.";
+const STAGE: &str = "Could not prepare the changed files.";
+const REPLY: &str = "The file reader could not read the file.";
+
+pub struct Reader {
+    pub name: String,
+    pub user: String,
+    pub uid: u32,
+    pub gid: u32,
+    pub pid: usize,
+    child: Child,
+    request: File,
+    response: File,
+}
+
+fn receive(file: &mut File, bytes: &mut [u8]) -> Result<(), i64> {
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let n = file.read(&mut bytes[at..])?;
+        if n == 0 { return Err(5); }
+        at += n;
+    }
+    Ok(())
+}
+
+fn number(file: &mut File) -> Result<usize, i64> {
+    let mut bytes = [0u8; 4];
+    receive(file, &mut bytes)?;
+    Ok(volume::number(&bytes))
+}
+
+impl Reader {
+    fn start(world: &mut World, system: &System, name: &str, user: &str, uid: u32, gid: u32) -> Result<Reader, i64> {
+        let exe = world.open_executable("/launch")?;
+        let mut args = system.arguments("usr/valvalia-reader", None);
+        args.push(uid.to_string().into_bytes());
+        args.push(gid.to_string().into_bytes());
+        let mut ids = Vec::new();
+        for group in &system.groups {
+            if group.members.iter().any(|member| *member == user) { ids.push(group.gid); }
+        }
+        ids.sort();
+        for id in ids { args.push(id.to_string().into_bytes()); }
+        let (input, request) = world.pipe()?;
+        let (mut response, output) = world.pipe()?;
+        let sink = world.temporary_file()?;
+        let mut process = world.process();
+        let child = process.spawn_file(&exe, &args, &input, &output, &sink, &sink)?;
+        drop(output);
+        drop(input);
+        let pid = number(&mut response)?;
+        if pid < 2 { return Err(5); }
+        Ok(Reader { name: name.to_string(), user: user.to_string(), uid, gid, pid, child, request, response })
+    }
+
+    pub fn read(&mut self, name: &str) -> Result<Vec<u8>, &'static str> {
+        if self.child.try_wait().map_err(|_| REPLY)?.is_some() { return Err(REPLY); }
+        self.request.write_all(&[name.len() as u8]).map_err(|_| REPLY)?;
+        self.request.write_all(name.as_bytes()).map_err(|_| REPLY)?;
+        let pid = number(&mut self.response).map_err(|_| REPLY)?;
+        let size = number(&mut self.response).map_err(|_| REPLY)?;
+        if pid != self.pid || size > 16384 { return Err(REPLY); }
+        let mut data = Vec::new();
+        data.resize(size, 0u8);
+        receive(&mut self.response, &mut data).map_err(|_| REPLY)?;
+        Ok(data)
+    }
+
+    fn matches(&self, system: &System, parts: &[Part]) -> bool {
+        parts[SERVICES].get(&self.name) == Some(self.user.as_str()) &&
+        evaluate::account(system, &parts[USERS], &self.user) == Some((self.uid, self.gid))
+    }
+
+    fn stop(mut self) {
+        if self.request.write_all(&[0u8]).is_ok() { let _ = self.child.wait(); }
+    }
+}
+
+pub fn passwd(system: &System, users: &Part) -> String {
+    let mut body = system.passwd();
+    for (name, uid) in &users.rows {
+        body.push_str(&format!("{}:x:{}:{}::/:/sbin/nologin\n", name, uid, system.gid("users")));
+    }
+    body
+}
+
+pub struct Changes {
+    files: Vec<(String, String)>,
+    remove: Vec<String>,
+    start: Vec<Reader>,
+    pub stopped: usize,
+}
+
+impl Changes {
+    fn file(&mut self, dir: &mut Directory, name: &str, text: &str) -> Result<(), &'static str> {
+        let pending = format!("next.{}", self.files.len());
+        let mut file = dir.create_new(&pending).map_err(|_| STAGE)?;
+        self.files.push((format!("data/{}", pending), format!("etc/{}", name)));
+        file.write_all(text.as_bytes()).map_err(|_| STAGE)
+    }
+
+    fn prepare(&mut self, world: &mut World, disk: &mut Volume, system: &System,
+               current: &[Part], next: &[Part], running: &[Reader]) -> Result<(), &'static str> {
+        let mut dir = world.directory("/data").map_err(|_| STAGE)?;
+        if current[USERS].rows != next[USERS].rows {
+            self.file(&mut dir, "passwd", &passwd(system, &next[USERS]))?;
+        }
+        for (name, body) in &next[FILES].rows {
+            if current[FILES].get(name) != Some(body.as_str()) { self.file(&mut dir, name, body)?; }
+        }
+        for (name, _) in &current[FILES].rows {
+            if next[FILES].get(name).is_none() { self.remove.push(format!("etc/{}", name)); }
+        }
+        for (name, _) in &next[PROGRAMS].rows {
+            if current[PROGRAMS].get(name).is_none() {
+                let pending = format!("next.{}", self.files.len());
+                disk.unpack(evaluate::package(name).unwrap(), &mut dir, &pending)?;
+                self.files.push((format!("data/{}", pending), name.clone()));
+            }
+        }
+        for (name, _) in &current[PROGRAMS].rows {
+            if next[PROGRAMS].get(name).is_none() { self.remove.push(name.clone()); }
+        }
+        for (name, user) in &next[SERVICES].rows {
+            if running.iter().any(|job| job.name == *name && job.matches(system, next)) { continue; }
+            let (uid, gid) = evaluate::account(system, &next[USERS], user).ok_or(START)?;
+            let reader = Reader::start(world, system, name, user, uid, gid).map_err(|_| START)?;
+            self.start.push(reader);
+        }
+        self.stopped = running.iter().filter(|job| !job.matches(system, next)).count();
+        Ok(())
+    }
+
+    pub fn discard(&self, world: &mut World) {
+        let mut root = world.directory("/").unwrap();
+        for (source, _) in &self.files { let _ = root.remove(source); }
+    }
+
+    pub fn counts(&self) -> (usize, usize, usize) {
+        (self.files.len() + self.remove.len(), self.start.len(), self.stopped)
+    }
+
+    // PID 1 handles one console request at a time. No reader receives a
+    // request until all paths and the service list reflect the same state.
+    pub fn finish(self, world: &mut World, system: &System, next: &[Part], running: &mut Vec<Reader>) -> Result<(), i64> {
+        let mut root = world.directory("/")?;
+        for (source, destination) in &self.files { root.rename(source, destination)?; }
+        for path in &self.remove { root.remove(path)?; }
+        let mut i = 0usize;
+        while i < running.len() {
+            if running[i].matches(system, next) { i += 1; }
+            else { running.remove(i).stop(); }
+        }
+        for reader in self.start { running.push(reader); }
+        Ok(())
+    }
+}
+
+pub fn prepare(world: &mut World, disk: &mut Volume, system: &System,
+               current: &[Part], next: &[Part], running: &[Reader]) -> Result<Changes, &'static str> {
+    let mut changes = Changes { files: Vec::new(), remove: Vec::new(), start: Vec::new(), stopped: 0 };
+    if let Err(reason) = changes.prepare(world, disk, system, current, next, running) {
+        changes.discard(world);
+        return Err(reason);
+    }
+    Ok(changes)
+}

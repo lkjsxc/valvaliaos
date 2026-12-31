@@ -8,6 +8,9 @@ description: Add up to three ready-made Linux programs by name and run them on y
 A selection can add three Linux programs by name. ValvaliaOS already declares where each one comes from and its SHA-256
 digest, so you only choose the home file that it receives.
 
+To enable a program in a running console, [cache it before making a live disk](apply.html#make-a-live-disk).
+You can then edit `programs.vva` and type `apply`.
+
 | Program | What it does | Source |
 |---|---|---|
 | `jq` | Formats JSON | jq 1.8.1, from the [jq project](https://github.com/jqlang/jq/releases/tag/jq-1.8.1) |

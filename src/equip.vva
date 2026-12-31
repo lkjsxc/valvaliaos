@@ -1,0 +1,56 @@
+// Save a newly installed console disk after the ordinary build and boot
+// checks. The caller supplies the compiler copy used by the checked build.
+mod volume;
+mod disk;
+mod system;
+mod selection;
+mod profile;
+use std::sha256::hex_digest;
+
+fn read(dir: &mut Directory, name: &str) -> Vec<u8> {
+    let mut file = dir.open(name).unwrap();
+    file.read_to_end().unwrap()
+}
+
+fn optional(root: &mut Directory, app: system::Program) -> Result<Vec<u8>, String> {
+    let mut target = root.open_directory("target").map_err(|_| "Could not open target.".to_string())?;
+    let name = app.path.strip_prefix("target/").unwrap();
+    let mut file = match target.open_regular(name) {
+        Err(2) => return Ok(Vec::new()),
+        Err(_) => return Err(format!("Could not read {}.", app.path)),
+        Ok(file) => file,
+    };
+    let bytes = file.read_to_end().map_err(|_| format!("Could not read {}.", app.path))?;
+    if hex_digest(&bytes) != app.sha256 {
+        return Err(format!("{} differs from the published program.", app.path));
+    }
+    Ok(bytes)
+}
+
+fn prepare(root: &mut Directory, work: &mut Directory, out: &mut Stdout) -> Result<(), String> {
+    let disk = read(work, "installed.raw");
+    assert_eq!(disk.len(), volume::BASE * 512);
+    let programs = vec![read(work, "tools/valvalia"), read(work, "reader"),
+        optional(root, system::Tool::Jq("").program())?, optional(root, system::Tool::Sort("").program())?];
+    for (i, program) in ["valvalia", "file reader", "jq", "sort and wc"].iter().enumerate() {
+        if !programs[i].is_empty() {
+            out.write(format!("Included {} ({} bytes)\n", program, programs[i].len()).as_bytes());
+        }
+    }
+    let mut file = work.create_new("prepared.raw").map_err(|_| "Could not start the new disk.".to_string())?;
+    if file.write_all(&disk).is_err() || volume::store(&mut file, &programs).is_err() {
+        return Err("Could not prepare the new disk.".to_string());
+    }
+    Ok(())
+}
+
+pub fn main(mut world: World) {
+    let args = world.args();
+    let mut root = world.directory(&String::from_utf8(args[0].clone()).unwrap()).unwrap();
+    let mut work = world.directory(".").unwrap();
+    let mut out = world.stdout();
+    if let Err(reason) = prepare(&mut root, &mut work, &mut out) {
+        out.write(format!("{}\n", reason).as_bytes());
+        world.set_exit_status(1);
+    }
+}

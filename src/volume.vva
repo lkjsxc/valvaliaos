@@ -1,0 +1,118 @@
+// The small installation stays at the start of the disk. The optional
+// extension holds the commit records, changed definitions and local tools.
+// All offsets are in 512-byte sectors. Keep independent commits on separate
+// 4 KiB pages, even when the kernel groups neighboring sector writes.
+use crate::disk;
+use std::sha256::digest;
+
+pub const BASE: usize = 65536;
+pub const FIRST: usize = BASE + 8;
+pub const SECOND: usize = FIRST + 8;
+pub const RECORDS: usize = SECOND + 8;
+pub const RECORD_BYTES: usize = 65536;
+pub const MEMBERS: usize = 4;
+pub const COMPILER: usize = 0;
+pub const READER: usize = 1;
+pub const JQ: usize = 2;
+pub const BUSYBOX: usize = 3;
+const PACKAGES: usize = RECORDS + 4 * 3 * (RECORD_BYTES / 512);
+const TITLE: &[u8] = b"valvaliaos live 1\n";
+
+pub fn checksum(sector: &mut [u8; 512]) {
+    let sum = digest(&sector[..480]);
+    sector[480..].copy_from_slice(&sum);
+}
+
+pub fn intact(sector: &[u8; 512]) -> bool {
+    digest(&sector[..480]).as_slice() == &sector[480..]
+}
+
+pub fn number(bytes: &[u8]) -> usize {
+    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize
+}
+
+fn sectors(bytes: usize) -> usize { (bytes + 4095) / 4096 * 8 }
+
+pub fn header(packages: &[Vec<u8>]) -> [u8; 512] {
+    assert_eq!(packages.len(), MEMBERS);
+    let mut page = [0u8; 512];
+    page[..TITLE.len()].copy_from_slice(TITLE);
+    for (index, bytes) in packages.iter().enumerate() {
+        let at = 32 + index * 36;
+        page[at..at + 4].copy_from_slice(&(bytes.len() as u32).to_le_bytes());
+        page[at + 4..at + 36].copy_from_slice(&digest(bytes));
+    }
+    checksum(&mut page);
+    page
+}
+
+pub fn store(output: &mut File, packages: &[Vec<u8>]) -> Result<(), i64> {
+    let page = header(packages);
+    let mut sector = PACKAGES;
+    for item in packages {
+        output.seek((sector * 512) as i64, 0)?;
+        output.write_all(item)?;
+        sector += sectors(item.len());
+    }
+    output.truncate(sector * 512)?;
+    output.sync()?;
+    output.seek((BASE * 512) as i64, 0)?;
+    output.write_all(&page)?;
+    output.sync()
+}
+
+pub struct Volume {
+    pub input: File,
+    pub output: File,
+    index: [u8; 512],
+}
+
+pub fn identify(file: &mut File, size: usize) -> Option<[u8; 512]> {
+    if size < PACKAGES * 512 { return None; }
+    let page = disk::sector(file, BASE);
+    if &page[..TITLE.len()] != TITLE || !intact(&page) { return None; }
+    let mut end = PACKAGES;
+    for i in 0usize..MEMBERS {
+        let length = number(&page[32 + 36 * i..]);
+        if (i <= READER && length == 0) || length > 128 * 1024 * 1024 { return None; }
+        end += sectors(length);
+    }
+    if end * 512 > size { return None; }
+    Some(page)
+}
+
+impl Volume {
+    pub fn open(world: &mut World) -> Option<Volume> {
+        let mut input = disk::open_device(world, "sda");
+        let size = input.seek(0, 2).unwrap();
+        let index = identify(&mut input, size)?;
+        let mut devices = world.directory("/dev").unwrap();
+        let output = devices.create("sda").unwrap();
+        Some(Volume { input, output, index })
+    }
+
+    pub fn length(&self, member: usize) -> usize {
+        number(&self.index[32 + 36 * member..])
+    }
+
+    pub fn unpack(&mut self, member: usize, folder: &mut Directory, name: &str) -> Result<(), &'static str> {
+        let length = self.length(member);
+        if length == 0 { return Err("This program is missing from the disk."); }
+        let mut sector = PACKAGES;
+        for i in 0usize..member { sector += sectors(self.length(i)); }
+        disk::seek(&mut self.input, sector);
+        let mut bytes = Vec::new();
+        bytes.resize(length, 0u8);
+        disk::read(&mut self.input, &mut bytes);
+        let at = 36 + 36 * member;
+        if digest(&bytes).as_slice() != &self.index[at..at + 32] {
+            return Err("The program on disk failed its checksum.");
+        }
+        let mut file = folder.create_new(name).map_err(|_| "The program file already exists.")?;
+        if file.write_all(&bytes).is_err() || file.set_executable().is_err() {
+            let _ = folder.remove(name);
+            return Err("The program could not be installed.");
+        }
+        Ok(())
+    }
+}

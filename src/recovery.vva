@@ -24,7 +24,10 @@ pub fn open(world: &mut World) -> Disk {
     };
     let layout = system::installation().disk;
     let mut input = disk::open(world, &layout);
-    assert_eq!(input.seek(0, 2).unwrap(), layout.sectors * 512);
+    let length = input.seek(0, 2).unwrap();
+    if length != layout.sectors * 512 {
+        assert!(crate::volume::identify(&mut input, length).is_some());
+    }
     let mut marker = [0u8; 512];
     marker[..disk::MARKER.len()].copy_from_slice(disk::MARKER);
     assert!(disk::sector(&mut input, layout.data) == marker);

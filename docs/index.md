@@ -39,6 +39,9 @@ To try the console system without building it, use the [ready-made ISO](release.
 2. [Install in QEMU](install.html) to keep an installed system and use it.
 3. [Declare a system](declaration.html) to change it and build your own.
 
+To try a change while the guest is running, [make a live console disk](apply.html).
+See [how long each change takes](timing.html).
+
 ## Find a topic
 
 - [Host name and `/etc` files](host.html) shows how to set the host name and add

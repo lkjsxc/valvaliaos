@@ -8,6 +8,8 @@ description: Set the Linux users and groups of the guest, its time zone and its 
 A selection can set the Linux users and groups of the guest, a fixed time zone and the
 locale. ValvaliaOS creates the matching files in `/etc` from it at every start.
 
+To add a service account while the console is running, [edit `users.vva`](apply.html#change-the-account).
+
 ## Set the values
 
 In `src/selection.vva`, replace the `select` function with this one.

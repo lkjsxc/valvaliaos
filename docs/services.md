@@ -5,12 +5,15 @@ description: Choose which service starts first, whether init may start it again 
 
 # Declare service order, restart and kernel messages
 
-The system has two services, a reader and a writer. By default they run the programs `viewer` and
+The system starts two services at boot, a reader and a writer. By default they run the programs `viewer` and
 `editor`. A selection can set which one starts first and whether init may start it a second time. It can
 also set which kernel messages appear on the serial port.
 
 Both services are short. They check their access to a shared note at every start of the system and then end,
 before the [console](console.html) opens.
+
+On a [live console disk](apply.html), you can also start file readers that
+stay running. The `services` command lists their accounts and process IDs.
 
 ## Set the values
 

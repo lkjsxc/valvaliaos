@@ -1,0 +1,42 @@
+// A long-lived file reader started by /launch under the selected user.
+// The supervisor asks for one declared basename at a time. The replies
+// include this process's PID so a caller can see when it was replaced.
+fn receive(input: &mut Stdin, data: &mut [u8]) -> bool {
+    let mut offset = 0usize;
+    while offset < data.len() {
+        let size = input.read(&mut data[offset..]).unwrap();
+        if size == 0 { return false; }
+        offset += size;
+    }
+    true
+}
+
+fn read(etc: &mut Directory, name: &str) -> Result<Vec<u8>, i64> {
+    let mut file = etc.open(name)?;
+    file.read_to_end()
+}
+
+pub fn main(mut world: World) {
+    let mut stop = world.stop().unwrap();
+    let pid = stop.target().unwrap().to_le_bytes();
+    let mut etc = world.directory("/etc").unwrap();
+    let mut input = world.stdin();
+    let mut out = world.stdout();
+    out.write(&pid);
+    let mut size = [0u8; 1];
+    let mut name = [0u8; 255];
+    while receive(&mut input, &mut size) && size[0] > 0 {
+        let n = size[0] as usize;
+        if !receive(&mut input, &mut name[..n]) { break; }
+        let key = String::from_utf8(name[..n].to_vec()).unwrap();
+        if key == "." || key == ".." || key.contains('/') { break; }
+        out.write(&pid);
+        match read(&mut etc, &key) {
+            Ok(data) => {
+                out.write(&(data.len() as u32).to_le_bytes());
+                out.write(&data);
+            }
+            Err(_) => out.write(&u32::MAX.to_le_bytes()),
+        }
+    }
+}

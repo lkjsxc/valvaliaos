@@ -1,0 +1,207 @@
+// Evaluate one definition as a valvalia module. Only the driver is the
+// entry point. Its only grant is stdout. Lengths preserve tabs and newlines
+// without turning user data into commands or additional records.
+use crate::{profile, volume, system};
+use crate::generation::{self, Part, History, USERS, SERVICES, PROGRAMS, FILES};
+use crate::home::Home;
+
+const DRIVER: &str = "mod selected;
+fn put(out: &mut Stdout, text: &str) {
+    out.write(&(text.len() as u32).to_le_bytes());
+    out.write(text.as_bytes());
+}
+pub fn main(mut out: Stdout) {
+";
+
+fn evaluate(world: &mut World, index: usize, source: Vec<u8>) -> Result<Part, String> {
+    let mut dir = world.directory("/data/definition").unwrap();
+    let section = match index {
+        USERS => "users",
+        SERVICES => "services",
+        PROGRAMS => "programs",
+        _ => "files",
+    };
+    if let Some(output) = crate::literals::evaluate(section, &source) {
+        return Part::parse(source, &output).map_err(|s| s.to_string());
+    }
+    let ty = if index == USERS { "u32" } else { "&'static str" };
+    let value = if index == USERS { "&value.to_string()" } else { "value" };
+    let driver = format!("{}    let rows: Vec<(&'static str, {})> = selected::{}();\n    for (key, value) in rows {{ put(&mut out, key); put(&mut out, {}); }}\n}}\n", DRIVER, ty, section, value);
+    let problem = "The compiler could not be started.".to_string();
+    for (name, data) in [("selected.vva", source.as_slice()), ("evaluate.vva", driver.as_bytes())] {
+        let mut file = dir.create(name).map_err(|_| problem.clone())?;
+        file.write_all(data).map_err(|_| problem.clone())?;
+    }
+    let compiler = world.open_executable("/data/valvalia").map_err(|_| problem.clone())?;
+    let input = world.temporary_file().unwrap();
+    let mut output = world.temporary_file().unwrap();
+    let mut errors = world.temporary_file().unwrap();
+    let sink = world.temporary_file().unwrap();
+    // Keep all source lookups inside this definition and its fixed driver.
+    // A module cannot silently acquire a dependency on an unrelated file.
+    let args = vec![b"run".to_vec(), b"evaluate.vva".to_vec(), b"--source-dir".to_vec(),
+                    b"/data/definition".to_vec(), b"--engine".to_vec(),
+                    b"interpreter".to_vec(), b"--grant".to_vec(), b"out".to_vec()];
+    let mut process = world.process();
+    let mut child = process.spawn_file(&compiler, &args, &input, &output, &errors, &sink)
+        .map_err(|_| problem.clone())?;
+    let code = child.wait().map_err(|_| problem)?;
+    if code != 0 {
+        let mut reason = format!("The compiler exited with status {}.\n", code);
+        let mut bytes = [0u8; 2048];
+        errors.rewind().unwrap();
+        let n = errors.read(&mut bytes).unwrap();
+        for &byte in &bytes[..n] {
+            if byte == 10 || byte == 9 || (byte >= 32 && byte <= 126) { reason.push(byte as char); }
+        }
+        return Err(reason);
+    }
+    if output.seek(0, 2).unwrap() > volume::RECORD_BYTES {
+        return Err("The result exceeds 64 KiB.".to_string());
+    }
+    output.rewind().unwrap();
+    Part::parse(source, &output.read_to_end().unwrap()).map_err(|s| s.to_string())
+}
+
+pub struct Plan {
+    pub next: Vec<Part>,
+    pub evaluated: usize,
+    pub reused: usize,
+}
+
+pub fn select(world: &mut World, home: &mut Home, history: &History, checked: Option<&[Part]>) -> Result<Plan, String> {
+    let mut plan = Plan { next: Vec::new(), evaluated: 0, reused: 0 };
+    for (i, name) in generation::NAMES.iter().enumerate() {
+        let source = match home.read(name) {
+            Ok(None) => Vec::new(),
+            Ok(Some(text)) => {
+                if text.is_empty() { return Err(format!("{} is empty. Define the function or remove the file.", name)); }
+                text
+            }
+            Err(_) => return Err(format!("Could not read {}.", name)),
+        };
+        let part = if source == history.current[i].source {
+            plan.reused += 1;
+            history.current[i].copy()
+        } else if source == history.previous[i].source {
+            plan.reused += 1;
+            history.previous[i].copy()
+        } else if let Some(saved) = checked.filter(|parts| source == parts[i].source) {
+            plan.reused += 1;
+            saved[i].copy()
+        } else if source.is_empty() {
+            Part::empty()
+        } else {
+            plan.evaluated += 1;
+            evaluate(world, i, source).map_err(|reason| format!("{}: {}", name, reason))?
+        };
+        plan.next.push(part);
+    }
+    for (name, input) in &plan.next[PROGRAMS].rows {
+        if history.current[PROGRAMS].get(name) != Some(input.as_str()) &&
+           package(name).is_some() && profile::valid(input) && !home.contains(input) {
+            return Err(format!("programs.vva: Save {} in your home before adding {}.", input, name));
+        }
+    }
+    Ok(plan)
+}
+
+pub fn account(system: &system::System, users: &Part, name: &str) -> Option<(u32, u32)> {
+    for user in system.accounts() {
+        if user.name == name { return Some((user.uid, system.gid(user.group))); }
+    }
+    let uid = users.get(name)?.parse::<u32>().ok()?;
+    Some((uid, system.gid("users")))
+}
+
+pub fn package(name: &str) -> Option<usize> {
+    match name {
+        "jq" => Some(volume::JQ),
+        "sort" | "wc" => Some(volume::BUSYBOX),
+        _ => None,
+    }
+}
+
+fn users(system: &system::System, part: &Part) -> Result<(), String> {
+    if part.rows.len() + system.users.len() > 14 {
+        return Err("The system permits 14 users in addition to the two service users.".to_string());
+    }
+    if !part.rows.is_empty() && !system.groups.iter().any(|g| g.name == "users") {
+        return Err("Declare the users group before adding accounts.".to_string());
+    }
+    let base = system.accounts();
+    for (index, (name, value)) in part.rows.iter().enumerate() {
+        if let Some(reason) = system::invalid_name(name) { return Err(reason); }
+        let uid = value.parse::<u32>().unwrap_or(0);
+        if uid == 0 || uid > 65533 || value != &uid.to_string() {
+            return Err(format!("Choose a UID from 1 to 65533 for {}.", name));
+        }
+        if base.iter().any(|user| user.name == name.as_str() || user.uid == uid) ||
+           part.rows[..index].iter().any(|(_, other)| value == other) {
+            return Err(format!("The name {} or UID {} is already in use.", name, uid));
+        }
+    }
+    Ok(())
+}
+
+fn validate(system: &system::System, disk: &volume::Volume, parts: &[Part], i: usize) -> Result<(), String> {
+    let part = &parts[i];
+    if part.rows.len() > profile::LIMIT { return Err("Use at most 32 entries.".to_string()); }
+    for (pos, (name, _)) in part.rows.iter().enumerate() {
+        if part.rows[..pos].iter().any(|(other, _)| name == other) {
+            return Err(format!("The name {} is repeated.", name));
+        }
+    }
+    if i == USERS { return users(system, part); }
+    if i == SERVICES {
+        for (name, user) in &part.rows {
+            if let Some(reason) = system::invalid_name(name) { return Err(reason); }
+            if name == system.reader.executable || name == system.writer.executable {
+                return Err(format!("There is already a service named {}.", name));
+            }
+            if account(system, &parts[USERS], user).is_none() {
+                return Err(format!("{} needs an account named {}.", name, user));
+            }
+        }
+    }
+    if i == PROGRAMS {
+        for (name, input) in &part.rows {
+            let item = package(name).ok_or_else(|| format!("Unknown program {}. Choose jq, sort or wc.", name))?;
+            if disk.length(item) == 0 { return Err(format!("{} was not cached on this disk.", name)); }
+            if !profile::valid(input) { return Err(format!("Use a home file name for {}.", name)); }
+            if system.programs().iter().any(|app| app.name == name.as_str()) ||
+               system.reader.executable == name.as_str() || system.writer.executable == name.as_str() {
+                return Err(format!("The installation already uses /{}.", name));
+            }
+        }
+    }
+    if i == FILES {
+        let original = system.configuration();
+        let mut total = 0usize;
+        for file in &system.etc { total += file.text.len(); }
+        for (name, body) in &part.rows {
+            if !profile::valid(name) || name == "localtime" || original.iter().any(|(base, _)| *base == name.as_str()) {
+                return Err(format!("Choose an unused file name in /etc instead of {}.", name));
+            }
+            if !profile::text(body.as_bytes()) { return Err(format!("Use plain text for {}.", name)); }
+            total += body.len();
+        }
+        if total > 16384 || part.rows.len() + system.etc.len() > profile::LIMIT {
+            return Err("Use at most 32 declared files and 16 KiB in /etc.".to_string());
+        }
+    }
+    Ok(())
+}
+
+// A user change can also invalidate a service whose own text did not
+// change. A program or file change has no such dependency.
+pub fn check(system: &system::System, disk: &volume::Volume, parts: &[Part], before: Option<&[Part]>) -> Result<(), String> {
+    for i in 0usize..4 {
+        if let Some(previous) = before {
+            if parts[i].rows == previous[i].rows &&
+               (i != SERVICES || parts[USERS].rows == previous[USERS].rows) { continue; }
+        }
+        validate(system, disk, parts, i).map_err(|reason| format!("{}: {}", generation::NAMES[i], reason))?;
+    }
+    Ok(())
+}

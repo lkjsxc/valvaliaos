@@ -85,10 +85,12 @@ still there when you switch back.
 
 ## Limits
 
-- The disk keeps one previous system. Both must fit on 32 MiB with the kernel.
+- The disk keeps one previous system. Both must fit in the first 32 MiB with the kernel.
   Older ISOs can be [restored from the saved builds](storage.html#restore-an-iso) and installed on another disk.
 - You choose the system in the console. If the current system does not reach its
   console, you cannot switch.
 - A new pair of selections needs a new installation on a blank disk.
+- A [live disk](apply.html) has extra space for settings on the current system.
+  Use `apply --rollback` to undo a live change. This leaves the boot choice alone.
 - `upgrade` works only in the current system. It belongs to the separate
   [test of interrupted upgrades](upgrades.html).

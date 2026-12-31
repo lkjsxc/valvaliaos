@@ -91,8 +91,10 @@ editor on purpose and starts another. Status 137 records that stop.
 | Setting | Effect |
 |---|---|
 | `./check --iso FILE` | Writes the tested ISO to a new file and [keeps the build](storage.html) |
+| `./check --live FILE` | Writes a [console disk for live changes](apply.html) to a new file |
 | `./check --power` | Also [stops QEMU during the upgrade and again during recovery](upgrades.html#stop-before-each-write) |
 | `./check --fetch` | Downloads the [declared programs](tools.html) and checks their digests |
+| `./check --fetch jq` | Caches jq for the next live disk. Use `sort` or `wc` for BusyBox. |
 | `./check --space` | Shows the saved builds and their size |
 | `./check --clean` | Removes builds over the declared number now |
 | `./check --restore NUMBER FILE` | Writes a saved ISO to a new file |

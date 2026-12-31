@@ -26,6 +26,8 @@ Commands
   declare           Print your home as valvalia code
   status            Show the system and the state of your home
   services          List the declared services and their access
+  apply --help      Show how to apply settings on a live disk
+  query NAME FILE   Ask a running reader for a file in /etc
   etc [NAME]        List the files in /etc or print one
   network           Show the network settings
   lookup HOST       Find the IPv4 address of a host
@@ -43,6 +45,12 @@ Use edit to change them. Type show aliases to see the short names.
 If output stops after Ctrl+S, press Ctrl+Q.
 To stop the virtual machine in QEMU, press Ctrl+A, then X.
 ```
+
+On a [live disk](apply.html), `apply --preview` checks edits in your home.
+Use `apply` to put them into effect and `apply --rollback` to return to the
+previous settings. Use `services` to find a reader and `query NAME FILE`
+to ask it for a file declared in `files.vva`. See the
+[four definitions and their limits](fields.html#live-console-definitions).
 
 `SYSTEM` is `current` or `previous`. [Return to the previous system](rollback.html)
 explains the choice, and [Host name and `/etc` files](host.html#read-the-files-in-the-guest)

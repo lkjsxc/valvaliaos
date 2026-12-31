@@ -9,16 +9,19 @@ if [[ $(sha256sum < "$compiler" | cut -d' ' -f1) != 35610f67629d45ddb4c287f54d87
 fi
 checking=no
 output=
+requested=
 if [[ $# == 0 || ( $# == 1 && $1 == --power ) ]]; then
     checking=yes
-elif [[ $# == 2 && $1 == --iso && -n $2 ]]; then
+elif [[ $# == 2 && $1 == --fetch && ( $2 == jq || $2 == sort || $2 == wc ) ]]; then
+    requested=$2
+elif [[ $# == 2 && ( $1 == --iso || $1 == --live ) && -n $2 ]]; then
     checking=yes
     output=$2
 elif [[ $# == 3 && $1 == --restore && $2 =~ ^[0-9]{1,3}$ && -n $3 ]]; then
     output=$3
 elif [[ $# != 1 || ( $1 != --space && $1 != --clean && $1 != --fetch ) ]]; then
-    printf '%s\n' 'Usage: ./check [--iso NEW_FILE | --power]' '       ./check --space' \
-        '       ./check --clean' '       ./check --restore NUMBER NEW_FILE' '       ./check --fetch' >&2
+    printf '%s\n' 'Usage: ./check [--iso NEW_FILE | --live NEW_FILE | --power]' '       ./check --space' \
+        '       ./check --clean' '       ./check --restore NUMBER NEW_FILE' '       ./check --fetch [jq | sort | wc]' >&2
     exit 1
 fi
 if [[ -n $output ]]; then
@@ -50,7 +53,15 @@ if [[ $checking == no ]]; then
         exit 1
     fi
     if [[ $1 == --fetch ]]; then
-        "$compiler" run src/fetch.vva --engine interpreter --grant out > "$work/inputs"
+        if [[ -z $requested ]]; then
+            "$compiler" run src/fetch.vva --engine interpreter --grant out > "$work/inputs"
+        else
+            "$compiler" run src/catalog.vva --engine interpreter --grant out > "$work/catalog"
+            while read -r program file digest; do
+                if [[ $program == "$requested" ]]; then printf '%s %s\n' "$file" "$digest"; fi
+            done < "$work/catalog" > "$work/inputs"
+            [[ -s $work/inputs ]]
+        fi
         bash tests/fetch.sh "$work"
         exit 0
     fi

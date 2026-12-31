@@ -6,10 +6,13 @@ use crate::home::Home;
 
 const LIMIT: usize = 64 * 1024;
 
-pub fn list(out: &mut Stdout) {
+pub fn list(out: &mut Stdout, added: &[(String, String)]) {
     let programs = system::system().program_rows();
-    if programs.is_empty() { out.write(b"No programs are declared.\n"); }
+    if programs.is_empty() && added.is_empty() { out.write(b"No programs are declared.\n"); }
     for row in &programs { out.write(format!("{}\n", row).as_bytes()); }
+    for (name, input) in added {
+        out.write(format!("{} receives {}, full guest privileges\n", name, input).as_bytes());
+    }
 }
 
 struct Stream {
@@ -117,22 +120,25 @@ fn execute(world: &mut World, out: &mut Stdout, name: &str, data: &[u8]) -> Resu
     Ok(())
 }
 
-pub fn run(world: &mut World, out: &mut Stdout, name: &str, home: Option<&mut Home>) {
+pub fn run(world: &mut World, out: &mut Stdout, name: &str, home: Option<&mut Home>, added: &[(String, String)]) {
     let programs = system::system().programs();
-    let app = match programs.iter().find(|app| app.name == name) {
-        Some(app) => app,
-        _ => {
-            out.write(format!("No program named {}. Type programs for the list.\n", name).as_bytes());
-            return;
-        }
+    let input = if let Some(app) = programs.iter().find(|app| app.name == name) {
+        app.input
+    } else if let Some((_, file)) = added.iter().find(|(program, _)| program == name) {
+        file.as_str()
+    } else {
+        out.write(format!("No program named {}. Type programs for the list.\n", name).as_bytes());
+        return;
     };
     if let Some(files) = home {
-        if let Ok(Some(bytes)) = files.read(app.input) {
+        if let Ok(Some(bytes)) = files.read(input) {
             if execute(world, out, name, &bytes).is_err() {
                 out.write(format!("{} did not return a result. It may not have started.\n", name).as_bytes());
             }
             return;
         }
+        out.write(format!("Could not read the home file {}. The program was not run.\n", input).as_bytes());
+        return;
     }
     out.write(b"Home is not available. The program was not run.\n");
 }

@@ -86,6 +86,12 @@ impl Builder {
             sources.push("console");
             sources.push("program");
             sources.push("transfer");
+            sources.push("volume");
+            sources.push("generation");
+            sources.push("literals");
+            sources.push("evaluate");
+            sources.push("active");
+            sources.push("live");
         }
         for stem in sources {
             let file = format!("{}.vva", stem);

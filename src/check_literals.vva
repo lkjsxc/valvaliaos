@@ -1,0 +1,53 @@
+// Compare literal vectors with the binary output format of the driver.
+// Everything outside the recognized spelling must use valvalia itself.
+mod literals;
+
+fn expected(section: &str, source: &[u8], rows: &[(&str, &str)]) {
+    let mut bytes = Vec::new();
+    for (key, value) in rows {
+        for text in [*key, *value] {
+            bytes.extend_from_slice(&(text.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(text.as_bytes());
+        }
+    }
+    assert_eq!(literals::evaluate(section, source).unwrap(), bytes);
+    // No prefix of a complete definition qualifies.
+    for end in 0usize..source.len() {
+        assert!(literals::evaluate(section, &source[..end]).is_none());
+    }
+}
+
+pub fn main() {
+    expected("users",
+        b"pub fn users() -> Vec<(&'static str, u32)> { vec![(\"editor\", 18), (\"a\", 4294967295)] }\n",
+        &[("editor", "18"), ("a", "4294967295")]);
+    expected("services",
+        b"pub fn services() -> Vec<(&'static str, &'static str)> { vec![(\"watch\", \"viewer\")] }\n",
+        &[("watch", "viewer")]);
+    expected("programs",
+        b"pub fn programs() -> Vec<(&'static str, &'static str)> { vec![(\"wc\", \"words.txt\")] }\n",
+        &[("wc", "words.txt")]);
+    expected("files",
+        b"pub fn files() -> Vec<(&'static str, &'static str)> { vec![(\"foo\", \"\\\"quoted\\\"\\t\\\\\\n\"), (\"bar\", \"\")] }\n",
+        &[("foo", "\"quoted\"\t\\\n"), ("bar", "")]);
+    for number in ["", "01", "-1", "4294967296", "2u32", "1000 + 55", "local()", "0x10"] {
+        let source = format!("pub fn users() -> Vec<(&'static str, u32)> {{ vec![(\"x\", {})] }}\n", number);
+        assert!(literals::evaluate("users", source.as_bytes()).is_none());
+    }
+    let first = "pub fn files() -> Vec<(&'static str, &'static str)> { vec![";
+    for value in ["\\x24", "\\r", "\\0", "line\nbreak", "\"", "\\", "\\u{3030}"] {
+        let source = format!("{}(\"file\", \"{}\")] }}\n", first, value);
+        assert!(literals::evaluate("files", source.as_bytes()).is_none());
+    }
+    let mut many = String::from(first);
+    for i in 0usize..33 {
+        if i > 0 { many.push_str(", "); }
+        many.push_str(&format!("(\"name{}\", \"value\")", i));
+        let source = format!("{}] }}\n", many);
+        assert_eq!(literals::evaluate("files", source.as_bytes()).is_some(), i < 32);
+        assert!(literals::evaluate("services", source.as_bytes()).is_none());
+        assert!(literals::evaluate("unknown", source.as_bytes()).is_none());
+        let trailing = format!("{}// edited\n", source);
+        assert!(literals::evaluate("files", trailing.as_bytes()).is_none());
+    }
+}

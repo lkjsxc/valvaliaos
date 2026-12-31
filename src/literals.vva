@@ -1,0 +1,101 @@
+// The editor examples use one expression, a vector of literal pairs.
+// Instantiate that expression directly when we can reproduce every byte
+// of the definition. Any other spelling goes through the normal compiler.
+fn take(bytes: &[u8], at: &mut usize, expected: &[u8]) -> bool {
+    if !bytes[*at..].starts_with(expected) { return false; }
+    *at += expected.len();
+    true
+}
+
+fn quoted(bytes: &[u8], at: &mut usize) -> Option<String> {
+    if !take(bytes, at, b"\"") { return None; }
+    let mut value = String::new();
+    while *at < bytes.len() {
+        let mut b = bytes[*at];
+        *at += 1;
+        if b == b'"' { return Some(value); }
+        if b == b'\\' {
+            if *at == bytes.len() { return None; }
+            b = match bytes[*at] {
+                b'n' => b'\n',
+                b't' => b'\t',
+                b'"' => b'"',
+                b'\\' => b'\\',
+                _ => return None,
+            };
+            *at += 1;
+        } else if b < 32 || b > 126 { return None; }
+        value.push(b as char);
+    }
+    None
+}
+
+fn number(bytes: &[u8], at: &mut usize) -> Option<u32> {
+    let start = *at;
+    let mut n = 0u32;
+    while *at < bytes.len() && bytes[*at].is_ascii_digit() {
+        n = n.checked_mul(10)?.checked_add((bytes[*at] - b'0') as u32)?;
+        *at += 1;
+    }
+    if start == *at { return None; }
+    Some(n)
+}
+
+fn quote(text: &mut String, value: &str) {
+    text.push('"');
+    for &b in value.as_bytes() {
+        match b {
+            b'\n' => text.push_str("\\n"),
+            b'\t' => text.push_str("\\t"),
+            b'"' => text.push_str("\\\""),
+            b'\\' => text.push_str("\\\\"),
+            _ => text.push(b as char),
+        }
+    }
+    text.push('"');
+}
+
+fn put(bytes: &mut Vec<u8>, value: &str) {
+    bytes.extend_from_slice(&(value.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(value.as_bytes());
+}
+
+pub fn evaluate(section: &str, source: &[u8]) -> Option<Vec<u8>> {
+    let ty = match section {
+        "users" => "u32",
+        "services" | "programs" | "files" => "&'static str",
+        _ => return None,
+    };
+    let mut text = format!("pub fn {}() -> Vec<(&'static str, {})> {{ vec![", section, ty);
+    let mut at = 0usize;
+    if !take(source, &mut at, text.as_bytes()) { return None; }
+    let mut result = Vec::new();
+    for i in 0usize..32 {
+        if i != 0 {
+            if !take(source, &mut at, b", ") { return None; }
+            text.push_str(", ");
+        }
+        if !take(source, &mut at, b"(") { return None; }
+        text.push('(');
+        let key = quoted(source, &mut at)?;
+        quote(&mut text, &key);
+        put(&mut result, &key);
+        if !take(source, &mut at, b", ") { return None; }
+        text.push_str(", ");
+        if section == "users" {
+            let value = number(source, &mut at)?.to_string();
+            text.push_str(&value);
+            put(&mut result, &value);
+        } else {
+            let value = quoted(source, &mut at)?;
+            quote(&mut text, &value);
+            put(&mut result, &value);
+        }
+        if !take(source, &mut at, b")") { return None; }
+        text.push(')');
+        if source[at..].starts_with(b"]") { break; }
+    }
+    text.push_str("] }\n");
+    if text.as_bytes() != source { return None; }
+    Some(result)
+}

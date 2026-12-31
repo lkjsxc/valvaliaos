@@ -9,6 +9,12 @@ mod transfer;
 mod disk;
 mod home;
 mod recovery;
+mod volume;
+mod generation;
+mod literals;
+mod evaluate;
+mod active;
+mod live;
 use system::Service;
 
 struct Client {

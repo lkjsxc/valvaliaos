@@ -21,6 +21,7 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 | Boot | QEMU starts the console and Plasma installers and their disks under both SeaBIOS and [OVMF](setup.html#use-uefi). |
 | Upgrades | Version 1 refuses a damaged replay record. Under both SeaBIOS and OVMF, [all 14 disks stopped once and all 45 stopped twice](upgrades.html#stop-before-each-write) recovered. |
 | Home | Edits, restored defaults and the reset of a damaged home are checked after restarts. |
+| [Live changes](apply.html) | With the default selection, `./check --live` checks a preview, a reader, a file change, rollback and a restart. It refuses to remove an account that the reader needs. |
 | Previous system | A disk with a changed selection starts the previous system and [returns to the current one](rollback.html). Each keeps its own home. |
 | Saved builds | Old builds are removed without harming the others, and a [restored ISO](storage.html) is identical to the original. Damaged or missing data stops the cleanup. |
 | Users and groups | Both services run with their declared user and group numbers, and Linux reports the same numbers back. |
@@ -35,13 +36,30 @@ separates what the [check](setup.html) tests from what nobody has shown yet.
 For a selection with other services or home files, the check boots two installations and
 reads back every declared file. The upgrade tests run only with the default services and home files. The prompt and boot settings may differ.
 
-The host compares the whole disk with an independent expectation after each boot.
+For the ordinary installation and upgrade checks, the host compares the whole
+disk with an independent expectation after each boot. On a separate copy of
+the live disk it checks the running console and the result after a restart.
+For some custom selections, such as one with an extra home file, the live
+test only checks that the command is available.
 
 ## Where the tests stop
 
 - **Real hardware and Secure Boot.** Both firmware tests run in QEMU with Secure Boot off.
 - **Power loss.** The tests stop the QEMU process. They do not cut power or leave a
   sector half written.
+- **Interrupted live changes.** We stopped QEMU during each of four definition
+  writes, the [revision record](design.html#applying-a-live-edit) and the
+  rollback record. All six starts kept the last accepted settings.
+  All six retries worked. An earlier test missed a write in its log.
+  We recovered that disk separately and repeated the test with the full log.
+- **[Live changes](apply.html).** The current console on a disk made with
+  `./check --live` can add service accounts, file readers, cached programs
+  and text files directly in `/etc`. The definitions share the
+  [home limits](commands.html) with your other edits. Only the current and
+  immediately preceding settings are kept. The previous system selected
+  at boot skips these settings.
+  Use trusted definitions. A function that never returns can hold up the console.
+  The [timings](timing.html) cover small edits with programs already on disk.
 - **Desktop shutdown.** Use [poweroff in Konsole](installed.html#shut-down).
   With elogind 255.22 the virtual power button caused a helper to stop on signal 11.
   With 255.24, QEMU shut down cleanly under both firmware settings. When a terminal was
@@ -83,8 +101,8 @@ The host compares the whole disk with an independent expectation after each boot
 - Incoming connections and a firewall on the console, and IPv6
 - Encrypted connections in the console
 - A package system for other projects
-- More than two services, and services that keep running while you use the console
-- Applying a new selection to an installed system
+- Further boot services or a choice of server programs for the live readers
+- Replacing the whole `src/selection.vva` on an installed system
 - Return to a system older than the previous one
 - Data migrations other than the tested one
 - Passwords, logins and home directories for more users

@@ -1,0 +1,89 @@
+// The requested output is always the untouched installation. Exercise the
+// online changes on a private copy before giving the user that installation.
+use crate::{guest, plans, read, write, Rig};
+
+const DISK: &str = "test-live.raw";
+const HELP: &str = "Edit users.vva, services.vva, programs.vva or files.vva in your home.\n";
+// This expression goes through the compiler even on a disk that handles
+// literal pairs directly.
+const USER: &str = "add users.vva pub fn users() -> Vec<(&'static str, u32)> { vec![(\"helper\", 1000u32 + 200)] }\n";
+const SERVICE: &str = "add services.vva pub fn services() -> Vec<(&'static str, &'static str)> { vec![(\"reader\", \"helper\")] }\n";
+const FILE: &str = "add files.vva pub fn files() -> Vec<(&'static str, &'static str)> { vec![(\"mode.conf\", \"mode=one\\n\")] }\n";
+const CHANGE: &str = ".change 1 pub fn files() -> Vec<(&'static str, &'static str)> { vec![(\"mode.conf\", \"mode=two\\n\")] }\n";
+const PROGRAM: &str = "add programs.vva pub fn programs() -> Vec<(&'static str, &'static str)> { vec![(\"jq\", \"data.json\")] }\n";
+const REFUSAL: &str = "Apply failed. services.vva: reader needs an account named helper.\n";
+const ONE: &str = "read /etc/mode.conf\nmode=one\n";
+const TWO: &str = "read /etc/mode.conf\nmode=two\n";
+
+fn online(rig: &mut Rig, plan: &plans::Selection, jq: bool) {
+    let mut commands = vec![
+        (plan.prompt.clone(), "apply --help\n"),
+        (HELP.to_string(), "apply --rollback\n"),
+        ("There are no previous live settings.\n".to_string(), USER),
+        ("Created users.vva with 1 line.\n".to_string(), SERVICE),
+        ("Created services.vva with 1 line.\n".to_string(), FILE),
+        ("Created files.vva with 1 line.\n".to_string(), "apply --preview\n"),
+        ("Preview only, revision 0,".to_string(), "etc mode.conf\n"),
+        ("No file named mode.conf in /etc.".to_string(), "apply\n"),
+        ("Definitions evaluated 0, reused 4. Files changed 2, readers started 1, stopped 0.\n".to_string(), "etc passwd\n"),
+        ("helper:x:1200:100::/:/sbin/nologin\n".to_string(), "services\n"),
+        ("reader reads /etc as helper, UID 1200, GID 100, PID ".to_string(), "query reader mode.conf\n"),
+        (ONE.to_string(), "apply\n"),
+        ("Definitions evaluated 0, reused 4. Files changed 0, readers started 0, stopped 0.\n".to_string(), "edit files.vva\n"),
+        ("edit> ".to_string(), CHANGE),
+        ("Line 1 changed.\nedit> ".to_string(), ".save\n"),
+        ("Saved files.vva, 1 line.\n".to_string(), "apply\n"),
+        ("Definitions evaluated 1, reused 3. Files changed 1, readers started 0, stopped 0.\n".to_string(), "query reader mode.conf\n"),
+        (TWO.to_string(), "apply --rollback\n"),
+        ("Restored, revision 3,".to_string(), "query reader mode.conf\n"),
+        (ONE.to_string(), "remove users.vva\n"),
+        ("Removed users.vva.\n".to_string(), "apply\n"),
+        (REFUSAL.to_string(), "query reader mode.conf\n"),
+    ];
+    if jq {
+        commands.push((ONE.to_string(), USER));
+        commands.push(("Created users.vva with 1 line.\n".to_string(), "add data.json {\"value\":42}\n"));
+        commands.push(("Created data.json with 1 line.\n".to_string(), PROGRAM));
+        commands.push(("Created programs.vva with 1 line.\n".to_string(), "run jq\n"));
+        commands.push(("No program named jq.".to_string(), "apply\n"));
+        commands.push(("Applied, revision 4,".to_string(), "run jq\n"));
+        commands.push(("\"value\": 42\n".to_string(), "query reader mode.conf\n"));
+    }
+    let file = if jq { TWO } else { ONE };
+    guest::boot(rig, DISK, false, &commands, file, false);
+    let mut reboot = Vec::new();
+    if jq {
+        reboot.push((plan.prompt.clone(), "run jq\n"));
+        reboot.push(("\"value\": 42\n".to_string(), "query reader mode.conf\n"));
+    } else {
+        reboot.push((plan.prompt.clone(), "query reader mode.conf\n"));
+    }
+    guest::boot(rig, DISK, false, &reboot, file, false);
+    rig.out.write(b"Checked preview, a running reader, a file change, rollback, a refused account removal and a restart.\n");
+    if jq { rig.out.write(b"Checked jq before and after the restart.\n"); }
+}
+
+pub fn save(rig: &mut Rig, plan: &plans::Selection, jq: bool) -> bool {
+    let bytes = read(&mut rig.work, "prepared.raw");
+    write(&mut rig.work, DISK, &bytes);
+    if plan.standard {
+        online(rig, plan, jq);
+    } else {
+        guest::boot(rig, DISK, false, &[(plan.prompt.clone(), "apply --help\n")], HELP, false);
+    }
+    let path = rig.args[10].clone();
+    let mut output = match rig.root.create_new(&path) {
+        Ok(file) => file,
+        Err(_) => {
+            rig.out.write(format!("Could not create {}. Choose a new file in this directory.\n", path).as_bytes());
+            return false;
+        }
+    };
+    if output.write_all(&bytes).is_err() || output.sync().is_err() {
+        let _ = rig.root.remove(&path);
+        rig.out.write(format!("Could not finish {}.\n", path).as_bytes());
+        return false;
+    }
+    rig.out.write(format!("Saved {}. Start it as a writable console disk.\n", path).as_bytes());
+    true
+}

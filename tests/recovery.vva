@@ -529,9 +529,11 @@ fn rollback(rig: &mut Rig, mut image: Vec<u8>, plan: &Selection, saved: &Selecti
 }
 
 pub fn verify(rig: &mut Rig, payload: Vec<u8>, plan: &Selection, saved: &Selection) {
-    let save = rig.args.len() == 11;
+    let save = rig.args.len() == 11 && rig.args[9] == "--iso";
+    let live = rig.args.len() == 11 && rig.args[9] == "--live";
     let iso = if save { read(&mut rig.work, "installer.iso") } else { Vec::new() };
     let image = install(rig, payload);
+    if live { write(&mut rig.work, "installed.raw", &image); }
     devices(rig, plan, false);
     let image = if plan.standard {
         standard(rig, image, &plan.prompt)
@@ -539,6 +541,29 @@ pub fn verify(rig: &mut Rig, payload: Vec<u8>, plan: &Selection, saved: &Selecti
         selected(rig, image, plan)
     };
     rollback(rig, image, plan, saved);
+    if live {
+        rig.compiler(&["run", "src/check_generation.vva", "--engine", "native", "--grant", "temps"]);
+        rig.out.write(b"Checked all three record slots, damaged records and rollback.\n");
+        for engine in ["native", "interpreter"] {
+            rig.compiler(&["run", "src/check_literals.vva", "--engine", engine]);
+        }
+        rig.out.write(b"Checked literal definitions and the forms left to the compiler.\n");
+        rig.compiler(&["build", "src/reader.vva", "-o", "reader"]);
+        rig.compiler(&["build", "src/equip.vva", "-o", "equip"]);
+        let root = rig.args[0].clone();
+        let (status, result) = rig.execute("./equip", &[&root]);
+        rig.out.write(&result.output);
+        if status != 0 {
+            rig.out.write(result.log.as_bytes());
+            rig.world.set_exit_status(1);
+            return;
+        }
+        let jq = String::from_utf8(result.output).unwrap().contains("Included jq (");
+        if !crate::live::save(rig, plan, jq) {
+            rig.world.set_exit_status(1);
+            return;
+        }
+    }
     if save {
         // Both CDs were removed before the independent disk boots.
         write(&mut rig.work, "installer.iso", &iso);

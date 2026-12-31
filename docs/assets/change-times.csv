@@ -1,0 +1,66 @@
+host,system,definition,run,change,host_seconds,guest_seconds,service_pid_changed
+devmain,ValvaliaOS,example,1,same,0.001870698,0.001059000,0
+devmain,ValvaliaOS,example,1,user,0.016154609,0.015331000,0
+devmain,ValvaliaOS,example,1,service,0.016947056,0.016182000,1
+devmain,ValvaliaOS,example,1,program,0.210684961,0.209915000,0
+devmain,ValvaliaOS,example,1,file,0.010355532,0.009596000,0
+devmain,ValvaliaOS,example,1,rollback,0.007017913,0.006137000,0
+devmain,ValvaliaOS,example,2,same,0.001929640,0.001138000,0
+devmain,ValvaliaOS,example,2,user,0.104089871,0.102588000,0
+devmain,ValvaliaOS,example,2,service,0.073313187,0.072246000,1
+devmain,ValvaliaOS,example,2,program,0.513259711,0.512267000,0
+devmain,ValvaliaOS,example,2,file,0.016426359,0.015501000,0
+devmain,ValvaliaOS,example,2,rollback,0.009149941,0.008088000,0
+devmain,ValvaliaOS,example,3,same,0.003106327,0.001985000,0
+devmain,ValvaliaOS,example,3,user,0.035783426,0.034576000,0
+devmain,ValvaliaOS,example,3,service,0.032098745,0.031135000,1
+devmain,ValvaliaOS,example,3,program,0.387887081,0.386985000,0
+devmain,ValvaliaOS,example,3,file,0.012064759,0.011193000,0
+devmain,ValvaliaOS,example,3,rollback,0.007364162,0.006427000,0
+devmain,ValvaliaOS,local variable,1,same,0.002076676,0.001178000,0
+devmain,ValvaliaOS,local variable,1,user,18.773211561,18.772095000,0
+devmain,ValvaliaOS,local variable,1,service,15.500056657,15.499251000,1
+devmain,ValvaliaOS,local variable,1,program,16.185826478,16.185089000,0
+devmain,ValvaliaOS,local variable,1,file,16.700472228,16.699744000,0
+devmain,ValvaliaOS,local variable,1,rollback,0.005933910,0.005250000,0
+devmain,ValvaliaOS,local variable,2,same,0.002997452,0.001888000,0
+devmain,ValvaliaOS,local variable,2,user,19.563239408,19.562215000,0
+devmain,ValvaliaOS,local variable,2,service,16.453196317,16.452224000,1
+devmain,ValvaliaOS,local variable,2,program,17.153230021,17.152371000,0
+devmain,ValvaliaOS,local variable,2,file,17.475707280,17.474944000,0
+devmain,ValvaliaOS,local variable,2,rollback,0.024313783,0.023405000,0
+devmain,ValvaliaOS,local variable,3,same,0.002220545,0.001423000,0
+devmain,ValvaliaOS,local variable,3,user,20.221051521,20.220021000,0
+devmain,ValvaliaOS,local variable,3,service,16.835899296,16.834989000,1
+devmain,ValvaliaOS,local variable,3,program,18.427638714,18.426856000,0
+devmain,ValvaliaOS,local variable,3,file,19.219674688,19.218653000,0
+devmain,ValvaliaOS,local variable,3,rollback,0.008819001,0.007923000,0
+devmain,NixOS,system configuration,1,same,145.899356388,145.887189000,0
+devmain,NixOS,system configuration,1,user,203.119715842,203.111963000,0
+devmain,NixOS,system configuration,1,service,159.164509438,159.158130000,1
+devmain,NixOS,system configuration,1,program,199.711830106,199.709655000,0
+devmain,NixOS,system configuration,1,file,144.708186308,144.706123000,0
+devmain,NixOS,system configuration,1,rollback,58.974236087,58.967032000,0
+devmain,NixOS,system configuration,2,same,158.311064405,158.297079000,0
+devmain,NixOS,system configuration,2,user,209.113077339,209.104700000,0
+devmain,NixOS,system configuration,2,service,180.206474255,180.200181000,1
+devmain,NixOS,system configuration,2,program,183.740873640,183.738264000,0
+devmain,NixOS,system configuration,2,file,134.775927441,134.774098000,0
+devmain,NixOS,system configuration,2,rollback,55.862816944,55.856894000,0
+devmain,NixOS,system configuration,3,same,127.078462535,127.055957000,0
+devmain,NixOS,system configuration,3,user,181.793508899,181.787113000,0
+devmain,NixOS,system configuration,3,service,153.293445813,153.288872000,1
+devmain,NixOS,system configuration,3,program,186.787169215,186.787241000,0
+devmain,NixOS,system configuration,3,file,122.827160197,122.821980000,0
+devmain,NixOS,system configuration,3,rollback,56.289884663,56.285090000,0
+devmain,ValvaliaOS,example before optimization,1,same,0.001784277,0.000960000,0
+devmain,ValvaliaOS,example before optimization,1,user,16.492102570,16.491249000,0
+devmain,ValvaliaOS,example before optimization,1,service,15.242930531,15.242063000,1
+devmain,ValvaliaOS,example before optimization,1,program,14.511223229,14.510577000,0
+devmain,ValvaliaOS,example before optimization,1,file,14.068379622,14.067669000,0
+devmain,ValvaliaOS,example before optimization,1,rollback,0.006426183,0.005539000,0
+devmain,ValvaliaOS,preview and reuse,1,preview,22.653727041,22.652788000,0
+devmain,ValvaliaOS,preview and reuse,1,use-preview,0.017049067,0.016076000,0
+devmain,ValvaliaOS,preview and reuse,1,rollback,0.006618042,0.006045000,0
+devmain,ValvaliaOS,preview and reuse,1,use-saved,0.011914377,0.011036000,0
+devmain,ValvaliaOS,preview and reuse,1,unchanged,0.000877115,0.000279000,0
