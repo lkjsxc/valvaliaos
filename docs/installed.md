@@ -281,6 +281,9 @@ With the [custom user](#choose-the-settings), we logged in as `casey` and reache
 | Second login | [The old shell stayed in the process list](#second-login-after-log-out). |
 | Repeated starts | We started one installed disk 20 times with UEFI, sound and the document portal. All 20 starts passed the 29 desktop checks and 3 service checks. In each run the shell kept the same process number and KCalc showed 42. |
 
+In [40 more starts on one disk](desktop-starts.html#first-login), all 20 passed
+with `Nehalem` and 16 of 20 passed with `max`.
+
 In a separate start, the shell stayed up and KCalc showed 42, but the sound check
 failed. The last three tones started 43 ms early on both channels.
 

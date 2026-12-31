@@ -85,6 +85,12 @@ Cache tools on the host before making the live disk.
 
 ## Change one file and go back
 
+You can replace the two lines `.save` and `apply` below with
+[`.apply`](save-time.html). It saves this file and tries **all** pending
+settings. If a setting fails its checks, the edits stay saved and the
+previous settings keep running. Use `.save` and `apply --preview` to
+check the changes first.
+
 ```text
 edit files.vva
 .change 1 pub fn files() -> Vec<(&'static str, &'static str)> { vec![("mode.conf", "mode=two\n")] }

@@ -4,6 +4,63 @@ mod home;
 mod profile;
 mod selection;
 mod system;
+use std::sha256::digest;
+
+fn record(image: &mut File, rows: &[(&str, &[u8])]) {
+    let mut expected = [0u8; system::HOME_BYTES];
+    if !rows.is_empty() {
+        let end = system::HOME_BYTES - 32;
+        expected[..4].copy_from_slice(b"VVH1");
+        expected[4] = rows.len() as u8;
+        let mut at = 5usize;
+        for (name, text) in rows {
+            let n = name.len();
+            let count = text.len();
+            expected[at] = n as u8;
+            expected[at + 1] = count as u8;
+            expected[at + 2] = (count >> 8) as u8;
+            at += 3;
+            expected[at..at + n].copy_from_slice(name.as_bytes());
+            at += n;
+            expected[at..at + count].copy_from_slice(*text);
+            at += count;
+        }
+        assert!(at <= end);
+        let sum = digest(&expected[..end]);
+        expected[end..].copy_from_slice(&sum);
+    }
+    let mut actual = [0u8; system::HOME_BYTES];
+    disk::seek(image, system::installation().disk.home);
+    disk::read(image, &mut actual);
+    assert!(actual == expected);
+}
+
+fn resize(root: &mut Directory, image: &mut File) {
+    let mut files = reopen(root, image, "resize");
+    let body = [b'x'; system::HOME_BYTES];
+    let capacity = system::HOME_BYTES - 32 - 5 - 3 - 1;
+    for length in [capacity, 0, 4086, 4087, 4088, 8184, 8183, 8182, 12279, 12280, 12278, capacity] {
+        files.save("a", &body[..length]).unwrap();
+        record(image, &[("a", &body[..length])]);
+        assert_eq!(files.saved().0, length + 9);
+    }
+    assert!(files.save("a", &body[..capacity + 1]).is_err());
+    assert!(files.save("b", b"").is_err());
+    record(image, &[("a", &body[..capacity])]);
+    files.save("a", b"small").unwrap();
+    files.save("b", b"other").unwrap();
+    files.save("a", b"last").unwrap();
+    let other: &[u8] = b"other";
+    let last: &[u8] = b"last";
+    record(image, &[("b", other), ("a", last)]);
+    let mut next = reopen(root, image, "shrunk");
+    assert!(next.read("a").unwrap().unwrap().as_slice() == b"last");
+    assert!(next.read("b").unwrap().unwrap().as_slice() == b"other");
+    next.remove("b").unwrap();
+    record(image, &[("a", last)]);
+    next.remove("a").unwrap();
+    record(image, &[]);
+}
 
 fn reopen(root: &mut Directory, image: &mut File, name: &str) -> home::Home {
     root.create_directory(name).unwrap();
@@ -50,6 +107,7 @@ pub fn main(mut root: Directory, mut temps: TemporaryFiles) {
     assert!(settings.validate().is_err());
     let mut image = temps.temporary_file().unwrap();
     image.truncate(system::installation().disk.sectors * 512).unwrap();
+    resize(&mut root, &mut image);
     let mut files = reopen(&mut root, &mut image, "first");
     assert!(files.read("sample").unwrap().unwrap().as_slice() == b"seed\n");
     assert!(files.read("new").unwrap().is_none());

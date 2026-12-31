@@ -88,8 +88,12 @@ fn change(out: &mut Stdout, lines: &mut Vec<String>, cmd: &str, args: &str) -> b
     true
 }
 
-// None means the input closed. Some(true) means a completed disk sync.
-pub fn edit(input: &mut Stdin, out: &mut Stdout, home: &mut Home, name: &str) -> Option<bool> {
+// A request to apply leaves the editor only after any edits are saved.
+// Ordinary saves can also refresh console settings like the prompt.
+pub enum Finish { Closed, Saved, Apply }
+const APPLY_HINT: &[u8] = b"Type .apply to save and apply all pending settings.\n";
+
+pub fn edit(input: &mut Stdin, out: &mut Stdout, home: &mut Home, name: &str, live: bool) -> Option<Finish> {
     let mut lines: Vec<String> = Vec::new();
     let existing = home.contains(name);
     if let Some(body) = home.read(name).unwrap() {
@@ -100,11 +104,12 @@ pub fn edit(input: &mut Stdin, out: &mut Stdout, home: &mut Home, name: &str) ->
     } else {
         if home.names().len() == LIMIT {
             out.write(b"Home already has 32 files. Remove one marked yours first.\n");
-            return Some(false);
+            return Some(Finish::Closed);
         }
         out.write(format!("New file {}.\n", name).as_bytes());
     }
     out.write(b"Type text to add a line, .save to finish or .help for more.\n");
+    if live { out.write(APPLY_HINT); }
     let mut dirty = false;
     loop {
         let line = read(input, out, "edit>", Some(name))?;
@@ -118,7 +123,7 @@ pub fn edit(input: &mut Stdin, out: &mut Stdout, home: &mut Home, name: &str) ->
             ".change" | ".insert" | ".delete" => {
                 if change(out, &mut lines, cmd, args) { dirty = true; }
             }
-            ".save" | ".cancel" | ".help" | ".list" => {
+            ".save" | ".apply" | ".cancel" | ".help" | ".list" => {
                 if cmd != line.as_str() {
                     out.write(format!("Usage: {}\n", cmd).as_bytes());
                 } else if cmd == ".list" {
@@ -126,12 +131,16 @@ pub fn edit(input: &mut Stdin, out: &mut Stdout, home: &mut Home, name: &str) ->
                     numbered(out, &lines);
                 } else if cmd == ".help" {
                     out.write(EDITOR_HELP);
+                    if live { out.write(APPLY_HINT); }
+                } else if cmd == ".apply" && !live {
+                    out.write(b"Use .apply only when editing a live definition. Nothing was saved.\n");
                 } else if existing && !dirty {
+                    if cmd == ".apply" { return Some(Finish::Apply); }
                     out.write(format!("Closed {}. Nothing changed.\n", name).as_bytes());
-                    return Some(false);
+                    return Some(Finish::Closed);
                 } else if cmd == ".cancel" {
                     out.write(format!("Closed {} without saving.\n", name).as_bytes());
-                    return Some(false);
+                    return Some(Finish::Closed);
                 } else {
                     let mut body = Vec::new();
                     for item in &lines {
@@ -141,7 +150,7 @@ pub fn edit(input: &mut Stdin, out: &mut Stdout, home: &mut Home, name: &str) ->
                     match home.save(name, &body) {
                         Ok(()) => {
                             out.write(format!("Saved {}, {}.\n", name, count(lines.len())).as_bytes());
-                            return Some(true);
+                            return Some(if cmd == ".apply" { Finish::Apply } else { Finish::Saved });
                         }
                         Err(reason) => {
                             assert_eq!(reason, "home full");

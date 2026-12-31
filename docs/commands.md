@@ -75,7 +75,14 @@ can run at the start.
 
 ## Editor
 
-`edit NAME` opens a line editor. Nothing is saved before `.save`.
+`edit NAME` opens a line editor. Use `.save` to save and close.
+Use `.cancel` to close without saving.
+
+On a [live disk](apply.html) the editor also offers [`.apply`](save-time.html)
+for the [four settings files](fields.html#live-console-definitions).
+It saves the open file, closes the editor and tries every pending change.
+Even if you made no new edits it will try changes saved earlier.
+You can use `.save` and then `apply --preview` to check them first.
 
 ```text
 Editor commands

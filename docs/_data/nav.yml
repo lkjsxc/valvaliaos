@@ -36,9 +36,11 @@
     - { url: /timing.html, name: Time to apply a change }
     - { url: /live-costs.html, name: Time spent checking changes }
     - { url: /edit-costs.html, name: Small changes on the console }
+    - { url: /save-time.html, name: Save and apply together }
     - { url: /first-times.html, name: The first timing comparison }
     - { url: /time-steps.html, name: Time by step }
     - { url: /upgrades.html, name: Interrupted upgrades }
 - title: Status
   pages:
+    - { url: /desktop-starts.html, name: Starting Plasma again }
     - { url: /limits.html, name: What is not proven }

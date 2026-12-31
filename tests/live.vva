@@ -31,13 +31,15 @@ fn online(rig: &mut Rig, plan: &plans::Selection, jq: bool) {
         (ONE.to_string(), "apply\n"),
         ("Definitions evaluated 0, reused 4. Files changed 0, readers started 0, stopped 0.\n".to_string(), "edit files.vva\n"),
         ("edit> ".to_string(), CHANGE),
-        ("Line 1 changed.\nedit> ".to_string(), ".save\n"),
-        ("Saved files.vva, 1 line.\n".to_string(), "apply\n"),
+        ("Line 1 changed.\nedit> ".to_string(), ".apply files.vva\n"),
+        ("Usage: .apply\nedit> ".to_string(), ".apply\n"),
         ("Definitions evaluated 1, reused 3. Files changed 1, readers started 0, stopped 0.\n".to_string(), "query reader mode.conf\n"),
         (TWO.to_string(), "apply --rollback\n"),
         ("Restored, revision 3,".to_string(), "query reader mode.conf\n"),
         (ONE.to_string(), "remove users.vva\n"),
-        ("Removed users.vva.\n".to_string(), "apply\n"),
+        ("Removed users.vva.\n".to_string(), "edit services.vva\n"),
+        ("Type .apply to save and apply all pending settings.\nedit> ".to_string(), ".apply\n"),
+        (REFUSAL.to_string(), "apply\n"),
         (REFUSAL.to_string(), "query reader mode.conf\n"),
     ];
     if jq {

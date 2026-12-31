@@ -14,12 +14,12 @@ devmain. Each run used a new copy of an installed disk. Percentages give the sha
 
 | Change | ValvaliaOS, pair | ValvaliaOS, variable | NixOS |
 | --- | ---: | ---: | ---: |
-| No edits | 1.81 ms (0.00124%) | 1.87 ms (0.00129%) | 146 s |
-| Add a service account | 11.1 ms (0.00546%) | 600 ms (0.296%) | 203 s |
-| Change the account of a running service | 11.6 ms (0.00728%) | 132 ms (0.0831%) | 159 s |
-| Enable cached jq | 9.83 ms (0.00526%) | 177 ms (0.0948%) | 187 s |
-| Change one file in /etc | 6.79 ms (0.00504%) | 151 ms (0.112%) | 135 s |
-| Undo the file change | 6.77 ms (0.0120%) | 31.7 ms (0.0564%) | 56.3 s |
+| No edits | 1.71 ms (0.00117%) | 1.65 ms (0.00113%) | 146 s |
+| Add a service account | 9.61 ms (0.00473%) | 509 ms (0.251%) | 203 s |
+| Change the account of a running service | 9.99 ms (0.00628%) | 117 ms (0.0734%) | 159 s |
+| Enable cached jq | 8.81 ms (0.00472%) | 109 ms (0.0586%) | 187 s |
+| Change one file in /etc | 6.27 ms (0.00465%) | 113 ms (0.0835%) | 135 s |
+| Undo the file change | 7.63 ms (0.0135%) | 6.36 ms (0.0113%) | 56.3 s |
 
 A pair written out in full uses the short form shown in the guide. For the
 other ValvaliaOS column, we put each pair in a local variable. That asks
@@ -38,13 +38,13 @@ started each disk again and checked the restored state.
 
 | Change | ValvaliaOS | NixOS |
 | --- | ---: | ---: |
-| No edits | 1.83 ms (0.00192%) | 95.3 s |
-| Change the home file | 12.1 ms (0.0120%) | 101 s |
-| Start a second service | 10.2 ms (0.00765%) | 134 s |
-| Stop the second service | 8.08 ms (0.00862%) | 93.7 s |
-| Apply five edits together | 15.0 ms (0.00954%) | 157 s |
-| Remove jq | 7.13 ms (0.00445%) | 160 s |
-| Restore jq | 28.1 ms (0.0567%) | 49.5 s |
+| No edits | 1.78 ms (0.00187%) | 95.3 s |
+| Change the home file | 10.0 ms (0.00992%) | 101 s |
+| Start a second service | 9.52 ms (0.00710%) | 134 s |
+| Stop the second service | 9.74 ms (0.0104%) | 93.7 s |
+| Apply five edits together | 13.2 ms (0.00840%) | 157 s |
+| Remove jq | 6.91 ms (0.00431%) | 160 s |
+| Restore jq | 31.3 ms (0.0631%) | 49.5 s |
 
 First we changed `/home/author/.style` from `auto` to `dark`. On NixOS,
 an activation script in the configuration wrote the file. Then we started
@@ -80,6 +80,10 @@ and the cost of checking programs at startup.
 See [time spent on small edits](edit-costs.html) for the effects of
 storage, line breaks and repeating an edit. The two tables above use
 fresh ValvaliaOS runs and the same NixOS runs as the
-[previous comparison](https://github.com/lkjsxc/valvaliaos/blob/cd0c77386023503d69c349a79a29d9167eb87563/docs/timing.md).
-Its [original data](https://github.com/lkjsxc/valvaliaos/blob/cd0c77386023503d69c349a79a29d9167eb87563/docs/assets/live-changes.csv)
+[previous comparison](https://github.com/lkjsxc/valvaliaos/blob/28327b7acd7915ae9935140314221b5d797d8572/docs/timing.md).
+Its [original data](https://github.com/lkjsxc/valvaliaos/blob/28327b7acd7915ae9935140314221b5d797d8572/docs/assets/live-changes.csv)
 remain available.
+
+For a single editor command, see [the time from saving through the
+reply](save-time.html#from-saving-to-the-reply). That clock includes the
+time to save the file.

@@ -682,10 +682,16 @@ pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static st
             out.write(format!("Change {} in files.vva and run apply.\n", name).as_bytes());
             continue;
         }
+        let mut apply = false;
         let refresh = match cmd {
-            "edit" => match lines::edit(&mut input, out, home, name) {
-                Some(saved) => saved,
-                None => return None,
+            "edit" => {
+                let live = session.is_some() && crate::generation::NAMES.contains(&name);
+                match lines::edit(&mut input, out, home, name, live) {
+                    Some(lines::Finish::Closed) => false,
+                    Some(lines::Finish::Saved) => true,
+                    Some(lines::Finish::Apply) => { apply = true; false }
+                    None => return None,
+                }
             }
             "add" => add(out, home, name, &command[cmd.len()..].trim_start()[name.len() + 1..]),
             "drop" => drop_line(out, home, name, words[2].parse::<usize>().unwrap()),
@@ -706,6 +712,9 @@ pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static st
             }
         };
         if refresh { settings.refresh(out, home, name); }
+        if apply {
+            session.as_mut().unwrap().apply(world, out, &plan, &mut state, "");
+        }
     }
     None
 }

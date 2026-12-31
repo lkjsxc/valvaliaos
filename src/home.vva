@@ -224,11 +224,16 @@ impl Home {
             let checksum = digest(&bytes);
             bytes.extend_from_slice(&checksum);
         }
-        let edits = decode(&bytes)?;
         disk::seek(&mut self.output, self.start);
         self.output.write_all(&bytes).unwrap();
         self.output.sync().unwrap();
-        self.edits = edits;
+        // Existing edits passed the checks at load or save. Keep them in
+        // disk order and add the checked replacement after the write.
+        // Loading a disk still verifies the entire record and its digest.
+        self.edits.retain(|edit| edit.name.as_str() != name);
+        if let Some(text) = body {
+            self.edits.push(Document { name: name.to_string(), body: text.to_vec() });
+        }
         Ok(())
     }
 }

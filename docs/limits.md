@@ -84,6 +84,7 @@ test only checks that the command is available.
   Each boot makes a new server identity. Anyone at the QEMU window can still
   [log in locally](desktop-settings.html#fields) without a password.
 - **Interrupted home changes.** One interrupted change can make all saved edits unreadable.
+  The [editor tests](save-time.html#if-qemu-stops-during-a-change) stopped QEMU before whole writes.
 - **A system that does not reach its console.** You choose the previous system in the console, so a
   current system that stops earlier cannot be left that way.
 - **Isolation of services.** Init decides about requests on its own pipes. The services run as separate Linux
@@ -114,4 +115,4 @@ test only checks that the command is available.
 - Daylight saving time, and locales for languages
 - A desktop and the console in one installation. The [installed desktop](installed.html) has its own disk.
 - A persistent home directory and verified audible sound in the installed desktop. Its two sets of settings share one system.
-- A reliable second login after Log Out in the installed desktop. Restart QEMU first.
+- A reliable [second login after Log Out](desktop-starts.html#after-log-out) in the installed desktop. Restart QEMU first.

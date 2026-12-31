@@ -1,0 +1,57 @@
+host,qemu,firmware,series,pair,order,cpu,logout_clicked,prompt_at_fixed_capture,second_name_entered,later_captures,logout_recorded,second_login_requested,recorded_sessions,shell_process_ids,previous_shell_listed,signal_records,replacement_process_ids,calculator_42_verified,audio_timing_verified,result
+devmain,8.2.2,OVMF,cold,1,1,max,,,,,,,1,1195,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,1,2,Nehalem,,,,,,,1,1173,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,2,1,Nehalem,,,,,,,1,1183,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,2,2,max,,,,,,,1,1196,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,3,1,max,,,,,,,1,1185,,2,1481,0,1,shell-restarted
+devmain,8.2.2,OVMF,cold,3,2,Nehalem,,,,,,,1,1181,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,4,1,Nehalem,,,,,,,1,1188,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,4,2,max,,,,,,,1,1180,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,5,1,max,,,,,,,1,1189,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,5,2,Nehalem,,,,,,,1,1179,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,6,1,Nehalem,,,,,,,1,1197,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,6,2,max,,,,,,,1,1194,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,7,1,max,,,,,,,1,1184,,2,1484,0,1,shell-restarted
+devmain,8.2.2,OVMF,cold,7,2,Nehalem,,,,,,,1,1183,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,8,1,Nehalem,,,,,,,1,1187,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,8,2,max,,,,,,,1,1196,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,9,1,max,,,,,,,1,1180,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,9,2,Nehalem,,,,,,,1,1179,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,10,1,Nehalem,,,,,,,1,1180,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,10,2,max,,,,,,,1,1194,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,11,1,max,,,,,,,1,1198,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,11,2,Nehalem,,,,,,,1,1195,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,12,1,Nehalem,,,,,,,1,1191,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,12,2,max,,,,,,,1,1200,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,13,1,max,,,,,,,1,1194,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,13,2,Nehalem,,,,,,,1,1191,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,14,1,Nehalem,,,,,,,1,1189,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,14,2,max,,,,,,,1,1193,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,15,1,max,,,,,,,1,1191,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,15,2,Nehalem,,,,,,,1,1183,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,16,1,Nehalem,,,,,,,1,1180,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,16,2,max,,,,,,,1,1198,,2,1451,0,1,shell-restarted
+devmain,8.2.2,OVMF,cold,17,1,max,,,,,,,1,1193,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,17,2,Nehalem,,,,,,,1,1182,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,18,1,Nehalem,,,,,,,1,1182,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,18,2,max,,,,,,,1,1195,,2,1435,0,1,shell-restarted
+devmain,8.2.2,OVMF,cold,19,1,max,,,,,,,1,1189,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,19,2,Nehalem,,,,,,,1,1181,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,20,1,Nehalem,,,,,,,1,1195,,0,,1,1,pass
+devmain,8.2.2,OVMF,cold,20,2,max,,,,,,,1,1193,,0,,1,1,pass
+devmain,8.2.2,OVMF,fixed,1,1,max,1,1,1,0,1,1,2,1197 1876 1197,1,0,,1,1,running-uncollected
+devmain,8.2.2,OVMF,fixed,1,2,Nehalem,1,1,1,0,1,1,2,1195 1903 1195,1,0,,1,1,running-uncollected
+devmain,8.2.2,OVMF,fixed,2,1,Nehalem,1,1,1,0,1,1,2,1191 1887 1191,1,0,,1,1,running-uncollected
+devmain,8.2.2,OVMF,fixed,2,2,max,1,1,1,0,1,1,2,1197 1904 1197,1,0,,1,1,running-uncollected
+devmain,8.2.2,OVMF,fixed,3,1,max,1,1,1,0,1,1,2,1195 1881 1195,1,2,2198,0,1,shell-restarted
+devmain,8.2.2,OVMF,fixed,3,2,Nehalem,1,0,0,0,1,1,1,1189,1,0,,0,0,prompt-not-confirmed
+devmain,8.2.2,OVMF,fixed,4,1,Nehalem,1,0,0,0,0,0,1,1206,0,0,,0,0,prompt-not-confirmed
+devmain,8.2.2,OVMF,fixed,4,2,max,1,1,1,0,1,1,2,1215 1937 1215,1,0,,1,1,running-uncollected
+devmain,8.2.2,OVMF,follow-up,1,1,max,1,1,1,0,1,1,2,1180 1832 1180,1,0,,1,1,running-uncollected
+devmain,8.2.2,OVMF,follow-up,1,2,Nehalem,1,1,1,0,1,1,2,1168 1841 1168,1,0,,1,1,running-uncollected
+devmain,8.2.2,OVMF,follow-up,2,1,Nehalem,1,1,1,0,1,1,2,1181 1839 1181,1,0,,1,0,running-uncollected
+devmain,8.2.2,OVMF,follow-up,2,2,max,1,1,1,0,1,1,2,1168 1834 1168,1,0,,1,1,running-uncollected
+devmain,8.2.2,OVMF,follow-up,3,1,max,1,1,1,0,1,1,2,1204 1881 1204,1,0,,1,1,running-uncollected
+devmain,8.2.2,OVMF,follow-up,3,2,Nehalem,1,1,1,0,1,1,2,1177 1869 1177,1,0,,1,1,running-uncollected
+devmain,8.2.2,OVMF,follow-up,4,1,Nehalem,1,1,1,0,1,1,2,1175 1868 1175,1,0,,1,1,running-uncollected
+devmain,8.2.2,OVMF,follow-up,4,2,max,1,1,1,0,1,1,2,1201 1883 1201,1,0,,1,1,running-uncollected
