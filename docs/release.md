@@ -11,6 +11,10 @@ This is the shortest way to try ValvaliaOS. You need neither the compiler nor a 
 
 Use it in QEMU with a **new virtual disk only**. Never connect a physical drive or a disk image that holds data.
 
+This download predates the `apply` command. It can save your edits.
+To use new settings immediately, [build a live console disk](apply.html)
+or [install the live console from a CD](console-iso.html).
+
 ## What you need
 
 - x86-64 Linux with Bash, curl and GNU coreutils

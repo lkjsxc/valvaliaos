@@ -1,10 +1,20 @@
 // The editor examples use one expression, a vector of literal pairs.
 // Instantiate that expression directly when we can reproduce every byte
-// of the definition. Any other spelling goes through the normal compiler.
+// of the definition, including spacing between the tokens of the vector.
+// Other expressions go through the normal compiler.
 fn take(bytes: &[u8], at: &mut usize, expected: &[u8]) -> bool {
     if !bytes[*at..].starts_with(expected) { return false; }
     *at += expected.len();
     true
+}
+
+fn spacing(bytes: &[u8], at: &mut usize, text: &mut String) {
+    while *at < bytes.len() {
+        let b = bytes[*at];
+        if b != b' ' && b != b'\n' && b != b'\t' { break; }
+        text.push(b as char);
+        *at += 1;
+    }
 }
 
 fn quoted(bytes: &[u8], at: &mut usize) -> Option<String> {
@@ -66,22 +76,25 @@ pub fn evaluate(section: &str, source: &[u8]) -> Option<Vec<u8>> {
         "services" | "programs" | "files" => "&'static str",
         _ => return None,
     };
-    let mut text = format!("pub fn {}() -> Vec<(&'static str, {})> {{ vec![", section, ty);
+    let mut text = format!("pub fn {}() -> Vec<(&'static str, {})> {{", section, ty);
     let mut at = 0usize;
     if !take(source, &mut at, text.as_bytes()) { return None; }
+    spacing(source, &mut at, &mut text);
+    if !take(source, &mut at, b"vec![") { return None; }
+    text.push_str("vec![");
+    spacing(source, &mut at, &mut text);
     let mut result = Vec::new();
-    for i in 0usize..32 {
-        if i != 0 {
-            if !take(source, &mut at, b", ") { return None; }
-            text.push_str(", ");
-        }
+    for _ in 0usize..32 {
         if !take(source, &mut at, b"(") { return None; }
         text.push('(');
+        spacing(source, &mut at, &mut text);
         let key = quoted(source, &mut at)?;
         quote(&mut text, &key);
         put(&mut result, &key);
-        if !take(source, &mut at, b", ") { return None; }
-        text.push_str(", ");
+        spacing(source, &mut at, &mut text);
+        if !take(source, &mut at, b",") { return None; }
+        text.push(',');
+        spacing(source, &mut at, &mut text);
         if section == "users" {
             let value = number(source, &mut at)?.to_string();
             text.push_str(&value);
@@ -91,11 +104,19 @@ pub fn evaluate(section: &str, source: &[u8]) -> Option<Vec<u8>> {
             quote(&mut text, &value);
             put(&mut result, &value);
         }
+        spacing(source, &mut at, &mut text);
         if !take(source, &mut at, b")") { return None; }
         text.push(')');
+        spacing(source, &mut at, &mut text);
+        if !take(source, &mut at, b",") { break; }
+        text.push(',');
+        spacing(source, &mut at, &mut text);
         if source[at..].starts_with(b"]") { break; }
     }
-    text.push_str("] }\n");
+    if !take(source, &mut at, b"]") { return None; }
+    text.push(']');
+    spacing(source, &mut at, &mut text);
+    text.push_str("}\n");
     if text.as_bytes() != source { return None; }
     Some(result)
 }

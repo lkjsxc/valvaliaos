@@ -113,7 +113,9 @@ and [ISO](https://github.com/lkjsxc/valvaliaos/blob/main/src/iso.vva) are built 
 
 On a [live disk](apply.html), the console compares each edited function
 with its saved source. It can reuse a result from a preview, the current
-settings or the previous settings. When an account changes, it checks
+settings or the previous settings. For each file, it can also keep one
+earlier result in memory. Only an exact match can use it. This extra
+copy is lost on restart. When an account changes, the console checks
 whether the readers can still run. It replaces the files and restarts
 the readers affected by the edit. It checks the names of live home
 files again after a preview so a new file in your home can stop a
@@ -126,25 +128,28 @@ checks cached programs and keeps the verified bytes in memory.
 See [the timings](timing.html) and [the cost at startup](live-costs.html).
 
 The [settings area](https://github.com/lkjsxc/valvaliaos/blob/main/src/volume.vva)
-starts at sector 65536. Each of the [four definitions](fields.html#live-console-definitions)
-has three 64 KiB slots. Two can hold the current and previous versions.
-The third lets the console write new source and results without overwriting
-either version. The compiler, reader and cached programs follow the slots.
+starts at sector 65536. The console alternates between two 4 KiB
+[revision pages](https://github.com/lkjsxc/valvaliaos/blob/main/src/generation.vva)
+at sectors 65544 and 65552. Each has a 512-byte header and room for
+the current and previous versions of [four definitions](fields.html#live-console-definitions).
 
-The console writes changed slots and syncs them before it
-[records the revision](https://github.com/lkjsxc/valvaliaos/blob/main/src/generation.vva).
-It alternates between two records at sectors 65544 and 65552. Each lists
-the slots for both versions. Rollback writes only a new record. At startup,
-the console checks the records and the slots named by the latest valid
-record. If a named slot fails its check, live settings stay off.
+Each new definition fits on that page if its source, result and lengths
+take up to 448 bytes. Larger ones use three 64 KiB slots per file. One
+slot is always free for a change while the other two can hold both
+saved versions. The console writes any new slots and waits for them
+to reach the disk before writing the page. It waits for that write too.
+Rollback writes just the page. See [how this affects the time](edit-costs.html).
 
-In [six interrupted writes](limits.html#where-the-tests-stop), some new
-slots reached disk before the stop. The old record still selected the
-old slots. We also damaged each record separately, then both together.
-The console used the remaining valid record or kept live settings off
-when both were damaged. Damage to a slot for either saved version kept
-live settings off. A damaged copy of jq failed its check on both tries
-to enable it. The running reader continued to work.
+At startup the console checks both headers and the data on each new
+page. It can also read the earlier format with all definitions in slots.
+It checks the definitions named by the latest valid page. If a definition
+fails or both pages are damaged, live settings stay off.
+
+In the [interruption tests](limits.html#where-the-tests-stop), the last
+accepted page still selected the old settings. We also damaged each page
+separately, then both together, and checked damage to slots for the
+current and previous versions. A damaged copy of jq failed its check
+on both tries to enable it. The running reader continued to work.
 
 ## What init does at each start
 

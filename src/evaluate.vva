@@ -123,12 +123,9 @@ pub fn select(world: &mut World, home: &mut Home, history: &History, checked: Op
             }
             Err(_) => return Err(format!("Could not read {}.", name)),
         };
-        let part = if source == history.current[i].source {
+        let part = if let Some(saved) = history.find(i, &source) {
             plan.reused += 1;
-            history.current[i].copy()
-        } else if source == history.previous[i].source {
-            plan.reused += 1;
-            history.previous[i].copy()
+            saved
         } else if let Some(saved) = checked.filter(|parts| source == parts[i].source) {
             plan.reused += 1;
             saved[i].copy()

@@ -35,6 +35,7 @@
     - { url: /design.html, name: From description to disk }
     - { url: /timing.html, name: Time to apply a change }
     - { url: /live-costs.html, name: Time spent checking changes }
+    - { url: /edit-costs.html, name: Small changes on the console }
     - { url: /first-times.html, name: The first timing comparison }
     - { url: /time-steps.html, name: Time by step }
     - { url: /upgrades.html, name: Interrupted upgrades }

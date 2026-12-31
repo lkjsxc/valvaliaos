@@ -48,17 +48,20 @@ test only checks that the command is available.
 - **Real hardware and Secure Boot.** Both firmware tests run in QEMU with Secure Boot off.
 - **Power loss.** The tests stop the QEMU process. They do not cut power or leave a
   sector half written.
-- **Interrupted live changes.** We stopped QEMU during each of four definition
-  writes, the [revision record](design.html#applying-a-live-edit) and the
-  rollback record. All six starts kept the last accepted settings.
-  All six retries worked. An earlier test missed a write in its log.
-  We recovered that disk separately and repeated the test with the full log.
+- **Interrupted live changes.** With small definitions we stopped QEMU
+  during the [revision write](design.html#applying-a-live-edit) and during
+  rollback. With larger definitions we also stopped it at each of four
+  data writes. All eight restarts kept the last accepted settings. All
+  eight retries worked. An earlier test missed a write in its log. We
+  recovered that disk separately and repeated the test with the full log.
+  In a separate file test we tried all 256 combinations of old and new
+  sectors in a page. This models incomplete writes on the host.
 - **[Live changes](apply.html).** The current console on a disk made with
   `./check --live` or the [live installer](console-iso.html) can add service
   accounts, file readers, cached programs and text files in `/etc` or
   your home. The definitions share the
-  [home limits](commands.html) with your other edits. Only the current and
-  immediately preceding settings are kept. The previous system selected
+  [home limits](commands.html) with your other edits. The disk keeps the current
+  and immediately preceding settings. The previous system selected
   at boot skips these settings.
   Use trusted definitions. A function that never returns can hold up the console.
   The [timings](timing.html) cover small edits with programs already on disk.

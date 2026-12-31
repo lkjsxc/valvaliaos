@@ -1,8 +1,7 @@
-// Each definition has three slots. Keep the active result and the one
-// before it until all new bytes are durable. A single sector then selects
-// the new set and remembers where to find the old one for rollback.
+// Each 4 KiB revision page holds two versions of four small definitions.
+// Longer records have three slots each. Make new slots durable first,
+// then write the page that selects them. Leave the active page alone.
 use crate::{disk, profile, volume};
-use crate::volume::Volume;
 use std::sha256::digest;
 
 pub const USERS: usize = 0;
@@ -10,9 +9,12 @@ pub const SERVICES: usize = 1;
 pub const PROGRAMS: usize = 2;
 pub const FILES: usize = 3;
 pub const NAMES: [&str; 4] = ["users.vva", "services.vva", "programs.vva", "files.vva"];
-const TAG: &[u8] = b"valvaliaos settings 1\n";
+const LEGACY: &[u8] = b"valvaliaos settings 1\n";
+const TAG: &[u8] = b"valvaliaos settings 2\n";
 const ENTRY: usize = 37; // one slot, a byte count and a digest
 const END: usize = 32 + 8 * ENTRY;
+const INLINE: u8 = 4;
+const SMALL: usize = (4096 - 512) / 8;
 const DAMAGED: &str = "The saved settings failed their check.";
 
 pub struct Part {
@@ -25,6 +27,9 @@ pub struct History {
     pub revision: usize,
     pub current: Vec<Part>,
     pub previous: Vec<Part>,
+    // One more result per file, only in memory. An unrelated change
+    // can push a definition out of the two complete revisions on disk.
+    earlier: Vec<Part>,
 }
 
 fn next(bytes: &[u8], pos: &mut usize) -> Result<Vec<u8>, &'static str> {
@@ -78,15 +83,20 @@ impl Part {
         None
     }
 
-    fn load(file: &mut File, kind: usize, reference: &[u8]) -> Result<Part, &'static str> {
+    fn load(file: &mut File, kind: usize, reference: &[u8], small: &[u8]) -> Result<Part, &'static str> {
         if reference == [0u8; ENTRY] { return Ok(Part::empty()); }
         let slot = reference[0];
         let length = volume::number(&reference[1..]);
-        if slot < 1 || slot > 3 || length < 5 || length > volume::RECORD_BYTES { return Err(DAMAGED); }
-        disk::seek(file, position(kind, slot));
+        if slot < 1 || slot > INLINE || length < 5 || length > volume::RECORD_BYTES { return Err(DAMAGED); }
         let mut data = Vec::new();
-        data.resize(length, 0u8);
-        disk::read(file, &mut data);
+        if slot == INLINE {
+            if length > SMALL { return Err(DAMAGED); }
+            data.extend_from_slice(&small[..length]);
+        } else {
+            disk::seek(file, position(kind, slot));
+            data.resize(length, 0u8);
+            disk::read(file, &mut data);
+        }
         if digest(&data).as_slice() != &reference[5..] { return Err(DAMAGED); }
         let mut pos = 0usize;
         let source = next(&data, &mut pos)?;
@@ -96,7 +106,7 @@ impl Part {
         Ok(part)
     }
 
-    fn write(&mut self, file: &mut File, kind: usize, slot: u8) -> Result<(), i64> {
+    fn encoded(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
         field(&mut bytes, &self.source);
         for (k, v) in &self.rows {
@@ -104,11 +114,27 @@ impl Part {
             field(&mut bytes, v.as_bytes());
         }
         assert!(bytes.len() <= volume::RECORD_BYTES);
+        bytes
+    }
+
+    fn write(&mut self, file: &mut File, kind: usize, slot: u8, small: &mut [u8]) -> Result<bool, i64> {
+        if self.source.is_empty() || (self.reference[0] > 0 && self.reference[0] < INLINE) {
+            return Ok(false);
+        }
+        let bytes = self.encoded();
+        if self.reference[0] == 0 {
+            self.reference[1..5].copy_from_slice(&(bytes.len() as u32).to_le_bytes());
+            self.reference[5..].copy_from_slice(&digest(&bytes));
+        }
+        if bytes.len() <= SMALL {
+            self.reference[0] = INLINE;
+            small[..bytes.len()].copy_from_slice(&bytes);
+            return Ok(false);
+        }
         self.reference[0] = slot;
-        self.reference[1..5].copy_from_slice(&(bytes.len() as u32).to_le_bytes());
-        self.reference[5..].copy_from_slice(&digest(&bytes));
         file.seek((position(kind, slot) * 512) as i64, 0)?;
-        file.write_all(&bytes)
+        file.write_all(&bytes)?;
+        Ok(true)
     }
 }
 
@@ -116,37 +142,66 @@ pub fn blank() -> Vec<Part> {
     vec![Part::empty(), Part::empty(), Part::empty(), Part::empty()]
 }
 
-fn revision(page: &[u8; 512]) -> usize {
-    if &page[..TAG.len()] != TAG || page[END..480].iter().any(|b| *b != 0) ||
-       !volume::intact(page) { return 0; }
+fn page(input: &mut File, sector: usize) -> Vec<u8> {
+    disk::seek(input, sector);
+    let mut bytes = Vec::new();
+    bytes.resize(4096, 0u8);
+    disk::read(input, &mut bytes);
+    bytes
+}
+
+fn revision(bytes: &[u8]) -> usize {
+    let mut page = [0u8; 512];
+    page.copy_from_slice(&bytes[..512]);
+    if !volume::intact(&page) { return 0; }
+    if &page[..TAG.len()] == TAG {
+        // Reject an interrupted page before choosing which revision to load.
+        if page[END + 32..480].iter().any(|b| *b != 0) ||
+           digest(&bytes[512..]).as_slice() != &page[END..END + 32] { return 0; }
+    } else {
+        if &page[..LEGACY.len()] != LEGACY || page[END..480].iter().any(|b| *b != 0) { return 0; }
+        for i in 0usize..8 {
+            if page[32 + i * ENTRY] >= INLINE { return 0; }
+        }
+    }
     let mut number = [0u8; 8];
     number.copy_from_slice(&page[24..32]);
     u64::from_le_bytes(number) as usize
 }
 
-fn load(input: &mut File, refs: &[u8]) -> Result<Vec<Part>, &'static str> {
+fn load(input: &mut File, page: &[u8], first: usize) -> Result<Vec<Part>, &'static str> {
     let mut parts = Vec::new();
     for kind in 0usize..4 {
-        let p = kind * ENTRY;
-        parts.push(Part::load(input, kind, &refs[p..p + ENTRY])?);
+        let p = 32 + (first + kind) * ENTRY;
+        let small = 512 + (first + kind) * SMALL;
+        parts.push(Part::load(input, kind, &page[p..p + ENTRY], &page[small..small + SMALL])?);
     }
     Ok(parts)
 }
 
 impl History {
     pub fn read(input: &mut File) -> Result<History, &'static str> {
-        let a = disk::sector(input, volume::FIRST);
-        let b = disk::sector(input, volume::SECOND);
+        let a = page(input, volume::FIRST);
+        let b = page(input, volume::SECOND);
         let left = revision(&a);
         let right = revision(&b);
         if left == 0 && right == 0 {
-            if a != [0u8; 512] || b != [0u8; 512] { return Err(DAMAGED); }
-            return Ok(History { revision: 0, current: blank(), previous: blank() });
+            if a.iter().any(|b| *b != 0) || b.iter().any(|b| *b != 0) { return Err(DAMAGED); }
+            return Ok(History { revision: 0, current: blank(), previous: blank(), earlier: blank() });
         }
         let page = if left > right { &a } else { &b };
-        let current = load(input, &page[32..])?;
-        let previous = load(input, &page[32 + 4 * ENTRY..])?;
-        Ok(History { revision: left.max(right), current, previous })
+        let current = load(input, page, 0)?;
+        let previous = load(input, page, 4)?;
+        Ok(History { revision: left.max(right), current, previous, earlier: blank() })
+    }
+
+    pub fn find(&self, kind: usize, source: &[u8]) -> Option<Part> {
+        if self.current[kind].source.as_slice() == source { return Some(self.current[kind].copy()); }
+        if self.previous[kind].source.as_slice() == source { return Some(self.previous[kind].copy()); }
+        if !source.is_empty() && self.earlier[kind].source.as_slice() == source {
+            return Some(self.earlier[kind].copy());
+        }
+        None
     }
 
     pub fn changed(&self, next: &[Part]) -> bool {
@@ -161,15 +216,20 @@ impl History {
         page[..TAG.len()].copy_from_slice(TAG);
         let number = self.revision.checked_add(1).ok_or(75i64)?;
         page[24..32].copy_from_slice(&(number as u64).to_le_bytes());
+        let mut body = Vec::new();
+        body.resize(8 * SMALL, 0u8);
         let mut written = false;
         for i in 0usize..4 {
             let live = &self.current[i].reference;
             let old = &self.previous[i].reference;
-            if !next[i].source.is_empty() && next[i].reference[0] == 0 {
-                let mut slot = 1u8;
-                while slot == live[0] || slot == old[0] { slot += 1; }
-                next[i].write(output, i, slot)?;
-                written = true;
+            let mut slot = 1u8;
+            while slot == live[0] || slot == old[0] { slot += 1; }
+            let offset = i * SMALL;
+            if next[i].write(output, i, slot, &mut body[offset..offset + SMALL])? { written = true; }
+            if live[0] == INLINE {
+                let data = self.current[i].encoded();
+                let prior = (4 + i) * SMALL;
+                body[prior..prior + data.len()].copy_from_slice(&data);
             }
             let start = 32 + i * ENTRY;
             page[start..start + ENTRY].copy_from_slice(&next[i].reference);
@@ -177,13 +237,25 @@ impl History {
             page[other..other + ENTRY].copy_from_slice(live);
         }
         if written { output.sync()?; }
+        page[END..END + 32].copy_from_slice(&digest(&body));
         volume::checksum(&mut page);
+        let mut record = page.to_vec();
+        record.extend_from_slice(&body);
         let sector = if number % 2 == 1 { volume::FIRST } else { volume::SECOND };
         output.seek((sector * 512) as i64, 0)?;
-        output.write_all(&page)?;
+        output.write_all(&record)?;
         output.sync()?;
         self.revision = number;
-        self.previous = std::mem::replace(&mut self.current, next);
+        let prior = std::mem::replace(&mut self.current, next);
+        let mut retired = std::mem::replace(&mut self.previous, prior);
+        for i in 0usize..4 {
+            if retired[i].source.is_empty() || retired[i].source == self.current[i].source ||
+               retired[i].source == self.previous[i].source { continue; }
+            // Its old slot is free for another write. Keep only the
+            // exact source and rows, and assign storage afresh on use.
+            retired[i].reference = [0u8; ENTRY];
+            self.earlier[i] = std::mem::replace(&mut retired[i], Part::empty());
+        }
         Ok(())
     }
 }

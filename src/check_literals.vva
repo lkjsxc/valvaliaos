@@ -1,5 +1,5 @@
 // Compare literal vectors with the binary output format of the driver.
-// Everything outside the recognized spelling must use valvalia itself.
+// Everything outside the recognized forms must use valvalia itself.
 mod literals;
 
 fn expected(section: &str, source: &[u8], rows: &[(&str, &str)]) {
@@ -19,6 +19,12 @@ fn expected(section: &str, source: &[u8], rows: &[(&str, &str)]) {
 
 pub fn main() {
     expected("users",
+        b"pub fn users() -> Vec<(&'static str, u32)> {\n    vec![\n        (\"guest2\", 1240),\n        (\"reader\", 1456),\n    ]\n}\n",
+        &[("guest2", "1240"), ("reader", "1456")]);
+    expected("files",
+        b"pub fn files() -> Vec<(&'static str, &'static str)> {vec![(\"path\",\"a, b\"),\t( \"home/.style\" , \"auto\\n\" )]}\n",
+        &[("path", "a, b"), ("home/.style", "auto\n")]);
+    expected("users",
         b"pub fn users() -> Vec<(&'static str, u32)> { vec![(\"editor\", 18), (\"a\", 4294967295)] }\n",
         &[("editor", "18"), ("a", "4294967295")]);
     expected("services",
@@ -35,6 +41,10 @@ pub fn main() {
         assert!(literals::evaluate("users", source.as_bytes()).is_none());
     }
     let first = "pub fn files() -> Vec<(&'static str, &'static str)> { vec![";
+    for extra in [",,", ",\n,", " 0", "\n// edited\n", "/* note */", " (\"y\", \"z\")"] {
+        let source = format!("{}(\"x\", \"y\"){}] }}\n", first, extra);
+        assert!(literals::evaluate("files", source.as_bytes()).is_none());
+    }
     for value in ["\\x24", "\\r", "\\0", "line\nbreak", "\"", "\\", "\\u{3030}"] {
         let source = format!("{}(\"file\", \"{}\")] }}\n", first, value);
         assert!(literals::evaluate("files", source.as_bytes()).is_none());

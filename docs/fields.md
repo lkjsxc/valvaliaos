@@ -37,6 +37,17 @@ Use `u32` for a UID and `&'static str` for every other value.
 Remove a file and run `apply` to drop its entries. To remove an account
 in use, change or remove its readers in the same update.
 
+You can [split a list across lines](edit-costs.html#writing-a-pair-on-several-lines).
+Here is the same account as in the [console example](apply.html).
+
+```rust
+pub fn users() -> Vec<(&'static str, u32)> {
+    vec![
+        ("helper", 1200),
+    ]
+}
+```
+
 ## Host
 
 Set these in `select`, for example `defaults.hostname = "workstation";`.
