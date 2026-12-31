@@ -41,7 +41,8 @@ pub fn launch(rig: &mut Rig, disk: &str, iso: bool, stop_on_write: bool) -> (Fil
         "-serial", "stdio", "-no-reboot", "-device", "virtio-scsi-pci,id=scsi", "-drive", &drive]);
     if stop_on_write {
         for arg in arguments(&["-device", "scsi-hd,bus=scsi.0,drive=system,bootindex=2,werror=stop",
-                              "-trace", "enable=vm_state_notify"]) { args.push(arg); }
+                              "-trace", "enable=vm_state_notify",
+                              "-trace", "enable=scsi_disk_dma_command_WRITE"]) { args.push(arg); }
     } else {
         for arg in arguments(&["-device", "scsi-hd,bus=scsi.0,drive=system,bootindex=2"]) {
             args.push(arg);

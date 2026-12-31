@@ -12,16 +12,38 @@ fn rules(step: usize, sector: usize) -> String {
     text
 }
 
-pub fn stop(rig: &mut Rig, disk: &str, step: usize, sector: usize, midpoint: &str) {
+// A write can leave a sector unchanged. Check each request, including the
+// stopped one. Linux can flush the whole 4 KiB page containing the sector.
+fn writes_match(log: &str, sectors: &[usize]) -> bool {
+    let mut i = 0usize;
+    for line in log.lines() {
+        if line.contains("scsi_disk_dma_command_WRITE") {
+            if i >= sectors.len() { return false; }
+            let sector = sectors[i];
+            let single = format!("scsi_disk_dma_command_WRITE Write (sector {}, count 1)", sector);
+            let page = format!("scsi_disk_dma_command_WRITE Write (sector {}, count 8)", sector / 8 * 8);
+            if line != single.as_str() && line != page.as_str() { return false; }
+            i += 1;
+        }
+    }
+    i == sectors.len()
+}
+
+pub fn stop(rig: &mut Rig, disk: &str, sectors: &[usize], upgrade_midpoint: Option<&str>) {
+    let step = sectors.len();
+    let sector = sectors[step - 1];
     let timeout = rig.args[4].parse::<usize>().unwrap();
     write(&mut rig.work, "cut.cfg", rules(step, sector).as_bytes());
     let (mut input, mut output, mut child) = guest::launch(rig, disk, false, true);
     let mut log = Vec::new();
     let deadline = rig.world.clock().nanoseconds().unwrap() + timeout * 1000000000;
-    // After the second conversion the normal upgrade waits for consent.
-    let ready = step <= 8 ||
-        (guest::read_until(&mut rig.world, &mut output, &mut rig.out, deadline, midpoint, &mut log) &&
-         input.write_all(b"y\n").is_ok());
+    // Only the upgrade waits for consent after the second conversion.
+    let stage = if upgrade_midpoint.is_some() { "upgrade" } else { "recovery" };
+    let ready = if let Some(midpoint) = upgrade_midpoint {
+        step <= 8 ||
+            (guest::read_until(&mut rig.world, &mut output, &mut rig.out, deadline, midpoint, &mut log) &&
+             input.write_all(b"y\n").is_ok())
+    } else { true };
     let paused = ready && guest::read_until(&mut rig.world, &mut output, &mut rig.out, deadline,
                                            " (io-error)\n", &mut log);
     child.terminate().unwrap();
@@ -29,5 +51,9 @@ pub fn stop(rig: &mut Rig, disk: &str, step: usize, sector: usize, midpoint: &st
     assert!(paused);
     let line = String::from_utf8(log).unwrap();
     assert!(line.lines().any(|s| s.starts_with("vm_state_notify running 0 reason ") && s.ends_with(" (io-error)")));
-    rig.out.write(format!("stopped QEMU before upgrade write {} at sector {}\n", step, sector).as_bytes());
+    if !writes_match(&line, sectors) {
+        rig.out.write(line.as_bytes());
+        panic!("unexpected SCSI write sequence");
+    }
+    rig.out.write(format!("stopped QEMU before {} write {} at sector {}\n", stage, step, sector).as_bytes());
 }
