@@ -281,6 +281,9 @@ With the [custom user](#choose-the-settings), we logged in as `casey` and reache
 | Second login | [The old shell stayed in the process list](#second-login-after-log-out). |
 | Repeated starts | We started one installed disk 20 times with UEFI, sound and the document portal. All 20 starts passed the 29 desktop checks and 3 service checks. In each run the shell kept the same process number and KCalc showed 42. |
 
+In a separate start, the shell stayed up and KCalc showed 42, but the sound check
+failed. The last three tones started 43 ms early on both channels.
+
 With the old QEMU CPU setting (`max`), 17 of 20 starts passed. In the other three the Plasma shell restarted when we used the launcher.
 In a separate test we saw a restart after signal 11. We also reproduced this signal in QEMU 8.2.2 with an AVX2 instruction that Qt uses to draw the last few
 pixels of a row. The start scripts now use `Nehalem`, so Qt avoids that instruction. We cannot tell whether all three restarts had the same cause.

@@ -72,16 +72,29 @@ With the default services and home files, run the longer check.
 ./check --power
 ```
 
-The host takes a fresh copy for each of the 14 writes in the upgrade. It asks QEMU
-to pause just before that write, confirms the pause, then kills QEMU.
-It compares the entire disk before and after recovery and reads the saved to-do list.
+The host starts a fresh copy for each of the 14 upgrade writes. It makes QEMU pause
+before that write, confirms the pause and kills QEMU. It compares the whole disk
+before and after recovery and reads the saved to-do list.
+
+The test checks that each write request covers the expected sector, in order.
+Linux can write eight sectors together. In that case the trace identifies the
+group of eight. QEMU needs the `vm_state_notify` and `scsi_disk_dma_command_WRITE`
+trace events.
 
 The first stop leaves version 2 selected. The next boot retries the upgrade and
 version 1 later reads `1a1Z`. At the other 13 stops the next boot returns to
-version 1 and reads `1a0Z`. With SeaBIOS and again with [OVMF](setup.html#use-uefi) we saw
+version 1 and reads `1a0Z`.
+
+Nine cases need recovery writes. The test makes five copies of each and stops
+QEMU again before writing each of the four records or the final state. After
+another start, five copies replayed the acknowledged change and read `1a1Z`.
+The other 40 kept `1a0Z`.
+
+We saw these results with SeaBIOS and again with [OVMF](setup.html#use-uefi).
 
 ```text
 Power check complete, 14/14 interrupted writes, 14/14 recoveries, 29/29 additional disk boots
+Recovery check complete, 45/45 second stops, 45/45 recoveries, 90/90 additional disk boots
 ```
 
 ## What this does not show

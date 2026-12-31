@@ -6,7 +6,7 @@ ValvaliaOS is a system declared in valvalia. It uses the Linux kernel
 and its own init process written in valvalia. The guest contains no Nix,
 NixOS or systemd. A serial console provides a small shell and line editor.
 
-The source contains 8,859 lines of valvalia, 473 of x86 assembly, 1,497 of Bash and
+The source contains 8,916 lines of valvalia, 473 of x86 assembly, 1,497 of Bash and
 599 of shell script for the guest. The assembly and scripts are left out of GitHub's
 language chart, because the chart does not yet recognize valvalia.
 
@@ -168,8 +168,10 @@ version 1 before touching the records.
   the entire disk unchanged.
 
 The host compares the complete disk image after each boot.
-`./check --power` also stops QEMU just before each of 14 disk writes
-during the upgrade. All 14 copies recovered under both SeaBIOS and OVMF.
+`./check --power` stops QEMU before each of 14 upgrade writes.
+Nine cases need more writes to recover. The test stops QEMU again before
+each of those writes. With both SeaBIOS and OVMF, the system recovered on
+all 14 copies stopped once and all 45 copies stopped twice.
 Host power loss, torn sectors and concurrent writers remain untested.
 
 ## Reproduce the test
