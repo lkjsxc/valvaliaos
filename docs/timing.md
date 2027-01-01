@@ -15,12 +15,12 @@ devmain. Each run used a new copy of an installed disk. Percentages give the sha
 
 | Change | ValvaliaOS, pair | ValvaliaOS, variable | NixOS |
 | --- | ---: | ---: | ---: |
-| No edits | 2.17 ms (0.00149%) | 2.05 ms (0.00141%) | 146 s |
-| Add a service account | 12.7 ms (0.00627%) | 1.10 s (0.544%) | 203 s |
-| Change the account of a running service | 14.4 ms (0.00903%) | 208 ms (0.130%) | 159 s |
-| Enable cached jq | 10.7 ms (0.00573%) | 236 ms (0.126%) | 187 s |
-| Change one file in /etc | 20.6 ms (0.0153%) | 166 ms (0.123%) | 135 s |
-| Undo the file change | 10.8 ms (0.0191%) | 9.71 ms (0.0173%) | 56.3 s |
+| No edits | 1.99 ms (0.00136%) | 1.97 ms (0.00135%) | 146 s |
+| Add a service account | 18.1 ms (0.00891%) | 1.09 s (0.537%) | 203 s |
+| Change the account of a running service | 19.7 ms (0.0124%) | 210 ms (0.132%) | 159 s |
+| Enable cached jq | 10.6 ms (0.00569%) | 195 ms (0.104%) | 187 s |
+| Change one file in /etc | 10.6 ms (0.00788%) | 155 ms (0.115%) | 135 s |
+| Undo the file change | 7.76 ms (0.0138%) | 7.15 ms (0.0127%) | 56.3 s |
 
 A pair written out in full uses the short form shown in the guide. For the
 other ValvaliaOS column, we put each pair in a local variable. That asks
@@ -39,13 +39,13 @@ started each disk again and checked the restored state.
 
 | Change | ValvaliaOS | NixOS |
 | --- | ---: | ---: |
-| No edits | 3.01 ms (0.00316%) | 95.3 s |
-| Change the home file | 17.1 ms (0.0170%) | 101 s |
-| Start a second service | 13.5 ms (0.0101%) | 134 s |
-| Stop the second service | 8.84 ms (0.00943%) | 93.7 s |
-| Apply five edits together | 25.9 ms (0.0165%) | 157 s |
-| Remove jq | 6.65 ms (0.00414%) | 160 s |
-| Restore jq | 50.4 ms (0.102%) | 49.5 s |
+| No edits | 2.83 ms (0.00296%) | 95.3 s |
+| Change the home file | 11.7 ms (0.0116%) | 101 s |
+| Start a second service | 13.0 ms (0.00972%) | 134 s |
+| Stop the second service | 8.28 ms (0.00884%) | 93.7 s |
+| Apply five edits together | 20.7 ms (0.0132%) | 157 s |
+| Remove jq | 7.46 ms (0.00465%) | 160 s |
+| Restore jq | 34.4 ms (0.0695%) | 49.5 s |
 
 First we changed `/home/author/.style` from `auto` to `dark`. On NixOS,
 an activation script in the configuration wrote the file. Then we started
@@ -61,12 +61,12 @@ result line on ValvaliaOS and at the message after the switch on NixOS.
 
 | Change | ValvaliaOS | NixOS |
 | --- | ---: | ---: |
-| No edits | 2.23 ms (0.00173%) | 129 s |
-| Add a service account | 32.7 ms (0.0212%) | 155 s |
-| Change the account of a running service | 38.9 ms (0.0301%) | 129 s |
-| Enable cached jq | 17.7 ms (0.0117%) | 151 s |
-| Change one file in /etc | 14.0 ms (0.0126%) | 111 s |
-| Undo the file change | 14.4 ms (0.0263%) | 54.6 s |
+| No edits | 2.12 ms (0.00164%) | 129 s |
+| Add a service account | 21.6 ms (0.0140%) | 155 s |
+| Change the account of a running service | 24.0 ms (0.0186%) | 129 s |
+| Enable cached jq | 15.1 ms (0.00999%) | 151 s |
+| Change one file in /etc | 13.7 ms (0.0123%) | 111 s |
+| Undo the file change | 9.97 ms (0.0183%) | 54.6 s |
 
 On ValvaliaOS we sent `.apply` to the [editor](save-time.html).
 On NixOS a waiting shell wrote the new text to a file, renamed it over
@@ -111,10 +111,14 @@ and the cost of checking programs at startup.
 See [time spent on small edits](edit-costs.html) for the effects of
 storage, line breaks and repeating an edit. The first two tables use
 fresh ValvaliaOS runs and the same NixOS runs as the
-[previous comparison](https://github.com/lkjsxc/valvaliaos/blob/0f58b3f4f6c76faee4f89e8ef754d9cb132941b7/docs/timing.md).
-Its [original data](https://github.com/lkjsxc/valvaliaos/blob/0f58b3f4f6c76faee4f89e8ef754d9cb132941b7/docs/assets/live-changes.csv)
+[previous comparison](https://github.com/lkjsxc/valvaliaos/blob/fc65ee04c1890dc630e5e28c479fb3b9af01824f/docs/timing.md).
+Its [original data](https://github.com/lkjsxc/valvaliaos/blob/fc65ee04c1890dc630e5e28c479fb3b9af01824f/docs/assets/live-changes.csv)
 remain available.
 
 For a single editor command, see [the time from saving through the
 reply](save-time.html#from-saving-to-the-reply). That clock includes the
 time to save the file.
+
+We also reused the NixOS runs for the third table. All three tables
+use fresh ValvaliaOS runs. See [changes with longer lists and comments](lists.html)
+for two separate ValvaliaOS tests.

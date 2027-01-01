@@ -37,6 +37,7 @@
     - { url: /live-costs.html, name: Time spent checking changes }
     - { url: /edit-costs.html, name: Small changes on the console }
     - { url: /save-time.html, name: Save and apply together }
+    - { url: /lists.html, name: Changes with longer lists and comments }
     - { url: /first-times.html, name: The first timing comparison }
     - { url: /time-steps.html, name: Time by step }
     - { url: /upgrades.html, name: Interrupted upgrades }

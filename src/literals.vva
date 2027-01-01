@@ -1,6 +1,6 @@
 // The editor examples use one expression, a vector of literal pairs.
 // Instantiate that expression directly when we can reproduce every byte
-// of the definition, including spacing between the tokens of the vector.
+// of the definition, including spacing and line comments.
 // Other expressions go through the normal compiler.
 fn take(bytes: &[u8], at: &mut usize, expected: &[u8]) -> bool {
     if !bytes[*at..].starts_with(expected) { return false; }
@@ -11,6 +11,19 @@ fn take(bytes: &[u8], at: &mut usize, expected: &[u8]) -> bool {
 fn spacing(bytes: &[u8], at: &mut usize, text: &mut String) {
     while *at < bytes.len() {
         let b = bytes[*at];
+        // Only between tokens. Leave documentation and non-ASCII
+        // comments to the compiler. A comment eats the rest of its line,
+        // even if it contains a quote, comma or closing bracket.
+        if b == b'/' && bytes[*at..].starts_with(b"//") {
+            if bytes[*at..].starts_with(b"///") || bytes[*at..].starts_with(b"//!") { break; }
+            while *at < bytes.len() && bytes[*at] != b'\n' {
+                let c = bytes[*at];
+                if c != b'\t' && (c < 32 || c > 126) { return; }
+                text.push(c as char);
+                *at += 1;
+            }
+            continue;
+        }
         if b != b' ' && b != b'\n' && b != b'\t' { break; }
         text.push(b as char);
         *at += 1;
@@ -76,15 +89,20 @@ pub fn evaluate(section: &str, source: &[u8]) -> Option<Vec<u8>> {
         "services" | "programs" | "files" => "&'static str",
         _ => return None,
     };
-    let mut text = format!("pub fn {}() -> Vec<(&'static str, {})> {{", section, ty);
+    let signature = format!("pub fn {}() -> Vec<(&'static str, {})> {{", section, ty);
+    let mut text = String::new();
     let mut at = 0usize;
-    if !take(source, &mut at, text.as_bytes()) { return None; }
+    spacing(source, &mut at, &mut text);
+    if !take(source, &mut at, signature.as_bytes()) { return None; }
+    text.push_str(&signature);
     spacing(source, &mut at, &mut text);
     if !take(source, &mut at, b"vec![") { return None; }
     text.push_str("vec![");
     spacing(source, &mut at, &mut text);
     let mut result = Vec::new();
     for _ in 0usize..32 {
+        // A list can be empty after the last pair is commented out.
+        if source[at..].starts_with(b"]") { break; }
         if !take(source, &mut at, b"(") { return None; }
         text.push('(');
         spacing(source, &mut at, &mut text);
@@ -111,7 +129,6 @@ pub fn evaluate(section: &str, source: &[u8]) -> Option<Vec<u8>> {
         if !take(source, &mut at, b",") { break; }
         text.push(',');
         spacing(source, &mut at, &mut text);
-        if source[at..].starts_with(b"]") { break; }
     }
     if !take(source, &mut at, b"]") { return None; }
     text.push(']');

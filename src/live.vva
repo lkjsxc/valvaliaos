@@ -70,6 +70,7 @@ Removing a definition file removes its entries on the next apply.
 
 fn preview(out: &mut Stdout, system: &system::System, current: &[Part], next: &[Part]) {
     for (i, kind) in ["user", "reader", "program", "file"].iter().enumerate() {
+        if current[i].rows == next[i].rows { continue; }
         for (name, _) in &current[i].rows {
             if next[i].get(name).is_none() {
                 out.write(format!("Remove {} {}\n", kind, name).as_bytes());

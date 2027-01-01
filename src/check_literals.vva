@@ -18,6 +18,9 @@ fn expected(section: &str, source: &[u8], rows: &[(&str, &str)]) {
 }
 
 pub fn main() {
+    expected("files", b"pub fn files() -> Vec<(&'static str, &'static str)> { vec![] }\n", &[]);
+    expected("services",
+        b"pub fn services() -> Vec<(&'static str, &'static str)> {\n    vec![\n        // (\"reader\", \"guest\"),\n    ]\n}\n", &[]);
     expected("users",
         b"pub fn users() -> Vec<(&'static str, u32)> {\n    vec![\n        (\"guest2\", 1240),\n        (\"reader\", 1456),\n    ]\n}\n",
         &[("guest2", "1240"), ("reader", "1456")]);
@@ -33,6 +36,12 @@ pub fn main() {
     expected("programs",
         b"pub fn programs() -> Vec<(&'static str, &'static str)> { vec![(\"wc\", \"words.txt\")] }\n",
         &[("wc", "words.txt")]);
+    expected("users",
+        b"// For the reader\npub fn users() -> Vec<(&'static str, u32)> {\n    vec![\n        (\"helper\", 1200), // Reserve 1201\n    ]\n}\n",
+        &[("helper", "1200")]);
+    expected("files",
+        b"\t//\n // file values\npub fn files() -> Vec<(&'static str, &'static str)> {//[\nvec![//(\"skip\", \"never\"),\n(\"url\",// ] } \"\n\"https://local//a\\n\"// /*\n), //\t\n(\"b//c\", \"//! ///\")//reminder\n]// }\n}\n",
+        &[("url", "https://local//a\n"), ("b//c", "//! ///")]);
     expected("files",
         b"pub fn files() -> Vec<(&'static str, &'static str)> { vec![(\"foo\", \"\\\"quoted\\\"\\t\\\\\\n\"), (\"bar\", \"\")] }\n",
         &[("foo", "\"quoted\"\t\\\n"), ("bar", "")]);
@@ -41,9 +50,23 @@ pub fn main() {
         assert!(literals::evaluate("users", source.as_bytes()).is_none());
     }
     let first = "pub fn files() -> Vec<(&'static str, &'static str)> { vec![";
-    for extra in [",,", ",\n,", " 0", "\n// edited\n", "/* note */", " (\"y\", \"z\")"] {
+    for value in [",", " // none\n,", "// note", "//\n,,", " /* empty */ "] {
+        let source = format!("{}{}] }}\n", first, value);
+        assert!(literals::evaluate("files", source.as_bytes()).is_none());
+    }
+    for extra in [",,", ",\n,", " 0", "\n/// text\n", "//! text\n", "//\r\n", "/* note */",
+                  " (\"y\", \"z\")", "//", "// ]\n(", "/ / text\n", "//\n, //"] {
         let source = format!("{}(\"x\", \"y\"){}] }}\n", first, extra);
         assert!(literals::evaluate("files", source.as_bytes()).is_none());
+    }
+    for source in [
+        "pub fn users() -> Vec<(&'static str, u32)> { vec![(\"x\", 12// stop\n34)] }\n",
+        "pub fn users() -> Vec<(&'static str, u32)> { vec![(\"x\"//,\n 12)] }\n",
+        "// no definition pub fn users() -> Vec<(&'static str, u32)> { vec![(\"x\", 12)] }\n",
+        "pub fn users() -> Vec<(&'static str, u32)> { vec![(\"x\", 12)//] }\n",
+        "/// doc\npub fn users() -> Vec<(&'static str, u32)> { vec![(\"x\", 12)] }\n",
+    ] {
+        assert!(literals::evaluate("users", source.as_bytes()).is_none());
     }
     for value in ["\\x24", "\\r", "\\0", "line\nbreak", "\"", "\\", "\\u{3030}"] {
         let source = format!("{}(\"file\", \"{}\")] }}\n", first, value);

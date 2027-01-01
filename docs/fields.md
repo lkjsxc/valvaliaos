@@ -48,6 +48,11 @@ pub fn users() -> Vec<(&'static str, u32)> {
 }
 ```
 
+You can keep [a comment](lists.html#adding-a-comment) on its own line
+or after an entry. Start the comment with `//`. The console keeps it
+when you save. A file change leaves the [running readers](lists.html#changing-one-of-20-files)
+in place.
+
 ## Host
 
 Set these in `select`, for example `defaults.hostname = "workstation";`.

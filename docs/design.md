@@ -124,10 +124,17 @@ files again after a preview so a new file in your home can stop a
 conflicting change.
 
 For [simple definitions](apply.html), the console can read the pairs
-directly. Otherwise it first runs the compiler without the language
+directly. This includes [line comments](lists.html#adding-a-comment)
+before the function and around the pairs. The console checks that it
+can write the definition back exactly, including all the comments and
+spacing. Otherwise it first runs the compiler without the language
 library. If that fails it tries again with the library. At startup it
 checks cached programs and keeps the verified bytes in memory.
 See [the timings](timing.html) and [the cost at startup](live-costs.html).
+
+Only account and service changes require checking which live readers to
+restart. A [reader](lists.html#changing-one-of-20-files) opens a file on
+each request, so it sees a change to the file without a restart.
 
 The [settings area](https://github.com/lkjsxc/valvaliaos/blob/main/src/volume.vva)
 starts at sector 65536. The console alternates between two 4 KiB

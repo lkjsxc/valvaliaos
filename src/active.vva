@@ -113,30 +113,50 @@ impl Changes {
         file.write_all(text.as_bytes()).map_err(|_| STAGE)
     }
 
-    fn prepare(&mut self, world: &mut World, disk: &mut Volume, system: &System,
-               current: &[Part], next: &[Part], running: &[Reader]) -> Result<(), &'static str> {
-        let mut dir = world.directory("/data").map_err(|_| STAGE)?;
-        if current[USERS].rows != next[USERS].rows {
-            self.file(&mut dir, "etc/passwd".to_string(), &passwd(system, &next[USERS]))?;
-        }
-        for (name, body) in &next[FILES].rows {
-            if current[FILES].get(name) != Some(body.as_str()) {
-                self.file(&mut dir, destination(system, name), body)?;
+    fn stage_files(&mut self, dir: &mut Directory, system: &System,
+                   current: &Part, next: &Part) -> Result<(), &'static str> {
+        for (name, body) in &next.rows {
+            if current.get(name) != Some(body.as_str()) {
+                self.file(dir, destination(system, name), body)?;
             }
         }
-        for (name, _) in &current[FILES].rows {
-            if next[FILES].get(name).is_none() { self.remove.push(destination(system, name)); }
+        for (name, _) in &current.rows {
+            if next.get(name).is_none() { self.remove.push(destination(system, name)); }
         }
-        for (name, _) in &next[PROGRAMS].rows {
-            if current[PROGRAMS].get(name).is_none() {
+        Ok(())
+    }
+
+    fn stage_programs(&mut self, dir: &mut Directory, disk: &mut Volume,
+                      current: &Part, next: &Part) -> Result<(), &'static str> {
+        for (name, _) in &next.rows {
+            if current.get(name).is_none() {
                 let pending = format!("next.{}", self.files.len());
-                disk.unpack(evaluate::package(name).unwrap(), &mut dir, &pending)?;
+                disk.unpack(evaluate::package(name).unwrap(), dir, &pending)?;
                 self.files.push((format!("data/{}", pending), name.clone()));
             }
         }
-        for (name, _) in &current[PROGRAMS].rows {
-            if next[PROGRAMS].get(name).is_none() { self.remove.push(name.clone()); }
+        for (name, _) in &current.rows {
+            if next.get(name).is_none() { self.remove.push(name.clone()); }
         }
+        Ok(())
+    }
+
+    fn prepare(&mut self, world: &mut World, disk: &mut Volume, system: &System,
+               current: &[Part], next: &[Part], running: &[Reader]) -> Result<(), &'static str> {
+        let users = current[USERS].rows != next[USERS].rows;
+        let files = current[FILES].rows != next[FILES].rows;
+        let programs = current[PROGRAMS].rows != next[PROGRAMS].rows;
+        if users || files || programs {
+            let mut dir = world.directory("/data").map_err(|_| STAGE)?;
+            if users {
+                self.file(&mut dir, "etc/passwd".to_string(), &passwd(system, &next[USERS]))?;
+            }
+            if files { self.stage_files(&mut dir, system, &current[FILES], &next[FILES])?; }
+            if programs { self.stage_programs(&mut dir, disk, &current[PROGRAMS], &next[PROGRAMS])?; }
+        }
+        // A reader opens the requested file on each query. Its process
+        // depends on the service and its account, never on the file.
+        if !users && current[SERVICES].rows == next[SERVICES].rows { return Ok(()); }
         for (name, user) in &next[SERVICES].rows {
             if running.iter().any(|job| job.name == *name && job.matches(system, next)) { continue; }
             let (uid, gid) = evaluate::account(system, &next[USERS], user).ok_or(START)?;
@@ -159,13 +179,17 @@ impl Changes {
     // PID 1 handles one console request at a time. No reader receives a
     // request until all paths and the service list reflect the same state.
     pub fn finish(self, world: &mut World, system: &System, next: &[Part], running: &mut Vec<Reader>) -> Result<(), i64> {
-        let mut root = world.directory("/")?;
-        for (source, destination) in &self.files { root.rename(source, destination)?; }
-        for path in &self.remove { root.remove(path)?; }
-        let mut i = 0usize;
-        while i < running.len() {
-            if running[i].matches(system, next) { i += 1; }
-            else { running.remove(i).stop(); }
+        if !self.files.is_empty() || !self.remove.is_empty() {
+            let mut root = world.directory("/")?;
+            for (source, destination) in &self.files { root.rename(source, destination)?; }
+            for path in &self.remove { root.remove(path)?; }
+        }
+        if self.stopped != 0 {
+            let mut i = 0usize;
+            while i < running.len() {
+                if running[i].matches(system, next) { i += 1; }
+                else { running.remove(i).stop(); }
+            }
         }
         for reader in self.start { running.push(reader); }
         Ok(())
