@@ -133,8 +133,10 @@ conflicting change.
 
 For [simple definitions](apply.html), the console can read the pairs
 directly. This includes [line comments](lists.html#adding-a-comment)
-before the function and around the pairs. A [typed name](lists.html#naming-a-value)
-can also stand for a string, a user ID or a row. The console checks that it
+before the function and around the pairs. A [local name](lists.html#naming-a-value)
+can also stand for a string, a user ID or a row. For a literal value
+you can [leave off its type](lists.html#leaving-off-the-local-type).
+The console checks that it
 can write the definition back exactly, including all the comments and
 spacing. Otherwise it first runs the compiler without the language
 library. After an error, it tries again with the library if the function

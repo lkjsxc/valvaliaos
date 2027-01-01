@@ -5,7 +5,7 @@ description: See the time to change a file with 24 services running and to apply
 
 # Changes with longer lists and comments
 
-We used [the same QEMU machine](timing.html#how-we-measured) for three
+We used [the same QEMU machine](timing.html#how-we-measured) for four
 ValvaliaOS comparisons on devmain. Each had four runs per version.
 We alternated which version went first. Each table shows medians of
 the time on the host, ending at the first line of the reply.
@@ -97,9 +97,39 @@ change and restarted the machine in each run.
 | Enable jq | 190 ms | 19.2 ms |
 | Change a file in /etc | 159 ms | 11.5 ms |
 
-Use a lowercase name for a string, a user ID or a row. Write the type
-and the spaces as shown. More general expressions, inferred types
-and repeated declarations of a name still go to the compiler.
+Use a lowercase name for a string, a user ID or a row. Use the spaces
+shown here. More general expressions and repeated declarations of a
+name still go to the compiler.
 [Individual times for named values](https://github.com/lkjsxc/valvaliaos/blob/main/docs/assets/names.csv)
 include the time inside `apply`. The [main comparison](timing.html)
 uses a single name for the pair.
+
+## Leaving off the local type
+
+You can leave the types off the two `let` lines in the example above.
+Keep the return type on the first line.
+
+```rust
+pub fn users() -> Vec<(&'static str, u32)> {
+    let uid = 1200;
+    let helper = ("helper", uid);
+    vec![helper]
+}
+```
+
+| Change | Run the compiler | Read the names directly |
+| --- | ---: | ---: |
+| Add an account | 657 ms | 22.4 ms |
+| Change the reader account | 145 ms | 13.7 ms |
+| Enable jq | 113 ms | 12.9 ms |
+| Change a file in /etc | 120 ms | 10.3 ms |
+
+Each time includes saving with `.apply` and waiting for the next prompt.
+We took the median of four runs per version on devmain and alternated
+which went first. We checked the active settings and the saved files
+after each change, undid the file edit and restarted the guest.
+[Individual times](https://github.com/lkjsxc/valvaliaos/blob/main/docs/assets/inferred.csv)
+include both clocks. Arithmetic and calls still run through the compiler.
+For a number above 2,147,483,647 in a local declaration without a type,
+the compiler checks which integer type fits. A mistake in a definition
+without the local types can take longer to check.

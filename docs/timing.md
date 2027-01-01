@@ -15,12 +15,12 @@ devmain. Each run used a new copy of an installed disk. Percentages give the sha
 
 | Change | ValvaliaOS, pair | ValvaliaOS, variable | NixOS |
 | --- | ---: | ---: | ---: |
-| No edits | 1.83 ms (0.00126%) | 1.92 ms (0.00131%) | 146 s |
-| Add a service account | 21.4 ms (0.0105%) | 100 ms (0.0492%) | 203 s |
-| Change the account of a running service | 18.4 ms (0.0115%) | 11.9 ms (0.00746%) | 159 s |
-| Enable cached jq | 8.46 ms (0.00453%) | 8.67 ms (0.00464%) | 187 s |
-| Change one file in /etc | 5.81 ms (0.00431%) | 6.86 ms (0.00509%) | 135 s |
-| Undo the file change | 7.27 ms (0.0129%) | 6.83 ms (0.0121%) | 56.3 s |
+| No edits | 1.83 ms (0.00125%) | 2.62 ms (0.00180%) | 146 s |
+| Add a service account | 12.7 ms (0.00628%) | 15.4 ms (0.00757%) | 203 s |
+| Change the account of a running service | 10.4 ms (0.00654%) | 11.2 ms (0.00702%) | 159 s |
+| Enable cached jq | 8.38 ms (0.00448%) | 32.4 ms (0.0173%) | 187 s |
+| Change one file in /etc | 6.03 ms (0.00448%) | 6.27 ms (0.00466%) | 135 s |
+| Undo the file change | 6.57 ms (0.0117%) | 6.05 ms (0.0107%) | 56.3 s |
 
 A pair written out in full uses the short form shown in the guide. For the
 other ValvaliaOS column, we put each pair in a typed local variable.
@@ -39,13 +39,13 @@ started each disk again and checked the restored state.
 
 | Change | ValvaliaOS | NixOS |
 | --- | ---: | ---: |
-| No edits | 1.93 ms (0.00202%) | 95.3 s |
-| Change the home file | 10.6 ms (0.0105%) | 101 s |
-| Start a second service | 9.55 ms (0.00713%) | 134 s |
-| Stop the second service | 6.27 ms (0.00669%) | 93.7 s |
-| Apply five edits together | 14.6 ms (0.00931%) | 157 s |
-| Remove jq | 6.93 ms (0.00432%) | 160 s |
-| Restore jq | 33.2 ms (0.0671%) | 49.5 s |
+| No edits | 1.86 ms (0.00195%) | 95.3 s |
+| Change the home file | 11.2 ms (0.0111%) | 101 s |
+| Start a second service | 10.1 ms (0.00755%) | 134 s |
+| Stop the second service | 6.96 ms (0.00743%) | 93.7 s |
+| Apply five edits together | 17.2 ms (0.0110%) | 157 s |
+| Remove jq | 7.06 ms (0.00440%) | 160 s |
+| Restore jq | 34.7 ms (0.0700%) | 49.5 s |
 
 First we changed `/home/author/.style` from `auto` to `dark`. On NixOS,
 an activation script in the configuration wrote the file. Then we started
@@ -62,12 +62,12 @@ result line on ValvaliaOS and at the message after the switch on NixOS.
 
 | Change | ValvaliaOS | NixOS |
 | --- | ---: | ---: |
-| No edits | 1.66 ms (0.00129%) | 129 s |
-| Add a service account | 38.7 ms (0.0250%) | 155 s |
-| Change the account of a running service | 19.1 ms (0.0148%) | 129 s |
-| Enable cached jq | 33.0 ms (0.0218%) | 151 s |
-| Change one file in /etc | 10.9 ms (0.00975%) | 111 s |
-| Undo the file change | 22.8 ms (0.0417%) | 54.6 s |
+| No edits | 1.68 ms (0.00131%) | 129 s |
+| Add a service account | 21.0 ms (0.0135%) | 155 s |
+| Change the account of a running service | 15.7 ms (0.0122%) | 129 s |
+| Enable cached jq | 13.9 ms (0.00921%) | 151 s |
+| Change one file in /etc | 10.6 ms (0.00949%) | 111 s |
+| Undo the file change | 6.88 ms (0.0126%) | 54.6 s |
 
 On ValvaliaOS we sent `.apply` to the [editor](save-time.html).
 On NixOS a waiting shell wrote the new text to a file, renamed it over
@@ -114,8 +114,8 @@ and the cost of checking programs at startup.
 See [time spent on small edits](edit-costs.html) for the effects of
 storage, line breaks and repeating an edit. The first two tables use
 fresh ValvaliaOS runs and the same NixOS runs as the
-[previous comparison](https://github.com/lkjsxc/valvaliaos/blob/ea545ba6c9bcafe78c499ed4cf1d8a982f4f9c89/docs/timing.md).
-Its [original data](https://github.com/lkjsxc/valvaliaos/blob/ea545ba6c9bcafe78c499ed4cf1d8a982f4f9c89/docs/assets/live-changes.csv)
+[previous comparison](https://github.com/lkjsxc/valvaliaos/blob/6aefdd262a89548d21026d5f698ac6ddb220d594/docs/timing.md).
+Its [original data](https://github.com/lkjsxc/valvaliaos/blob/6aefdd262a89548d21026d5f698ac6ddb220d594/docs/assets/live-changes.csv)
 remain available.
 
 For a single editor command, see [the time from saving through the
@@ -133,3 +133,5 @@ See [what changed when we gave a value a name](lists.html#naming-a-value).
 See [how long it took to report a mistake in a local name](live-costs.html#a-mistake-in-a-local-name).
 
 If one file is wrong, see [how long it took to fix the change](live-costs.html#correcting-a-second-file).
+
+See [the same changes without writing the local types](lists.html#leaving-off-the-local-type).

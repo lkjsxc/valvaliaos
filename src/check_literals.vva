@@ -19,6 +19,27 @@ fn expected(section: &str, source: &[u8], rows: &[(&str, &str)]) {
 
 fn named_rows() {
     expected("users",
+        b"pub fn users() -> Vec<(&'static str, u32)> { let n = 2147483647; let row = (\"a\", n); vec![row] }\n",
+        &[("a", "2147483647")]);
+    expected("users",
+        b"pub fn users() -> Vec<(&'static str, u32)> { let n: u32 = 4294967295; vec![(\"a\", n)] }\n",
+        &[("a", "4294967295")]);
+    expected("users",
+        b"pub fn users() -> Vec<(&'static str, u32)> { let uid = 1; vec![(\"a\", uid)] }\n",
+        &[("a", "1")]);
+    expected("users",
+        b"pub fn users() -> Vec<(&'static str, u32)> {\nlet name = \"helper\"; // primary\nlet id: u32 = 1200;\nlet row = (name, id);\nvec![row, (\"other\", 1201)]\n}\n",
+        &[("helper", "1200"), ("other", "1201")]);
+    expected("programs",
+        b"pub fn programs() -> Vec<(&'static str, &'static str)> { let pair = (\"jq\", \"data.json\"); vec![pair] }\n",
+        &[("jq", "data.json")]);
+    expected("services",
+        b"pub fn services() -> Vec<(&'static str, &'static str)> { let name = \"guest\"; vec![(\"reader\", name), (\"clock\", name)] }\n",
+        &[("reader", "guest"), ("clock", "guest")]);
+    expected("files",
+        b"pub fn files() -> Vec<(&'static str, &'static str)> { let msg = \"// text\\n\"; let row: (&'static str, &'static str) = (\"mode\", msg); vec![row] }\n",
+        &[("mode", "// text\n")]);
+    expected("users",
         b"pub fn users() -> Vec<(&'static str, u32)> {\n    let who: &'static str = \"guest2\";\n    let uid: u32 = 1200;\n    let row: (&'static str, u32) = (who, uid); // first\n    vec![row, (\"author2\", 1201)]\n}\n",
         &[("guest2", "1200"), ("author2", "1201")]);
     expected("files",
@@ -42,7 +63,23 @@ fn named_rows() {
         "let uid: u32 = 1+2; vec![(\"a\", uid)]",
         "let n: u32 = uid; let uid: u32 = 1; vec![(\"a\", n)]",
         "let mut uid: u32 = 1; vec![(\"a\", uid)]",
-        "let uid = 1; vec![(\"a\", uid)]",
+        "let uid = 01; vec![(\"a\", uid)]",
+        "let uid = 2147483648; vec![(\"a\", 1200)]",
+        "let row = (\"b\", 2147483648); vec![(\"a\", 1200)]",
+        "let uid = 4294967295; let row = (\"b\", uid); vec![(\"a\", 1200)]",
+        "let uid = 2147483648; vec![(\"a\", uid)]",
+        "let row = (\"a\", 4294967295); vec![row]",
+        "let uid = 4294967296; vec![(\"a\", uid)]",
+        "let uid = 1u32; vec![(\"a\", uid)]",
+        "let uid = 1 + 2; vec![(\"a\", uid)]",
+        "let uid = 1; let other = uid; vec![(\"a\", other)]",
+        "let uid = 1; let uid = 2; vec![(\"a\", uid)]",
+        "let who = \"a\"; vec![(who, who)]",
+        "let bad = (\"a\", \"1\"); vec![bad]",
+        "let bad = (\"a\", n); vec![bad]",
+        "let n = (\"a\", 1); vec![(\"a\", n)]",
+        "let a = (\"a\", 1); let b = (a, 1); vec![b]",
+        "let mut uid = 1; vec![(\"a\", uid)]",
     ] {
         let source = format!("pub fn users() -> Vec<(&'static str, u32)> {{ {} }}\n", body);
         assert!(literals::evaluate("users", source.as_bytes()).is_none());

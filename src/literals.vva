@@ -1,5 +1,5 @@
 // A vector of literal pairs may also name its fields or rows with
-// immutable, explicitly typed locals. Instantiate it directly only when
+// immutable locals. Instantiate it directly only when
 // we can reproduce every byte, including spacing and line comments.
 // Other expressions go through the normal compiler.
 fn take(bytes: &[u8], at: &mut usize, expected: &[u8]) -> bool {
@@ -154,7 +154,7 @@ struct Local {
 }
 
 // Lowercase ASCII names only. Leave keywords, paths, raw identifiers,
-// shadowing and type inference to the compiler in the image.
+// shadowing and more general expressions to the compiler in the image.
 fn name(source: &[u8], at: &mut usize) -> Option<String> {
     if *at == source.len() || !source[*at].is_ascii_lowercase() { return None; }
     let mut s = String::new();
@@ -214,7 +214,28 @@ fn pair(source: &[u8], at: &mut usize, text: &mut String, locals: &[Local], user
     Some((key, value))
 }
 
-fn declarations(source: &[u8], at: &mut usize, text: &mut String, user: bool) -> Option<Vec<Local>> {
+// Without a written type, use the section's field types and the first
+// byte of a literal. An unused integer can default to i32 even in
+// users(). Leave larger integers, aliases and expressions to the compiler.
+fn inferred(source: &[u8], at: &mut usize, text: &mut String, locals: &[Local], user: bool) -> Option<Value> {
+    if *at == source.len() { return None; }
+    let first = source[*at];
+    if first == b'(' {
+        let (key, value) = pair(source, at, text, locals, user)?;
+        if user { value.parse::<i32>().ok()?; }
+        return Some(Value::Pair(key, value));
+    }
+    if first == b'"' { return Some(Value::Text(field(source, at, text, &[], false)?)); }
+    if user && first.is_ascii_digit() {
+        let value = field(source, at, text, &[], true)?;
+        value.parse::<i32>().ok()?;
+        return Some(Value::Id(value));
+    }
+    None
+}
+
+fn declarations(source: &[u8], at: &mut usize, text: &mut String,
+                user: bool, allow_inferred: bool) -> Option<Vec<Local>> {
     let mut locals: Vec<Local> = Vec::new();
     let row_type = if user { ": (&'static str, u32) = " } else { ": (&'static str, &'static str) = " };
     while take(source, at, b"let ") {
@@ -233,6 +254,9 @@ fn declarations(source: &[u8], at: &mut usize, text: &mut String, user: bool) ->
         } else if user && take(source, at, b": u32 = ") {
             text.push_str(": u32 = ");
             Value::Id(field(source, at, text, &[], true)?)
+        } else if allow_inferred && take(source, at, b" = ") {
+            text.push_str(" = ");
+            inferred(source, at, text, &locals, user)?
         } else { return None; };
         if !take(source, at, b";") { return None; }
         text.push(';');
@@ -265,7 +289,7 @@ pub fn only_named_values(section: &str, source: &[u8]) -> bool {
     text.push_str(&header);
     spacing(source, &mut at, &mut text);
     if !source[at..].starts_with(b"let ") { return false; }
-    if declarations(source, &mut at, &mut text, section == "users").is_none() ||
+    if declarations(source, &mut at, &mut text, section == "users", false).is_none() ||
        &source[..at] != text.as_bytes() { return false; }
     if !take(source, &mut at, b"vec![") { return false; }
     spacing(source, &mut at, &mut text);
@@ -301,7 +325,7 @@ pub fn evaluate(section: &str, source: &[u8]) -> Option<Vec<u8>> {
     text.push_str(&signature);
     spacing(source, &mut at, &mut text);
     let user = section == "users";
-    let locals = declarations(source, &mut at, &mut text, user)?;
+    let locals = declarations(source, &mut at, &mut text, user, true)?;
     if !take(source, &mut at, b"vec![") { return None; }
     text.push_str("vec![");
     spacing(source, &mut at, &mut text);
