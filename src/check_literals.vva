@@ -18,6 +18,28 @@ fn expected(section: &str, source: &[u8], rows: &[(&str, &str)]) {
 }
 
 pub fn main() {
+    // Only an error from the compiler can take the short path.
+    for source in [
+        "pub fn users() {\n",
+        "pub fn users() -> Vec<(&'static str, u32)> { vec![(\"x\", false)] }\n",
+        "pub fn users() -> Vec<(&'static str, u32)> { vec![(\"x\", \"123\")] }\n",
+        "pub fn users() -> Vec<(&'static str, u32)> { vec![(\"x\" 1200)] }\n",
+        "// a\npub fn users() -> Vec<(&'static str, u32)> { vec![(\"//\", // 1200\n true)] }\n",
+    ] {
+        assert!(literals::evaluate("users", source.as_bytes()).is_none());
+        assert!(literals::only_literals("users", source.as_bytes()));
+        assert!(!literals::only_literals("files", source.as_bytes()));
+    }
+    for expr in [
+        "n", "falsehood", "true0", "true_name", "100u32", "1 + 2", "(1..4).count()",
+        "x!()", "false /* comment */", "false // ignored\n + other()", "\"open",
+        "0); for n in [1200] { } vec![(\"x\", 1", "0)] }\nfn more() { vec![(\"x\", 1",
+    ] {
+        let source = format!("pub fn users() -> Vec<(&'static str, u32)> {{ vec![(\"x\", {})] }}\n", expr);
+        assert!(!literals::only_literals("users", source.as_bytes()));
+    }
+    assert!(!literals::only_literals("unknown", b"pub fn unknown() {\n"));
+    assert!(literals::only_literals("files", b"pub fn files() -> Vec<(&'static str, &'static str)> { vec![(\"mode\", 123)] }\n"));
     expected("files", b"pub fn files() -> Vec<(&'static str, &'static str)> { vec![] }\n", &[]);
     expected("services",
         b"pub fn services() -> Vec<(&'static str, &'static str)> {\n    vec![\n        // (\"reader\", \"guest\"),\n    ]\n}\n", &[]);

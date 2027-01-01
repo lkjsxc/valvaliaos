@@ -83,13 +83,50 @@ fn put(bytes: &mut Vec<u8>, value: &str) {
     bytes.extend_from_slice(value.as_bytes());
 }
 
-pub fn evaluate(section: &str, source: &[u8]) -> Option<Vec<u8>> {
+fn signature(section: &str) -> Option<String> {
     let ty = match section {
         "users" => "u32",
         "services" | "programs" | "files" => "&'static str",
         _ => return None,
     };
-    let signature = format!("pub fn {}() -> Vec<(&'static str, {})> {{", section, ty);
+    Some(format!("pub fn {}() -> Vec<(&'static str, {})> {{", section, ty))
+}
+
+// Only consulted after the compiler has rejected the input. In a simple
+// list, missing punctuation and wrong primitive types cannot be repaired
+// by loading the library. Leave other names, operators, attributes and
+// expressions to the ordinary retry. Never use this test to accept code.
+pub fn only_literals(section: &str, source: &[u8]) -> bool {
+    let header = match signature(section) { Some(s) => s, None => return false };
+    let mut at = 0usize;
+    let mut spaces = String::new();
+    spacing(source, &mut at, &mut spaces);
+    if !take(source, &mut at, header.as_bytes()) &&
+       !take(source, &mut at, format!("pub fn {}() {{", section).as_bytes()) { return false; }
+    spacing(source, &mut at, &mut spaces);
+    if !take(source, &mut at, b"vec![") { return at == source.len(); }
+    loop {
+        spacing(source, &mut at, &mut spaces);
+        if at == source.len() { return true; }
+        let b = source[at];
+        if b == b'"' {
+            if quoted(source, &mut at).is_none() { return false; }
+        } else if b == b'(' || b == b')' || b == b',' || b == b']' || b == b'}' {
+            at += 1;
+        } else {
+            let start = at;
+            while at < source.len() && source[at].is_ascii_alphanumeric() { at += 1; }
+            if at == start { return false; }
+            let token = &source[start..at];
+            if token != b"true" && token != b"false" && !token.iter().all(|c| c.is_ascii_digit()) {
+                return false;
+            }
+        }
+    }
+}
+
+pub fn evaluate(section: &str, source: &[u8]) -> Option<Vec<u8>> {
+    let signature = signature(section)?;
     let mut text = String::new();
     let mut at = 0usize;
     spacing(source, &mut at, &mut text);

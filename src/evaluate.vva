@@ -62,9 +62,9 @@ fn evaluate(world: &mut World, index: usize, source: Vec<u8>) -> Result<Part, St
         let mut file = dir.create(name).map_err(|_| problem.clone())?;
         file.write_all(data).map_err(|_| problem.clone())?;
     }
-    let mut output = match invoke(world, true)? {
+    let mut output = match invoke(world, Some((section, source.as_slice())))? {
         Some(file) => file,
-        None => invoke(world, false)?.ok_or(problem)?,
+        None => invoke(world, None)?.ok_or(problem)?,
     };
     if output.seek(0, 2).unwrap() > volume::RECORD_BYTES {
         return Err("The result exceeds 64 KiB.".to_string());
@@ -73,9 +73,9 @@ fn evaluate(world: &mut World, index: usize, source: Vec<u8>) -> Result<Part, St
     Part::parse(source, &output.read_to_end().unwrap()).map_err(|s| s.to_string())
 }
 
-// Discard the entire first output on failure. The second attempt gets a
-// fresh output stream and the ordinary library and reports its own errors.
-fn invoke(world: &mut World, core: bool) -> Result<Option<File>, String> {
+// Retry with the library and a fresh output stream when the definition
+// might use the library. A simple list can report the first error directly.
+fn invoke(world: &mut World, first: Option<(&str, &[u8])>) -> Result<Option<File>, String> {
     let problem = "The compiler could not be started.".to_string();
     let compiler = world.open_executable("/data/valvalia").map_err(|_| problem.clone())?;
     let input = world.temporary_file().unwrap();
@@ -87,13 +87,15 @@ fn invoke(world: &mut World, core: bool) -> Result<Option<File>, String> {
     let mut args = vec![b"run".to_vec(), b"evaluate.vva".to_vec(), b"--source-dir".to_vec(),
                     b"/data/definition".to_vec(), b"--engine".to_vec(),
                     b"interpreter".to_vec(), b"--grant".to_vec(), b"out".to_vec()];
-    if core { args.push(b"--no-library".to_vec()); }
+    if first.is_some() { args.push(b"--no-library".to_vec()); }
     let mut process = world.process();
     let mut child = process.spawn_file(&compiler, &args, &input, &output, &errors, &sink)
         .map_err(|_| problem.clone())?;
     let code = child.wait().map_err(|_| problem)?;
     if code != 0 {
-        if core { return Ok(None); }
+        if let Some((section, source)) = first {
+            if code != 1 || !crate::literals::only_literals(section, source) { return Ok(None); }
+        }
         let mut reason = format!("The compiler exited with status {}.\n", code);
         let mut bytes = [0u8; 2048];
         errors.rewind().unwrap();

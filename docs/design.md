@@ -128,8 +128,12 @@ directly. This includes [line comments](lists.html#adding-a-comment)
 before the function and around the pairs. The console checks that it
 can write the definition back exactly, including all the comments and
 spacing. Otherwise it first runs the compiler without the language
-library. If that fails it tries again with the library. At startup it
-checks cached programs and keeps the verified bytes in memory.
+library. After an error, it tries again with the library if the function
+could use it. A [mistake in a simple list](live-costs.html#correcting-a-mistake)
+can show the first error straight away.
+
+At startup the console checks cached programs and keeps the verified
+bytes in memory.
 See [the timings](timing.html) and [the cost at startup](live-costs.html).
 
 Only account and service changes require checking which live readers to

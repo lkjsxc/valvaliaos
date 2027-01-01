@@ -13,9 +13,10 @@ Return to the [current comparison](timing.html) or see the
 Our first version loaded the valvalia library each time it evaluated
 a changed definition. Loading and checking that code took much of the
 time even when the function used none of it. Now we first try running
-the function without that library. If the attempt fails, the compiler
-tries again with the full library and a new output file. A function
-that needs the library or contains a mistake can still take much longer.
+the function without that library. If the function could use it, the
+compiler retries a failed attempt with the full library and a new output
+file. This can still take much longer. A [simple mistake](#correcting-a-mistake)
+can now produce the same error message after the first attempt.
 
 | Change | Always load the library | Try without it first |
 | --- | ---: | ---: |
@@ -55,3 +56,26 @@ and when already enabled at boot.
 
 These two experiments used separate builds so that only one change
 varied in each comparison. See [the individual times](https://github.com/lkjsxc/valvaliaos/blob/main/docs/assets/live-costs.csv).
+
+## Correcting a mistake
+
+If a simple list has a missing bracket or a value of the wrong type,
+you can correct it as soon as the console shows the error. We left
+the last brace off `users.vva` and, in a separate edit, wrote `false`
+in place of a user ID.
+
+| Mistake | Retry with library | Report first error |
+| --- | ---: | ---: |
+| Missing closing brace | 4.18 s | 62.2 ms |
+| Wrong type of user ID | 15.4 s | 513 ms |
+
+We measured from sending `.apply` to the next prompt, including the
+save and the error message. These are medians of four runs per version
+on devmain. We varied which version started first and which mistake
+came first. The [individual times](https://github.com/lkjsxc/valvaliaos/blob/main/docs/assets/mistakes.csv)
+include both orders.
+
+Both versions saved the edit and kept the previous account list.
+The first error message was the same. We then fixed the list, previewed
+and applied a function that needs the library, undid that change and
+restarted. The reader kept running through both mistakes and the fix.
