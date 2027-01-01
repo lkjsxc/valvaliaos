@@ -8,6 +8,23 @@ fn take(bytes: &[u8], at: &mut usize, expected: &[u8]) -> bool {
     true
 }
 
+// The compiler can return status 1 for its own errors too. Only use
+// the first diagnostic when it points to this definition. A short read
+// or a different message leaves the usual second attempt in place.
+pub fn definition_error(bytes: &[u8]) -> bool {
+    let mut at = 0usize;
+    if !take(bytes, &mut at, b"selected.vva:") &&
+       !take(bytes, &mut at, b"/data/definition/selected.vva:") { return false; }
+    for _ in 0usize..2 {
+        if at == bytes.len() || bytes[at] < b'1' || bytes[at] > b'9' { return false; }
+        while at < bytes.len() && bytes[at].is_ascii_digit() { at += 1; }
+        if !take(bytes, &mut at, b":") { return false; }
+    }
+    if !take(bytes, &mut at, b" E_PARSE ") && !take(bytes, &mut at, b" E_NAME ") &&
+       !take(bytes, &mut at, b" E_TYPE ") { return false; }
+    at < bytes.len() && bytes[at] >= 33 && bytes[at] <= 126
+}
+
 fn spacing(bytes: &[u8], at: &mut usize, text: &mut String) {
     while *at < bytes.len() {
         let b = bytes[*at];
@@ -223,6 +240,56 @@ fn declarations(source: &[u8], at: &mut usize, text: &mut String, user: bool) ->
         spacing(source, at, text);
     }
     Some(locals)
+}
+
+// A field can have the wrong type or refer to a misspelled name.
+// This check never supplies its value.
+fn simple_field(source: &[u8], at: &mut usize) -> bool {
+    if *at == source.len() { return false; }
+    let byte = source[*at];
+    if byte == b'"' { return quoted(source, at).is_some(); }
+    if byte.is_ascii_digit() { return number(source, at).is_some(); }
+    name(source, at).is_some()
+}
+
+// Only after the compiler rejected a definition. The pinned prelude
+// supplies no bare lowercase values for these fields or rows. Require
+// complete, typed declarations and a plain list. A call, path, operator
+// or any other expression still gets a second try with the library.
+pub fn only_named_values(section: &str, source: &[u8]) -> bool {
+    let header = match signature(section) { Some(s) => s, None => return false };
+    let mut at = 0usize;
+    let mut text = String::new();
+    spacing(source, &mut at, &mut text);
+    if !take(source, &mut at, header.as_bytes()) { return false; }
+    text.push_str(&header);
+    spacing(source, &mut at, &mut text);
+    if !source[at..].starts_with(b"let ") { return false; }
+    if declarations(source, &mut at, &mut text, section == "users").is_none() ||
+       &source[..at] != text.as_bytes() { return false; }
+    if !take(source, &mut at, b"vec![") { return false; }
+    spacing(source, &mut at, &mut text);
+    for _ in 0usize..32 {
+        if source[at..].starts_with(b"]") { break; }
+        if take(source, &mut at, b"(") {
+            spacing(source, &mut at, &mut text);
+            if !simple_field(source, &mut at) { return false; }
+            spacing(source, &mut at, &mut text);
+            if !take(source, &mut at, b",") { return false; }
+            spacing(source, &mut at, &mut text);
+            if !simple_field(source, &mut at) { return false; }
+            spacing(source, &mut at, &mut text);
+            if !take(source, &mut at, b")") { return false; }
+        } else if name(source, &mut at).is_none() { return false; }
+        spacing(source, &mut at, &mut text);
+        if !take(source, &mut at, b",") { break; }
+        spacing(source, &mut at, &mut text);
+    }
+    if !take(source, &mut at, b"]") { return false; }
+    spacing(source, &mut at, &mut text);
+    if !take(source, &mut at, b"}") { return false; }
+    spacing(source, &mut at, &mut text);
+    at == source.len()
 }
 
 pub fn evaluate(section: &str, source: &[u8]) -> Option<Vec<u8>> {

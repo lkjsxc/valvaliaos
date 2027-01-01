@@ -79,3 +79,33 @@ Both versions saved the edit and kept the previous account list.
 The first error message was the same. We then fixed the list, previewed
 and applied a function that needs the library, undid that change and
 restarted. The reader kept running through both mistakes and the fix.
+
+## A mistake in a local name
+
+We tried the [example with a name for a row](timing.html#one-edit-at-a-time)
+and two variations in `users.vva`. We wrote `rw` where we meant `row`,
+used `"helper"` as both a name and a number, or gave only the user ID
+where the list needed a pair.
+
+| Mistake | Retry with library | Report first error |
+| --- | ---: | ---: |
+| Misspell a row name | 19.7 s | 141 ms |
+| Use a name as the numeric ID | 19.1 s | 265 ms |
+| Put just an ID in the list | 19.5 s | 121 ms |
+
+Each time runs from sending `.apply` to the next prompt. It includes
+saving the edit and printing the error. We used six runs per version
+on devmain, changing which version went first and trying
+[all six orders](https://github.com/lkjsxc/valvaliaos/blob/main/docs/assets/local-errors.csv)
+of the three mistakes. The table shows the medians.
+
+For a plain list with the types written out, the console can report
+the compiler's first error without loading the library. Both versions
+gave the same first error and kept the old settings active. We corrected
+the list, previewed a change that needed the library, applied it and
+undid it. We checked the settings and saved text again after a restart.
+The console needs an error pointing to the edited file to skip the
+second check. In another test, the compiler reached its stack limit
+on a list that used a whole row in place of a name. Both attempts
+stopped with the same message. Other expressions can still take
+longer to check.

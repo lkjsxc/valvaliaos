@@ -73,8 +73,8 @@ fn evaluate(world: &mut World, index: usize, source: Vec<u8>) -> Result<Part, St
     Part::parse(source, &output.read_to_end().unwrap()).map_err(|s| s.to_string())
 }
 
-// Retry with the library and a fresh output stream when the definition
-// might use the library. A simple list can report the first error directly.
+// Keep a first source diagnostic for a simple list. Retry with the
+// library and a fresh output stream for other errors and definitions.
 fn invoke(world: &mut World, first: Option<(&str, &[u8])>) -> Result<Option<File>, String> {
     let problem = "The compiler could not be started.".to_string();
     let compiler = world.open_executable("/data/valvalia").map_err(|_| problem.clone())?;
@@ -93,13 +93,15 @@ fn invoke(world: &mut World, first: Option<(&str, &[u8])>) -> Result<Option<File
         .map_err(|_| problem.clone())?;
     let code = child.wait().map_err(|_| problem)?;
     if code != 0 {
-        if let Some((section, source)) = first {
-            if code != 1 || !crate::literals::only_literals(section, source) { return Ok(None); }
-        }
-        let mut reason = format!("The compiler exited with status {}.\n", code);
         let mut bytes = [0u8; 2048];
         errors.rewind().unwrap();
         let n = errors.read(&mut bytes).unwrap();
+        if let Some((section, source)) = first {
+            if code != 1 || !crate::literals::definition_error(&bytes[..n]) { return Ok(None); }
+            if !crate::literals::only_literals(section, source) &&
+               !crate::literals::only_named_values(section, source) { return Ok(None); }
+        }
+        let mut reason = format!("The compiler exited with status {}.\n", code);
         for &byte in &bytes[..n] {
             if byte == 10 || byte == 9 || (byte >= 32 && byte <= 126) { reason.push(byte as char); }
         }

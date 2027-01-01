@@ -54,8 +54,78 @@ fn named_rows() {
     }
 }
 
+fn named_errors() {
+    let start = "pub fn users() -> Vec<(&'static str, u32)> { ";
+    for body in [
+        "let row: (&'static str, u32) = (\"helper\", 1200); vec![rw]",
+        "let who: &'static str = \"helper\"; vec![(who, who)]",
+        "let n: u32 = 1200; vec![n]",
+        "let n: u32 = 1200; vec![(\"a\", n), // try another\n (n, 2),]",
+        "let n: u32 = 1; vec![(unknown, n)]",
+    ] {
+        let source = format!("{}{} }}\n", start, body);
+        assert!(literals::only_named_values("users", source.as_bytes()));
+        assert!(!literals::only_named_values("files", source.as_bytes()));
+        assert!(literals::evaluate("users", source.as_bytes()).is_none());
+    }
+    let valid = b"pub fn files() -> Vec<(&'static str, &'static str)> { let key: &'static str = \"mode\"; vec![(key, \"// text\")] }\n";
+    assert!(literals::only_named_values("files", valid));
+    expected("files", valid, &[("mode", "// text")]);
+    for body in [
+        "vec![rw]",
+        "let n = 1200; vec![n]",
+        "let n: u32 = 01; vec![n]",
+        "let n: u32 = compute(); vec![n]",
+        "let n: u32 = 1; let n: u32 = 2; vec![n]",
+        "let n: u32 = 1; vec![(\"a\", n + 2)]",
+        "let n: u32 = 1; vec![(\"a\", n.into())]",
+        "let n: u32 = 1; vec![(\"a\", my::uid)]",
+        "let n: u32 = 1; vec![row(n)]",
+        "let n: u32 = 1; vec![(\"a\", id(n))]",
+        "let n: u32 = 1; vec![(\"a\", n)] } fn other() {",
+        "let n: u32 = 1; vec![n, ..rows]",
+        "let n: u32 = 1; vec![n] // }",
+    ] {
+        let source = format!("{}{} }}\n", start, body);
+        assert!(!literals::only_named_values("users", source.as_bytes()));
+    }
+}
+
+fn first_error() {
+    for text in [
+        "selected.vva:2:1: E_PARSE expected a closing brace\n",
+        "/data/definition/selected.vva:13:200: E_NAME unresolved name rw\n",
+        "/data/definition/selected.vva:1:5: E_TYPE function result type differs\nmore\n",
+    ] {
+        assert!(literals::definition_error(text.as_bytes()));
+    }
+    for text in [
+        "",
+        "src/elaborate/definition_types.vva:256: R0008 stack exhausted\n",
+        "selected.vva:2:1: R0008 stack exhausted\n",
+        "evaluate.vva:1:4: E_TYPE wrong driver\n",
+        "selected.vva:1:1: E_BLOCKED item\n",
+        "selected.vva:1:1: E_NAME_MORE extra\n",
+        "selected.vva:0:4: E_TYPE missing line",
+        "selected.vva:4:: E_TYPE missing column",
+        "selected.vva:1:1: E_PARSE ",
+        "selected.vva:1:1: E_NAME \n",
+        "another error\nselected.vva:1:2: E_TYPE found bool\n",
+        "/other/selected.vva:1:2: E_TYPE found bool\n",
+    ] {
+        assert!(!literals::definition_error(text.as_bytes()));
+    }
+    let text = b"/data/definition/selected.vva:12:34: E_NAME a";
+    for n in 0usize..text.len() {
+        assert!(!literals::definition_error(&text[..n]));
+    }
+    assert!(literals::definition_error(text));
+}
+
 pub fn main() {
+    first_error();
     named_rows();
+    named_errors();
     // Only an error from the compiler can take the short path.
     for source in [
         "pub fn users() {\n",

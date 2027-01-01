@@ -131,7 +131,12 @@ can write the definition back exactly, including all the comments and
 spacing. Otherwise it first runs the compiler without the language
 library. After an error, it tries again with the library if the function
 could use it. A [mistake in a simple list](live-costs.html#correcting-a-mistake)
-can show the first error straight away.
+can show the first error straight away. This also works for
+[a mistyped name or a value of the wrong type](live-costs.html#a-mistake-in-a-local-name)
+in a plain list after local definitions with the types written out.
+The first message must give a line and column in the edited file
+and report a syntax, name or type error. Other messages and more
+general expressions still get a second check.
 
 At startup the console checks cached programs and keeps the verified
 bytes in memory.
