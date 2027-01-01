@@ -143,8 +143,18 @@ the reason. `remove` restores a default.
 
 ## If the saved edits are damaged
 
-The console reports it at the start and changes nothing. `reset home` then deletes all saved edits and restores the
-defaults. It asks first and goes ahead only if you type `yes`. The command exists only in this state.
+On a new [live disk](apply.html) the console can start with one of
+[two copies](design.html#the-home). It tells you when that happens.
+
+> One copy of your saved edits is damaged. Check your files before applying changes.
+
+Your latest edit may be missing. Use `files` and `show NAME` to check your
+work, then `apply --preview` to see what would change. The next save
+writes a fresh copy.
+
+If the console cannot open your home, it leaves the disk alone. Only
+then can you use `reset home`. If you confirm with `yes`, you lose all
+saved edits and get the defaults. Old bytes can remain on disk.
 
 ## Limits
 

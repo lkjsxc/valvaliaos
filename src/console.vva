@@ -572,6 +572,9 @@ pub fn run(world: &mut World, out: &mut Stdout, result: Result<Home, &'static st
                 unavailable(out, "invalid home", saved);
                 out.write(b"Type reset home to delete all saved edits and use the defaults.\n");
             } else {
+                if home.recovered() {
+                    out.write(b"One copy of your saved edits is damaged. Check your files before applying changes.\n");
+                }
                 out.write(read(&mut home, "greeting").as_bytes());
                 settings.refresh(out, &mut home, "prompt");
                 settings.refresh(out, &mut home, "aliases");

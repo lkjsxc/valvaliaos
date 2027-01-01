@@ -83,8 +83,10 @@ test only checks that the command is available.
 - **[SSH from the host](ssh.html).** Only the installed desktop in QEMU supports it.
   Each boot makes a new server identity. Anyone at the QEMU window can still
   [log in locally](desktop-settings.html#fields) without a password.
-- **Interrupted home changes.** One interrupted change can make all saved edits unreadable.
-  The [editor tests](save-time.html#if-qemu-stops-during-a-change) stopped QEMU before whole writes.
+- **Interrupted home changes.** A new live disk keeps [two copies of saved edits](save-time.html#if-qemu-stops-during-a-change).
+  You can still lose the latest edit. Damage to both copies or their marker can
+  prevent the console from opening your home. The standard console, the previous
+  system and older disks have one copy. An interruption can lose all their edits.
 - **A system that does not reach its console.** You choose the previous system in the console, so a
   current system that stops earlier cannot be left that way.
 - **Isolation of services.** Init decides about requests on its own pipes. The services run as separate Linux

@@ -1,7 +1,8 @@
 // The first 11 sectors of the data region belong to the service migration.
-// A separate 16 KiB record holds only new and edited home files. Reapply
-// them over the declared defaults each time the console starts.
-use crate::disk;
+// The ordinary disk has one 16 KiB record. A new live disk uses two
+// alternating records. Both keep only new and edited files to reapply
+// over the declared defaults each time the console starts.
+use crate::{disk, edits};
 use crate::profile::{text, valid, Seed, LIMIT};
 use crate::system::{DiskLayout, HOME_BYTES};
 use std::sha256::digest;
@@ -17,6 +18,7 @@ pub struct Home {
     directory: Directory,
     output: File,
     start: usize,
+    journal: Option<edits::Journal>,
     names: Vec<String>,
     seeds: Vec<Seed>,
     edits: Vec<Document>,
@@ -25,19 +27,24 @@ pub struct Home {
 }
 
 fn decode(bytes: &[u8]) -> Result<Vec<Document>, &'static str> {
+    if bytes == &[0u8; HOME_BYTES] { return Ok(Vec::new()); }
+    if &bytes[END..] != &digest(&bytes[..END]) { return Err("invalid home"); }
+    documents(&bytes[..END], false)
+}
+
+fn documents(bytes: &[u8], compact: bool) -> Result<Vec<Document>, &'static str> {
     let mut result: Vec<Document> = Vec::new();
-    if bytes == &[0u8; HOME_BYTES] { return Ok(result); }
-    if &bytes[..4] != b"VVH1" || bytes[4] == 0 || bytes[4] as usize > LIMIT ||
-       &bytes[END..] != &digest(&bytes[..END]) {
+    if compact && bytes.is_empty() { return Ok(result); }
+    if bytes.len() < 5 || &bytes[..4] != b"VVH1" || bytes[4] == 0 || bytes[4] as usize > LIMIT {
         return Err("invalid home");
     }
     let mut offset = 5usize;
     for _ in 0usize..bytes[4] as usize {
-        if offset + 3 > END { return Err("invalid home"); }
+        if offset + 3 > bytes.len() { return Err("invalid home"); }
         let start = offset + 3;
         let middle = start + bytes[offset] as usize;
         offset = middle + u16::from_le_bytes([bytes[offset + 1], bytes[offset + 2]]) as usize;
-        if offset > END { return Err("invalid home"); }
+        if offset > bytes.len() { return Err("invalid home"); }
         let name = match String::from_utf8(bytes[start..middle].to_vec()) {
             Ok(name) => name,
             Err(_) => return Err("invalid home"),
@@ -49,7 +56,8 @@ fn decode(bytes: &[u8]) -> Result<Vec<Document>, &'static str> {
         }
         result.push(Document { name, body });
     }
-    for byte in &bytes[offset..END] {
+    if compact && offset != bytes.len() { return Err("invalid home"); }
+    for byte in &bytes[offset..] {
         if *byte != 0 { return Err("invalid home"); }
     }
     Ok(result)
@@ -75,11 +83,20 @@ impl Home {
         disk::read(input, &mut bytes);
         // Keep the directory and disk handle for an explicit reset. Until
         // then no file access or edit is allowed on a damaged record.
-        let decoded = decode(&bytes);
+        let mut journal = None;
+        let decoded = if edits::enabled(&bytes) {
+            let mut log = edits::Journal::open(layout);
+            let result = match log.load(input) {
+                Ok(body) => documents(&body, true),
+                Err(reason) => Err(reason),
+            };
+            journal = Some(log);
+            result
+        } else { decode(&bytes) };
         let damaged = decoded.is_err();
         let edits = decoded.unwrap_or(Vec::new());
         let mut home = Home {
-            directory, output, start, damaged, names: Vec::new(), seeds: Vec::new(),
+            directory, output, start, journal, damaged, names: Vec::new(), seeds: Vec::new(),
             edits: Vec::new(), live: Vec::new(),
         };
         for seed in seeds {
@@ -96,11 +113,19 @@ impl Home {
 
     pub fn damaged(&self) -> bool { self.damaged }
 
+    pub fn recovered(&self) -> bool {
+        match &self.journal { Some(log) => !self.damaged && log.recovered, None => false }
+    }
+
     pub fn reset(&mut self) {
         assert!(self.damaged && self.edits.is_empty());
-        disk::seek(&mut self.output, self.start);
-        self.output.write_all(&[0u8; HOME_BYTES]).unwrap();
-        self.output.sync().unwrap();
+        if let Some(log) = self.journal.as_mut() {
+            log.reset(&mut self.output);
+        } else {
+            disk::seek(&mut self.output, self.start);
+            self.output.write_all(&[0u8; HOME_BYTES]).unwrap();
+            self.output.sync().unwrap();
+        }
         self.damaged = false;
     }
 
@@ -217,19 +242,24 @@ impl Home {
             if edit.name.as_str() != name { append(&mut bytes, &edit.name, &edit.body)?; }
         }
         if let Some(text) = body { append(&mut bytes, name, text)?; }
-        if bytes[4] == 0 {
-            bytes = [0u8; HOME_BYTES].to_vec();
+        if let Some(log) = self.journal.as_mut() {
+            if bytes[4] == 0 { bytes = Vec::new(); }
+            log.save(&mut self.output, &bytes);
         } else {
-            bytes.extend_from_slice(&[0u8; END][bytes.len()..]);
-            let checksum = digest(&bytes);
-            bytes.extend_from_slice(&checksum);
+            if bytes[4] == 0 {
+                bytes = [0u8; HOME_BYTES].to_vec();
+            } else {
+                bytes.extend_from_slice(&[0u8; END][bytes.len()..]);
+                let checksum = digest(&bytes);
+                bytes.extend_from_slice(&checksum);
+            }
+            disk::seek(&mut self.output, self.start);
+            self.output.write_all(&bytes).unwrap();
+            self.output.sync().unwrap();
         }
-        disk::seek(&mut self.output, self.start);
-        self.output.write_all(&bytes).unwrap();
-        self.output.sync().unwrap();
         // Existing edits passed the checks at load or save. Keep them in
         // disk order and add the checked replacement after the write.
-        // Loading a disk still verifies the entire record and its digest.
+        // Loading a disk still verifies the saved edits and their digest.
         self.edits.retain(|edit| edit.name.as_str() != name);
         if let Some(text) = body {
             self.edits.push(Document { name: name.to_string(), body: text.to_vec() });

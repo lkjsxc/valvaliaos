@@ -94,9 +94,11 @@ The base system uses 65,536 sectors of 512 bytes, which is 32 MiB.
 | 0 to 3 | Boot loader. Sector 1 selects the system to start. |
 | From 4 | EFI system partition with the kernel and initramfs archives. With a BIOS-only kernel, the kernel and archives start here without a partition. |
 | 63488 to 63498 | Records of the storage test in the current system, with their snapshot and replay entry |
-| 63504 to 63535 | Saved home edits of the current system |
+| 63504 to 63535 | Saved home edits of the current system, or a marker for two copies |
 | 63552 to 63562 | Records of the previous system |
 | 63568 to 63599 | Saved home edits of the previous system |
+| 63616 to 63655 | First copy of edits on a new live disk |
+| 63656 to 63695 | Second copy of edits on a new live disk |
 
 The [installer](https://github.com/lkjsxc/valvaliaos/blob/main/src/install.vva) writes
 only to a blank disk. If any byte is not zero, it stops before it opens the disk for writing.
@@ -175,5 +177,16 @@ Then init runs the storage test. Version 1 opens the [console](console.html) aft
 The declared files are the starting point at every boot. The
 [home store](https://github.com/lkjsxc/valvaliaos/blob/main/src/home.vva) keeps only new
 and changed files in one record with a checksum, and applies them over the declared files.
-Removing an edit therefore restores the default. There is one copy of this record, so an
-interrupted change can make all saved edits unreadable.
+Removing an edit therefore restores the default.
+
+On new live disks the current system [alternates between two copies](https://github.com/lkjsxc/valvaliaos/blob/main/src/edits.vva).
+Each has a sequence number, the length of the edits and a checksum covering
+both fields and the edits. The console writes the next copy and waits for
+the disk to finish before reporting success. A shorter edit can leave old
+bytes past the last sector it uses.
+
+At startup the console checks both copies. If both pass, their numbers
+must be consecutive and the newer one wins. If only one passes, the
+console [warns you](commands.html#if-the-saved-edits-are-damaged) and
+opens it. The previous system, the standard console and older disks keep
+one record. See the [tests with interrupted writes](save-time.html#if-qemu-stops-during-a-change).

@@ -1,0 +1,127 @@
+// The live installer marks the original home record once. Two separate
+// areas beyond both systems' data hold alternating snapshots of the edits.
+// Each starts on a 4 KiB boundary. A save never writes the current copy.
+use crate::disk;
+use crate::system::{DiskLayout, HOME_BYTES, SAVED_OFFSET};
+use std::sha256::digest;
+
+const LABEL: &[u8] = b"valvaliaos saved edits 2\n";
+const STRIDE: usize = 40;
+const HEADER: usize = 16;
+const LIMIT: usize = HOME_BYTES - 32;
+const DAMAGED: &str = "invalid home";
+
+fn first(layout: &DiskLayout) -> usize {
+    // Keep the primary and previous system's existing data regions,
+    // including both original home records, out of the two new areas.
+    let start = layout.data + 2 * SAVED_OFFSET;
+    assert!(start % 8 == 0 && start + 2 * STRIDE <= layout.sectors);
+    assert!(HEADER + LIMIT + 32 <= STRIDE * 512);
+    start
+}
+
+pub fn enabled(bytes: &[u8]) -> bool {
+    bytes.starts_with(LABEL) && bytes[LABEL.len()..].iter().all(|b| *b == 0)
+}
+
+fn record(serial: usize, body: &[u8]) -> Vec<u8> {
+    assert!(body.len() <= LIMIT);
+    let mut bytes = b"VVE1".to_vec();
+    bytes.extend_from_slice(&(serial as u64).to_le_bytes());
+    bytes.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(body);
+    let sum = digest(&bytes);
+    bytes.extend_from_slice(&sum);
+    let padded = (bytes.len() + 511) / 512 * 512;
+    bytes.resize(padded, 0u8);
+    bytes
+}
+
+// Used only when preparing a new disk. Do not replace existing edits,
+// data belonging to the previous system, or a live settings record.
+pub fn initialize(image: &mut [u8], layout: &DiskLayout) {
+    layout.validate();
+    let at = layout.home * 512;
+    let start = first(layout) * 512;
+    assert!(image[at..at + HOME_BYTES].iter().all(|b| *b == 0));
+    assert!(image[start..start + 2 * STRIDE * 512].iter().all(|b| *b == 0));
+    image[at..at + LABEL.len()].copy_from_slice(LABEL);
+    for i in 0usize..2 {
+        let pos = start + i * STRIDE * 512;
+        image[pos..pos + 512].copy_from_slice(&record(i, &[]));
+    }
+}
+
+// The checksum covers the sequence number, the length and every byte
+// of the edits. Ignore old sectors past the end of a shorter replacement.
+fn read(input: &mut File, sector: usize, slot: usize) -> Option<(usize, Vec<u8>)> {
+    let mut bytes = disk::sector(input, sector).to_vec();
+    if &bytes[..4] != b"VVE1" { return None; }
+    let mut number = [0u8; 8];
+    number.copy_from_slice(&bytes[4..12]);
+    let serial = u64::from_le_bytes(number) as usize;
+    if serial % 2 != slot { return None; }
+    let length = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
+    if length > LIMIT { return None; }
+    let end = HEADER + length;
+    let padded = (end + 32 + 511) / 512 * 512;
+    if padded > 512 {
+        bytes.resize(padded, 0u8);
+        disk::read(input, &mut bytes[512..]);
+    }
+    if digest(&bytes[..end]).as_slice() != &bytes[end..end + 32] ||
+       bytes[end + 32..].iter().any(|b| *b != 0) { return None; }
+    Some((serial, bytes[HEADER..end].to_vec()))
+}
+
+pub struct Journal {
+    start: usize,
+    serial: usize,
+    pub recovered: bool,
+}
+
+// Two readable copies must be consecutive, even when the number wraps.
+fn following(serial: usize) -> usize { serial.checked_add(1).unwrap_or(0) }
+
+impl Journal {
+    pub fn open(layout: &DiskLayout) -> Journal {
+        Journal { start: first(layout), serial: 0, recovered: false }
+    }
+
+    pub fn load(&mut self, input: &mut File) -> Result<Vec<u8>, &'static str> {
+        let a = read(input, self.start, 0);
+        let b = read(input, self.start + STRIDE, 1);
+        self.recovered = a.is_none() || b.is_none();
+        let (serial, body) = match (a, b) {
+            (None, None) => return Err(DAMAGED),
+            (Some(left), None) => left,
+            (None, Some(right)) => right,
+            (Some(left), Some(right)) => {
+                if following(left.0) == right.0 { right }
+                else if following(right.0) == left.0 { left }
+                else { return Err(DAMAGED); }
+            }
+        };
+        self.serial = serial;
+        Ok(body)
+    }
+
+    pub fn save(&mut self, output: &mut File, body: &[u8]) {
+        let next = following(self.serial);
+        disk::seek(output, self.start + (next % 2) * STRIDE);
+        output.write_all(&record(next, body)).unwrap();
+        output.sync().unwrap();
+        self.serial = next;
+        self.recovered = false;
+    }
+
+    pub fn reset(&mut self, output: &mut File) {
+        for i in 0usize..2 {
+            disk::seek(output, self.start + i * STRIDE);
+            output.write_all(&record(i, &[])).unwrap();
+            output.sync().unwrap();
+        }
+        self.serial = 1;
+        self.recovered = false;
+    }
+}

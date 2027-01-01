@@ -1,6 +1,7 @@
 // Save a newly installed console disk after the ordinary build and boot
 // checks. The caller supplies the compiler copy used by the checked build.
 mod volume;
+mod edits;
 mod disk;
 mod system;
 mod selection;
@@ -28,8 +29,9 @@ fn optional(root: &mut Directory, app: system::Program) -> Result<Vec<u8>, Strin
 }
 
 fn prepare(root: &mut Directory, work: &mut Directory, out: &mut Stdout) -> Result<(), String> {
-    let disk = read(work, "installed.raw");
+    let mut disk = read(work, "installed.raw");
     assert_eq!(disk.len(), volume::BASE * 512);
+    edits::initialize(&mut disk, &system::installation().disk);
     let programs = vec![read(work, "tools/valvalia"), read(work, "reader"),
         optional(root, system::Tool::Jq("").program())?, optional(root, system::Tool::Sort("").program())?];
     for (i, program) in ["valvalia", "file reader", "jq", "sort and wc"].iter().enumerate() {

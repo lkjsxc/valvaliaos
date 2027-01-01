@@ -111,6 +111,8 @@ replaces a file. You can then [install it](install.html#install-on-a-fresh-disk)
 An installed disk does not grow. It holds the current system, one
 [previous system](rollback.html) and up to 16 KiB of saved edits for each. If both systems are
 identical, the ISO and the disk hold their files only once.
+New live disks keep [two copies of the edits](design.html#the-home)
+for the current system. This does not increase the amount you can save.
 The live disk also has room for the current and previous
 [live settings](design.html#applying-a-live-edit). Keep a copy of the disk
 to save these settings and your edits. `./check --restore` recreates a

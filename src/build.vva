@@ -80,6 +80,7 @@ impl Builder {
             sources.push("recovery");
             sources.push("disk");
             sources.push("profile");
+            sources.push("edits");
             sources.push("home");
             sources.push("lines");
             sources.push("changes");
