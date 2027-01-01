@@ -9,6 +9,9 @@ pub struct Session {
     disk: volume::Volume,
     history: History,
     checked: Option<Vec<Part>>,
+    // At most one compiler result per definition while a change is
+    // unfinished. These values have no disk slots or validation status.
+    compiled: Vec<(usize, Part)>,
     running: Vec<active::Reader>,
     blocked: bool,
     tool_bytes: usize,
@@ -36,7 +39,8 @@ fn load(world: &mut World, system: &system::System, mut disk: volume::Volume,
     changes.finish(world, system, &history.current, &mut running)
         .map_err(|_| "Could not install the saved settings.".to_string())?;
     if let Some(files) = home { files.installed(names); }
-    Ok(Session { disk, history, checked: None, running, blocked: false, tool_bytes, tool_time })
+    Ok(Session { disk, history, checked: None, compiled: Vec::new(),
+        running, blocked: false, tool_bytes, tool_time })
 }
 
 pub fn open(world: &mut World, out: &mut Stdout, system: &system::System, previous: bool,
@@ -195,7 +199,7 @@ impl Session {
         let plan = if self.blocked { Err(RESTART.to_string()) }
             else if action == "--rollback" { self.rollback() }
             else if let Some(files) = home.as_mut() {
-                evaluate::select(world, files, &self.history, self.checked.as_deref())
+                evaluate::select(world, files, &self.history, self.checked.as_deref(), &mut self.compiled)
             } else { Err("Your home is not available.".to_string()) };
         let result = match plan {
             Ok(selected) => self.change(world, out, system, home.as_mut(), selected, action),
@@ -204,6 +208,7 @@ impl Session {
         let elapsed = clock.nanoseconds().unwrap() - start;
         match result {
             Ok(counts) => {
+                self.compiled = Vec::new();
                 let verb = if !counts.changed { "No changes" } else if action == "--preview" { "Preview only" }
                            else if action == "--rollback" { "Restored" } else { "Applied" };
                 out.write(format!("{}, revision {}, {}.{:03} ms\n", verb, self.history.revision,

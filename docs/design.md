@@ -117,7 +117,15 @@ On a [live disk](apply.html), the console compares each edited function
 with its saved source. It can reuse a result from a preview, the current
 settings or the previous settings. For each file, it can also keep one
 earlier result in memory. Only an exact match can use it. This extra
-copy is lost on restart. When an account changes, the console checks
+copy is lost on restart.
+
+If a change fails after a function ran, the console can also keep its
+result while you [correct a second file](live-costs.html#correcting-a-second-file).
+It keeps at most one compiler result per definition for this purpose.
+The file and its contents must match. An error message never counts
+as a result. The console still checks how the settings work together.
+
+When an account changes, the console checks
 whether the readers can still run. It replaces the files and restarts
 the readers affected by the edit. It checks the names of live home
 files again after a preview so a new file in your home can stop a

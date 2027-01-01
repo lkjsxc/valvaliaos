@@ -43,7 +43,8 @@ const END: &str = "(&mut out, value);
 }
 ";
 
-fn evaluate(world: &mut World, index: usize, source: Vec<u8>) -> Result<Part, String> {
+fn evaluate(world: &mut World, index: usize, source: Vec<u8>,
+            compiled: &mut Vec<(usize, Part)>) -> Result<Part, String> {
     let mut dir = world.directory("/data/definition").unwrap();
     let section = match index {
         USERS => "users",
@@ -70,7 +71,12 @@ fn evaluate(world: &mut World, index: usize, source: Vec<u8>) -> Result<Part, St
         return Err("The result exceeds 64 KiB.".to_string());
     }
     output.rewind().unwrap();
-    Part::parse(source, &output.read_to_end().unwrap()).map_err(|s| s.to_string())
+    let part = Part::parse(source, &output.read_to_end().unwrap()).map_err(|s| s.to_string())?;
+    // A later definition or a check across files can still fail. Keep
+    // this result for the next attempt and run all those checks again.
+    compiled.retain(|entry| entry.0 != index);
+    compiled.push((index, part.copy()));
+    Ok(part)
 }
 
 // Keep a first source diagnostic for a simple list. Retry with the
@@ -116,7 +122,8 @@ pub struct Plan {
     pub reused: usize,
 }
 
-pub fn select(world: &mut World, home: &mut Home, history: &History, checked: Option<&[Part]>) -> Result<Plan, String> {
+pub fn select(world: &mut World, home: &mut Home, history: &History,
+              checked: Option<&[Part]>, compiled: &mut Vec<(usize, Part)>) -> Result<Plan, String> {
     let mut plan = Plan { next: Vec::new(), evaluated: 0, reused: 0 };
     for (i, name) in generation::NAMES.iter().enumerate() {
         let source = match home.read(name) {
@@ -135,9 +142,12 @@ pub fn select(world: &mut World, home: &mut Home, history: &History, checked: Op
             saved[i].copy()
         } else if source.is_empty() {
             Part::empty()
+        } else if let Some(saved) = compiled.iter().find(|entry| entry.0 == i && entry.1.source == source) {
+            plan.reused += 1;
+            saved.1.copy()
         } else {
             plan.evaluated += 1;
-            evaluate(world, i, source).map_err(|reason| format!("{}: {}", name, reason))?
+            evaluate(world, i, source, compiled).map_err(|reason| format!("{}: {}", name, reason))?
         };
         plan.next.push(part);
     }

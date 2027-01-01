@@ -109,3 +109,32 @@ second check. In another test, the compiler reached its stack limit
 on a list that used a whole row in place of a name. Both attempts
 stopped with the same message. Other expressions can still take
 longer to check.
+
+## Correcting a second file
+
+We added an account in `users.vva` and told a reader to use it in
+`services.vva`. The first function computed the ID, 1200. The second
+file had a mistake. On the next try the console could reuse the
+account result. It still checked that the reader had a valid account.
+
+| User ID | First try before | First try now | Correction before | Correction now |
+| --- | ---: | ---: | ---: | ---: |
+| Sum | 589 ms | 630 ms | 127 ms | 17.1 ms |
+| Loop | 15.5 s | 15.2 s | 14.0 s | 20.5 ms |
+
+In the first test the ID was a sum and the reader named a missing
+account. In the second a loop added two numbers and the reader file
+lacked a closing brace. The loop still took seconds to check the first
+time. Each correction changed only the reader file.
+
+The first try used `apply` with both files already saved. The correction
+used `.apply` from the editor, including the save. We timed each
+command through the next prompt. Each cell is the median of four
+runs on devmain, alternating which version went first. We checked
+the first error, the saved text, which account ran the reader, undo
+and restart. See the [individual readings](https://github.com/lkjsxc/valvaliaos/blob/main/docs/assets/retries.csv).
+
+The console can keep one successful compiler result per file while
+you fix a change. The file name and every byte must match. A successful
+preview, apply or rollback clears these temporary results. A restart
+also clears them. A successful preview has [its own saved results](design.html#applying-a-live-edit).
