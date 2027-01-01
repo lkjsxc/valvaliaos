@@ -1,6 +1,6 @@
-// The editor examples use one expression, a vector of literal pairs.
-// Instantiate that expression directly when we can reproduce every byte
-// of the definition, including spacing and line comments.
+// A vector of literal pairs may also name its fields or rows with
+// immutable, explicitly typed locals. Instantiate it directly only when
+// we can reproduce every byte, including spacing and line comments.
 // Other expressions go through the normal compiler.
 fn take(bytes: &[u8], at: &mut usize, expected: &[u8]) -> bool {
     if !bytes[*at..].starts_with(expected) { return false; }
@@ -125,6 +125,106 @@ pub fn only_literals(section: &str, source: &[u8]) -> bool {
     }
 }
 
+enum Value {
+    Text(String),
+    Id(String),
+    Pair(String, String),
+}
+
+struct Local {
+    name: String,
+    value: Value,
+}
+
+// Lowercase ASCII names only. Leave keywords, paths, raw identifiers,
+// shadowing and type inference to the compiler in the image.
+fn name(source: &[u8], at: &mut usize) -> Option<String> {
+    if *at == source.len() || !source[*at].is_ascii_lowercase() { return None; }
+    let mut s = String::new();
+    while *at < source.len() {
+        let b = source[*at];
+        if !b.is_ascii_lowercase() && !b.is_ascii_digit() && b != b'_' { break; }
+        s.push(b as char);
+        *at += 1;
+    }
+    match s.as_str() {
+        "abstract" | "as" | "async" | "await" | "become" | "box" | "break" | "const" |
+        "continue" | "crate" | "do" | "dyn" | "else" | "enum" | "extern" | "false" |
+        "final" | "fn" | "for" | "gen" | "if" | "impl" | "in" | "let" | "loop" |
+        "macro" | "match" | "mod" | "move" | "mut" | "override" | "priv" | "pub" |
+        "ref" | "return" | "self" | "static" | "struct" | "super" | "trait" | "true" |
+        "try" | "type" | "typeof" | "unsafe" | "unsized" | "use" | "virtual" | "where" |
+        "while" | "yield" | "str" | "u32" | "vec" => None,
+        _ => Some(s),
+    }
+}
+
+fn field(source: &[u8], at: &mut usize, text: &mut String, locals: &[Local], id: bool) -> Option<String> {
+    if *at < source.len() && source[*at].is_ascii_lowercase() {
+        let key = name(source, at)?;
+        text.push_str(&key);
+        let local = locals.iter().find(|v| v.name == key)?;
+        return match &local.value {
+            Value::Id(n) if id => Some(n.clone()),
+            Value::Text(s) if !id => Some(s.clone()),
+            _ => None,
+        };
+    }
+    if id {
+        let n = number(source, at)?.to_string();
+        text.push_str(&n);
+        Some(n)
+    } else {
+        let s = quoted(source, at)?;
+        quote(text, &s);
+        Some(s)
+    }
+}
+
+fn pair(source: &[u8], at: &mut usize, text: &mut String, locals: &[Local], user: bool) -> Option<(String, String)> {
+    if !take(source, at, b"(") { return None; }
+    text.push('(');
+    spacing(source, at, text);
+    let key = field(source, at, text, locals, false)?;
+    spacing(source, at, text);
+    if !take(source, at, b",") { return None; }
+    text.push(',');
+    spacing(source, at, text);
+    let value = field(source, at, text, locals, user)?;
+    spacing(source, at, text);
+    if !take(source, at, b")") { return None; }
+    text.push(')');
+    Some((key, value))
+}
+
+fn declarations(source: &[u8], at: &mut usize, text: &mut String, user: bool) -> Option<Vec<Local>> {
+    let mut locals: Vec<Local> = Vec::new();
+    let row_type = if user { ": (&'static str, u32) = " } else { ": (&'static str, &'static str) = " };
+    while take(source, at, b"let ") {
+        if locals.len() == 32 { return None; }
+        let key = name(source, at)?;
+        if locals.iter().any(|v| v.name == key) { return None; }
+        text.push_str("let ");
+        text.push_str(&key);
+        let value = if take(source, at, row_type.as_bytes()) {
+            text.push_str(row_type);
+            let (first, second) = pair(source, at, text, &locals, user)?;
+            Value::Pair(first, second)
+        } else if take(source, at, b": &'static str = ") {
+            text.push_str(": &'static str = ");
+            Value::Text(field(source, at, text, &[], false)?)
+        } else if user && take(source, at, b": u32 = ") {
+            text.push_str(": u32 = ");
+            Value::Id(field(source, at, text, &[], true)?)
+        } else { return None; };
+        if !take(source, at, b";") { return None; }
+        text.push(';');
+        locals.push(Local { name: key, value });
+        spacing(source, at, text);
+    }
+    Some(locals)
+}
+
 pub fn evaluate(section: &str, source: &[u8]) -> Option<Vec<u8>> {
     let signature = signature(section)?;
     let mut text = String::new();
@@ -133,6 +233,8 @@ pub fn evaluate(section: &str, source: &[u8]) -> Option<Vec<u8>> {
     if !take(source, &mut at, signature.as_bytes()) { return None; }
     text.push_str(&signature);
     spacing(source, &mut at, &mut text);
+    let user = section == "users";
+    let locals = declarations(source, &mut at, &mut text, user)?;
     if !take(source, &mut at, b"vec![") { return None; }
     text.push_str("vec![");
     spacing(source, &mut at, &mut text);
@@ -140,28 +242,21 @@ pub fn evaluate(section: &str, source: &[u8]) -> Option<Vec<u8>> {
     for _ in 0usize..32 {
         // A list can be empty after the last pair is commented out.
         if source[at..].starts_with(b"]") { break; }
-        if !take(source, &mut at, b"(") { return None; }
-        text.push('(');
-        spacing(source, &mut at, &mut text);
-        let key = quoted(source, &mut at)?;
-        quote(&mut text, &key);
-        put(&mut result, &key);
-        spacing(source, &mut at, &mut text);
-        if !take(source, &mut at, b",") { return None; }
-        text.push(',');
-        spacing(source, &mut at, &mut text);
-        if section == "users" {
-            let value = number(source, &mut at)?.to_string();
-            text.push_str(&value);
+        if source[at..].starts_with(b"(") {
+            let (key, value) = pair(source, &mut at, &mut text, &locals, user)?;
+            put(&mut result, &key);
             put(&mut result, &value);
         } else {
-            let value = quoted(source, &mut at)?;
-            quote(&mut text, &value);
-            put(&mut result, &value);
+            let key = name(source, &mut at)?;
+            text.push_str(&key);
+            let local = locals.iter().find(|v| v.name == key)?;
+            if let Value::Pair(first, second) = &local.value {
+                put(&mut result, first);
+                put(&mut result, second);
+            } else { return None; }
         }
-        spacing(source, &mut at, &mut text);
-        if !take(source, &mut at, b")") { return None; }
-        text.push(')');
+        // Repeated uses can exceed the normal driver output limit.
+        if result.len() > 65536 { return None; }
         spacing(source, &mut at, &mut text);
         if !take(source, &mut at, b",") { break; }
         text.push(',');

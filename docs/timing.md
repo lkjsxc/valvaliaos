@@ -15,16 +15,16 @@ devmain. Each run used a new copy of an installed disk. Percentages give the sha
 
 | Change | ValvaliaOS, pair | ValvaliaOS, variable | NixOS |
 | --- | ---: | ---: | ---: |
-| No edits | 2.51 ms (0.00172%) | 2.77 ms (0.00190%) | 146 s |
-| Add a service account | 13.4 ms (0.00659%) | 968 ms (0.477%) | 203 s |
-| Change the account of a running service | 11.9 ms (0.00749%) | 201 ms (0.126%) | 159 s |
-| Enable cached jq | 12.2 ms (0.00654%) | 194 ms (0.104%) | 187 s |
-| Change one file in /etc | 7.44 ms (0.00552%) | 178 ms (0.132%) | 135 s |
-| Undo the file change | 7.97 ms (0.0142%) | 7.91 ms (0.0140%) | 56.3 s |
+| No edits | 1.84 ms (0.00126%) | 2.09 ms (0.00144%) | 146 s |
+| Add a service account | 16.6 ms (0.00819%) | 18.8 ms (0.00926%) | 203 s |
+| Change the account of a running service | 15.8 ms (0.00994%) | 11.9 ms (0.00746%) | 159 s |
+| Enable cached jq | 11.1 ms (0.00593%) | 13.5 ms (0.00723%) | 187 s |
+| Change one file in /etc | 7.06 ms (0.00524%) | 7.92 ms (0.00588%) | 135 s |
+| Undo the file change | 8.46 ms (0.0150%) | 7.12 ms (0.0126%) | 56.3 s |
 
 A pair written out in full uses the short form shown in the guide. For the
-other ValvaliaOS column, we put each pair in a local variable. That asks
-the compiler to run a function. For example, the user definition becomes
+other ValvaliaOS column, we put each pair in a typed local variable.
+The console can read both forms directly. For example, the user definition becomes
 
 ```rust
 pub fn users() -> Vec<(&'static str, u32)> { let row: (&'static str, u32) = ("helper", 1200); vec![row] }
@@ -39,13 +39,13 @@ started each disk again and checked the restored state.
 
 | Change | ValvaliaOS | NixOS |
 | --- | ---: | ---: |
-| No edits | 2.73 ms (0.00286%) | 95.3 s |
-| Change the home file | 17.9 ms (0.0177%) | 101 s |
-| Start a second service | 15.2 ms (0.0114%) | 134 s |
-| Stop the second service | 6.88 ms (0.00734%) | 93.7 s |
-| Apply five edits together | 21.1 ms (0.0134%) | 157 s |
-| Remove jq | 7.76 ms (0.00484%) | 160 s |
-| Restore jq | 63.4 ms (0.128%) | 49.5 s |
+| No edits | 1.96 ms (0.00206%) | 95.3 s |
+| Change the home file | 13.9 ms (0.0137%) | 101 s |
+| Start a second service | 11.3 ms (0.00841%) | 134 s |
+| Stop the second service | 8.61 ms (0.00919%) | 93.7 s |
+| Apply five edits together | 41.8 ms (0.0266%) | 157 s |
+| Remove jq | 13.6 ms (0.00846%) | 160 s |
+| Restore jq | 45.2 ms (0.0913%) | 49.5 s |
 
 First we changed `/home/author/.style` from `auto` to `dark`. On NixOS,
 an activation script in the configuration wrote the file. Then we started
@@ -61,12 +61,12 @@ result line on ValvaliaOS and at the message after the switch on NixOS.
 
 | Change | ValvaliaOS | NixOS |
 | --- | ---: | ---: |
-| No edits | 2.04 ms (0.00159%) | 129 s |
-| Add a service account | 26.1 ms (0.0169%) | 155 s |
-| Change the account of a running service | 16.6 ms (0.0129%) | 129 s |
-| Enable cached jq | 14.9 ms (0.00981%) | 151 s |
-| Change one file in /etc | 10.0 ms (0.00901%) | 111 s |
-| Undo the file change | 8.27 ms (0.0151%) | 54.6 s |
+| No edits | 2.04 ms (0.00158%) | 129 s |
+| Add a service account | 22.3 ms (0.0144%) | 155 s |
+| Change the account of a running service | 15.7 ms (0.0122%) | 129 s |
+| Enable cached jq | 20.1 ms (0.0133%) | 151 s |
+| Change one file in /etc | 11.8 ms (0.0106%) | 111 s |
+| Undo the file change | 7.15 ms (0.0131%) | 54.6 s |
 
 On ValvaliaOS we sent `.apply` to the [editor](save-time.html).
 On NixOS a waiting shell wrote the new text to a file, renamed it over
@@ -111,8 +111,8 @@ and the cost of checking programs at startup.
 See [time spent on small edits](edit-costs.html) for the effects of
 storage, line breaks and repeating an edit. The first two tables use
 fresh ValvaliaOS runs and the same NixOS runs as the
-[previous comparison](https://github.com/lkjsxc/valvaliaos/blob/3009ac78e7c442f5eb841e226c11b07a415f3ec6/docs/timing.md).
-Its [original data](https://github.com/lkjsxc/valvaliaos/blob/3009ac78e7c442f5eb841e226c11b07a415f3ec6/docs/assets/live-changes.csv)
+[previous comparison](https://github.com/lkjsxc/valvaliaos/blob/6fd6c358961e98217c364a9e37d2804ab091714a/docs/timing.md).
+Its [original data](https://github.com/lkjsxc/valvaliaos/blob/6fd6c358961e98217c364a9e37d2804ab091714a/docs/assets/live-changes.csv)
 remain available.
 
 For a single editor command, see [the time from saving through the
@@ -121,6 +121,8 @@ time to save the file.
 
 We also reused the NixOS runs for the third table. All three tables
 use fresh ValvaliaOS runs. See [changes with longer lists and comments](lists.html)
-for two separate ValvaliaOS tests.
+for separate ValvaliaOS tests.
 
 See [how long it took to report two mistakes](live-costs.html#correcting-a-mistake).
+
+See [what changed when we gave a value a name](lists.html#naming-a-value).

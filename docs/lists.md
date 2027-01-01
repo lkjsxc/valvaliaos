@@ -5,7 +5,7 @@ description: See the time to change a file with 24 services running and to apply
 
 # Changes with longer lists and comments
 
-We used [the same QEMU machine](timing.html#how-we-measured) for two
+We used [the same QEMU machine](timing.html#how-we-measured) for three
 ValvaliaOS comparisons on devmain. Each had four runs per version.
 We alternated which version went first. Each table shows medians of
 the time on the host, ending at the first line of the reply.
@@ -64,10 +64,42 @@ The earlier version asked the compiler to evaluate the function.
 The console can now read simple lists with ordinary `//` comments
 before the function or between entries. It keeps the original text,
 including the comments. Two slashes inside a string stay in the value.
-Other forms, including block comments and local variables, still use
-the compiler. We undid the last file change and checked the active
-settings and saved text again after restarting.
+Block comments still use the compiler. We undid the last file change
+and checked the active settings and saved text again after restarting.
 
 The [individual times](https://github.com/lkjsxc/valvaliaos/blob/main/docs/assets/lists.csv)
 include the guest's time inside `apply`, which starts after saving.
 See [the NixOS comparison](timing.html) for smaller lists.
+
+## Naming a value
+
+Here we gave each value and each pair a name. The console can read
+these typed definitions directly. It still checks the resulting
+accounts, services, programs and files together.
+
+```rust
+pub fn users() -> Vec<(&'static str, u32)> {
+    let uid: u32 = 1200;
+    let helper: (&'static str, u32) = ("helper", uid);
+    vec![helper]
+}
+```
+
+We used the same clock as for comments. Each cell is the median of
+four runs. We alternated which version went first. After each change
+we checked the effect and exact saved definition. We undid the file
+change and restarted the machine in each run.
+
+| Change | Run the compiler | Read the names directly |
+| --- | ---: | ---: |
+| Add an account | 816 ms | 32.8 ms |
+| Change the reader account | 206 ms | 17.9 ms |
+| Enable jq | 190 ms | 19.2 ms |
+| Change a file in /etc | 159 ms | 11.5 ms |
+
+Use a lowercase name for a string, a user ID or a row. Write the type
+and the spaces as shown. More general expressions, inferred types
+and repeated declarations of a name still go to the compiler.
+[Individual times for named values](https://github.com/lkjsxc/valvaliaos/blob/main/docs/assets/names.csv)
+include the time inside `apply`. The [main comparison](timing.html)
+uses a single name for the pair.

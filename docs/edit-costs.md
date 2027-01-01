@@ -47,8 +47,9 @@ text we typed.
 ## Repeating an edit
 
 For this test we used a [local variable](timing.html#one-edit-at-a-time)
-in the file and reader definitions. The compiler runs the first time
-it sees each one. Both versions can reuse the current and previous
+in the file and reader definitions. These two older versions ran the
+compiler on first use. [Typed names](lists.html#naming-a-value) can
+now be read directly. Both older versions could reuse the current and previous
 settings. We changed a file twice, added an account and entered the
 first change again. By then it had left both saved revisions. The
 second version keeps one earlier result for each definition until
