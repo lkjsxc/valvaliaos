@@ -66,3 +66,27 @@ Order 1 ran first in its pair. A 1 in a check column means we confirmed it.
 A 0 also covers missing evidence when a test ended early. A blank means
 the check was outside that series or the test never reached that capture.
 The signal column counts log entries. One exit can produce more than one.
+
+## Three more checks
+
+These [32 starts](https://github.com/lkjsxc/valvaliaos/blob/main/docs/assets/desktop-checks.csv)
+used the same read-only disk. We changed which setting ran first in each pair.
+
+* **Sound after Log Out.** We tried two logins on each of eight starts with
+  `Nehalem`. We used the usual 10 ms QEMU audio timer for four starts and
+  2 ms for four. Both channels passed the timing check in all 16 sessions.
+  The first shell still appeared in the process list on every second login.
+* **Waiting to open the launcher.** With `max`, KCalc showed 42 in eight of
+  ten starts after a 35-second wait and all ten after a 95-second wait.
+  In the two failures the log recorded signal 11 for KWin after we sent
+  the key to open KCalc and before we entered the calculation. We cannot tell whether
+  waiting longer helped.
+* **Changing one CPU option.** In a separate test with `max`, one start
+  passed and one logged a Plasma shell restart attempt. With `max,avx2=off`,
+  both starts returned to the login prompt before the session check.
+  We stopped that comparison after two pairs.
+
+In the CSV, `probes` counts completed login checks and `kcalc` is 1 when we
+verified 42. Only the sound test checked for an old shell. For the two
+KWin signals, the last columns give the earliest and latest times the host
+could have seen the log entry, in nanoseconds after the key to open KCalc.
