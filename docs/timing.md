@@ -52,6 +52,7 @@ an activation script in the configuration wrote the file. Then we started
 and stopped a second service. One command applied the user, service,
 program and file changes above together with a change to `light`. Finally
 we disabled jq, restored the previous settings and checked them on restart.
+See [the same changes including the saves](inside-apply.html#a-home-file-and-a-second-service).
 
 ## Including the save
 
@@ -82,6 +83,8 @@ and the state after rollback and restart.
 These runs shared the host with other work. Some runs overlapped.
 The guests had the same virtual hardware. Neither system had
 exclusive use of a host CPU. Loads on the host can change the times.
+We also [ran one guest at a time](inside-apply.html#one-guest-at-a-time)
+and measured [the steps from saving to activation](inside-apply.html).
 
 ## How we measured
 

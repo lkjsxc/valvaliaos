@@ -5,18 +5,18 @@ description: What took time inside apply and how the same definitions changed fa
 
 # Time by step
 
-These runs used the first two versions. For the current results,
-see [how long changes take](timing.html).
+These runs used the first two versions. See the [current comparison](timing.html)
+and the [time for each step on the newer console](inside-apply.html).
 
 The first version of `apply` started the valvalia compiler for every
 changed function. Even a one-line file edit loaded the language library.
 For each of the four [example edits](apply.html), we took the median
 share of guest time spent in the compiler. It ranged from 98.03% to 99.83%.
 
-The console now reads a list of literal pairs directly if it can
-reproduce every byte of the definition. It checks the resulting
-settings as before. [Other expressions](first-times.html) still go through
-the compiler.
+The second version could read a list of literal pairs directly if it could
+reproduce every byte of the definition. It checked the resulting
+settings as before. [Other expressions](first-times.html) still went
+through the compiler.
 
 ## Same edits, before and after
 

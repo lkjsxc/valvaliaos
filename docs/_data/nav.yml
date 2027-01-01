@@ -40,6 +40,7 @@
     - { url: /lists.html, name: Changes with longer lists and comments }
     - { url: /first-times.html, name: The first timing comparison }
     - { url: /time-steps.html, name: Time by step }
+    - { url: /inside-apply.html, name: From saving to a working change }
     - { url: /upgrades.html, name: Interrupted upgrades }
 - title: Status
   pages:
